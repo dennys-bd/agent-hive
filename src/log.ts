@@ -160,6 +160,7 @@ export function describeEvent(event: HiveEvent): string {
     case 'enableRule': return `enableRule ${event.source}≥${event.percent}${event.agent ? ` agent=${event.agent}` : ''}`;
     case 'setDeleteActivity': return `setDeleteActivity ${JSON.stringify(event.deleteActivity)}`;
     case 'setKeepDeletedOut': return `setKeepDeletedOut ${event.keepDeletedOut}`; // #1392
+    case 'letBackIn': return `letBackIn ${event.source} #${event.itemId}`; // #1392: the ids only, never a title
     case 'setShutdownIdle': return `setShutdownIdle ${event.minutes}`;
     case 'setRateLimitWait': return `setRateLimitWait ${event.minutes}`; // #805
     case 'setDefaultAgent': return `setDefaultAgent ${event.agent}`; // #925

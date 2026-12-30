@@ -4340,6 +4340,7 @@ const en = {
   'tasks.listing.project.tip': 'the item left the Project · keeps syncing by the issue',
   'tasks.listing.listing': 'out of the listing',
   'tasks.listing.listing.tip': 'the last read did not bring this item · keeps syncing by the item',
+  'tasks.listing.keptOut': 'kept out of the Hive', // #1392: a tree member the user deleted and kept out
   'tasks.listing.gone': 'source or item gone', // #879: the source was removed or the item deleted
   'tasks.listing.gone.tip': 'the source was removed or the item deleted · no longer syncs',
   'tasks.menu.leaveFlow': 'take out of the flow', // #576: the task menu's flow items (handoff menuFluxo / menuSem)
@@ -8773,6 +8774,7 @@ const pt: Record<MessageKey, string> = {
   'tasks.listing.project.tip': 'o item saiu do Project · segue sincronizando pelo issue',
   'tasks.listing.listing': 'fora da listagem',
   'tasks.listing.listing.tip': 'a última leitura não trouxe este item · segue sincronizando pelo item',
+  'tasks.listing.keptOut': 'mantida fora do Hive',
   'tasks.listing.gone': 'source ou item sumiu',
   'tasks.listing.gone.tip': 'a source foi removida ou o item apagado · não sincroniza mais',
   'tasks.menu.leaveFlow': 'tirar do fluxo',

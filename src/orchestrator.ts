@@ -45,6 +45,7 @@ import { flatten } from './flows.js';
 import { followEpics } from './epic-follow.js';
 import { startDeleteActivity } from './delete-activity.js';
 import { blockerSet, closeLeftChildren, closeRefsTo, linkParent, settleRefs } from './hive-blockers.js';
+import { keptOutFor, letBackIn, splitPoll } from './kept-out.js';
 import { isUuid } from './uuid.js';
 
 export { isFree } from './reducer-kit.js';
@@ -220,7 +221,8 @@ function step(state: State, event: HiveEvent): Reduced {
     case 'sourceQuota': return none(withSync(state, event.source, (s) => ({ ...s, quota: event.quota }))); // display and that source's backoff only: no fill, no effects
     case 'sourceBackoff': return none(withSync(state, event.source, (s) => withRetryWait(s, event.until))); // #812: no fill, no effects, like sourceQuota
     case 'pollFailed': return none(withSync(state, event.source, (s) => ({ ...s, error: event.message }))); // its tasks stay as they are
-    case 'setSources': return none({ ...state, syncs: syncsFor(state.syncs, event.sources), trees: treesFor(state.trees, event.sources) }); // a removed source's tasks turn gone (started) or leave at the next poll (#568)
+    case 'setSources': return none({ ...state, syncs: syncsFor(state.syncs, event.sources), trees: treesFor(state.trees, event.sources), ...keptOutFor(state, event.sources) }); // a removed source's tasks turn gone (started) or leave at the next poll (#568)
+    case 'letBackIn': return none(letBackIn(state, event.source, event.itemId)); // #1392: no fill: its source's next poll brings the task
     case 'renameSources': return none(renameSources(state, event.renames)); // a save that renamed sources (#278): no fill; setSources and the poll follow
     case 'renameStages': return none(renameStages(state, event.renames)); // #861: no fill; setStages follows, and a running task reads its renamed stage at once
     case 'start': return start(state, event.itemId, event.base, event.workspace, event.local, event.runPick); // no fill: nothing loosened, so nothing else could open
@@ -465,10 +467,11 @@ function withRetryWait(status: SourceSync, until: string): SourceSync {
 
 // A source's listing (#180) merges only its own tasks, swaps its ids in the source order and stamps when it answered, clearing its error and its rate-limit wait (#812).
 // No source (#132) merges nothing but still settles a removed source's tasks and runs the deletions: the poll drives the fill and `after`.
-function poll(state: State, { source, items: listed, reads, tree }: Extract<HiveEvent, { type: 'poll' }>): Reduced {
+function poll(state: State, { source, items, reads, tree: read }: Extract<HiveEvent, { type: 'poll' }>): Reduced {
   const sources = Object.keys(state.syncs);
   if (source === undefined) { const settled = withoutLeft(state, markRemoved(state.tasks, sources, state)); return runActions(settled.state, settled.effects); }
   if (!sources.includes(source)) return none(state);
+  const { entering: listed, tree } = splitPoll(state, source, items, read); // #1392: here and not in the adapter, so a poll that began before a delete brings nothing back
   const order = replaceSegment(state.sourceOrder, source, listed.map((c) => c.item.itemId)); // what resetOrder sorts by; never written back
   const polledAt = new Date().toISOString();
   const merged = withoutLeft(state, mergeTasks(state.tasks, state.flows, { source, items: listed, ...(reads === undefined ? {} : { reads }) }, sources, order, state, polledAt));

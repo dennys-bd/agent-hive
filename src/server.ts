@@ -60,6 +60,7 @@ import { createPtyHost, NO_PTY, type SpawnPty } from './pty-host.js';
 import { bracketedPaste } from './pty-paste.js';
 import { createBackoffTimers } from './backoff-timers.js';
 import { createKeepAwake, type KeepAwakeSpawn, spawnKeepAwake } from './keep-awake.js';
+import { keptOutFor } from './kept-out.js';
 import { syncsFor, treesFor, effectiveLimits, isChildSession, reduce, SIGNALS } from './orchestrator.js';
 import { shutdownCommand } from './platform-commands.js';
 import { POLL_INTERVAL_MS, shouldPoll } from './polling.js';
@@ -323,7 +324,7 @@ interface Live {
 // approval window (#268), the rate-limit wait (#805) and the default agent (#925), from the config and never from state.json: seeded wherever `live` is created, the way the stages are. A
 // source's saved status survives while the source is still configured.
 const withWorkspaces = (state: State, config: Config): State =>
-  ({ ...state, ...workspaceScope(config), deleteActivity: config.deleteActivity, keepDeletedOut: config.keepDeletedOut, shutdownIdleMinutes: config.shutdownIdleMinutes, approvalMinutes: config.approvalMinutes, rateLimitWaitMinutes: config.rateLimitWaitMinutes, defaultAgent: config.defaultAgent, syncs: syncsFor(state.syncs, config.comb.sources.map((b) => b.name)), trees: treesFor(state.trees, config.comb.sources.map((b) => b.name)) });
+  ({ ...state, ...workspaceScope(config), deleteActivity: config.deleteActivity, keepDeletedOut: config.keepDeletedOut, shutdownIdleMinutes: config.shutdownIdleMinutes, approvalMinutes: config.approvalMinutes, rateLimitWaitMinutes: config.rateLimitWaitMinutes, defaultAgent: config.defaultAgent, syncs: syncsFor(state.syncs, config.comb.sources.map((b) => b.name)), trees: treesFor(state.trees, config.comb.sources.map((b) => b.name)), ...keptOutFor(state, config.comb.sources.map((b) => b.name)) });
 
 /** Boot-only orphan defense: a run of a previous Hive may still hold a worktree. Every run carries its pty id in claude's argv, a
  * free session too through its --mcp-config path (#283): that uuid is the pkill pattern. A terminal needs none: it lived in the old

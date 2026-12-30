@@ -325,6 +325,7 @@ export function renameSources(state: State, renames: Record<string, string>): St
     activityRecords: state.activityRecords.map((r) => (r.taskIds.some((id) => renamedId(id, renames) !== id) ? { ...r, taskIds: r.taskIds.map((id) => renamedId(id, renames)) } : r)),
     syncs: Object.fromEntries(keyed(state.syncs)),
     trees: Object.fromEntries(keyed(state.trees).map(([name, tree]) => [name, renamedTree(tree, renames)])),
+    ...(state.keptOut === undefined ? {} : { keptOut: Object.fromEntries(keyed(state.keptOut).map(([name, list]) => [name, list.map((k) => ({ ...k, itemId: renamedId(k.itemId, renames) }))])) }), // #1392
   };
 }
 

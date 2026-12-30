@@ -778,11 +778,14 @@ export interface ColumnWrite {
  * the source removed or the item deleted: an end the poll never reads or clears, and the task runs to the end with no source writes. */
 export type OutOfListing = 'listing' | 'filter' | 'project' | 'gone';
 
-/** Why a tree member is no task (#1213): the out-of-listing words, minus gone. */
-export type MemberReason = Exclude<OutOfListing, 'gone'>;
+/** A source's task the user deleted and kept out (#1392): what a poll needs to leave it out, and its shown id. */
+export interface KeptOutTask { itemId: string; id: string }
 
-/** An issue of a task's tree that is no task in the Hive (#1213): archived, off the Project, filtered out or in a Status no stage cites.
- * Display only: no reducer rule reads it, so it never runs, moves or holds its epic, and the Hive writes nothing to it. */
+/** Why a tree member is no task (#1213): the out-of-listing words, minus gone; keptOut (#1392): the user deleted it and kept it out. */
+export type MemberReason = Exclude<OutOfListing, 'gone'> | 'keptOut';
+
+/** An issue of a task's tree that is no task in the Hive (#1213): archived, off the Project, filtered out, in a Status no stage cites or kept
+ * out (#1392). Display only: no reducer rule reads it, so it never runs or moves, and the Hive writes nothing to it. */
 export interface TreeMember {
   itemId: string; // the project item's id, namespaced like Item.itemId; the issue's node id when it is off the Project
   id: string; // as Item.id, qualified the same way
@@ -1012,6 +1015,7 @@ export interface State {
   commands: Record<string, string[]>; // workspace name → the names of the run commands enabled in it (#300, #511), from the config on boot and on every save: what the menu and the panel list; never the lines nor the env
   syncs: Record<string, SourceSync>; // each source's sync by name (#180), keys from the config on boot and on every save (setSources); its poll time, quota and last failure
   trees: Record<string, SourceTree>; // #1213: each source's tree members by name, as its last poll found them; display only
+  keptOut?: Record<string, KeptOutTask[]>; // #1392: by source name, the tasks deleted and kept out, the last deleted first; what poll leaves out. Absent = none, as in an older state.json
   tasks: Task[]; // every task the Hive holds, in the Hive's order: the anchored tasks (pinned, running, unlisted) keep their index across polls, the rest follow the source
   activities: Activity[]; // #629: every live activity, a task's and each workspace's local one; delete activity removes it, its record stays
   activityRecords: ActivityRecord[]; // #629: what each activity produced, in creation order; pruned once no live activity and none of its tasks needs it
@@ -2065,6 +2069,7 @@ export type HiveEvent =
   | { type: 'enableRule'; source: RuleSource; percent: number; agent?: AgentId } // the strip's religar (#297)
   | { type: 'setDeleteActivity'; deleteActivity: DeleteActivityScope } // like setBudget: what deleting an activity forgets, from a save that changed it (#236, #573)
   | { type: 'setKeepDeletedOut'; keepDeletedOut: boolean } // #1392: like setDeleteActivity, from a save that changed it
+  | { type: 'letBackIn'; source: string; itemId: string } // #1392: a kept-out task may enter again, on its source's next poll
   | { type: 'setShutdownIdle'; minutes: number } // like setDeleteActivity: the shutdown window, from a save that changed it (#233)
   | { type: 'setRateLimitWait'; minutes: number } // like setApprovalMinutes: the rate-limit wait's ceiling, from a save that changed it (#805)
   | { type: 'setDefaultAgent'; agent: AgentId } // like setRateLimitWait: the config's default agent, from a save that changed it (#925)

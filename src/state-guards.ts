@@ -7,7 +7,7 @@ import { knownAgent, savedAgent } from './agents.js';
 import { savedLaunch } from './launch-pick.js';
 import { machineQuery } from './config-machines.js';
 import { savedCopies, savedDocuments } from './document-guards.js';
-import { AGENT_IDS, APPROVAL_PR_STATES, type ApprovalMergePr, FEEDBACK_MAX, MERGE_REFUSALS, WAIT_CONDITIONS, isBranchName, RULE_SIGNALS, RULE_SOURCES, SETUP_ROW_KINDS, SETUP_ROW_STATUSES, SLICE_DELIVERIES, type Activity, type SetupRow, type SetupRowKind, type SetupRowStatus, type ActivityRecord, type CommandFailure, type ForkSyncResult, type PrSlice, type PrState, type RunPick, type Session, type SliceDelivery, type StageCi, type StageCommands, type StageEvaluate, type StageStart, type StageWait, type TaskApproval, type TaskBase, type TaskPr, type TaskUsage, type TryRecord, type UsagePart, type UsageRule, type Checkpoint, type CheckpointEnd, type MemberReason, type SourceTree, type TreeMember } from './types.js';
+import { AGENT_IDS, APPROVAL_PR_STATES, type ApprovalMergePr, FEEDBACK_MAX, MERGE_REFUSALS, WAIT_CONDITIONS, isBranchName, RULE_SIGNALS, RULE_SOURCES, SETUP_ROW_KINDS, SETUP_ROW_STATUSES, SLICE_DELIVERIES, type Activity, type SetupRow, type SetupRowKind, type SetupRowStatus, type ActivityRecord, type CommandFailure, type ForkSyncResult, type PrSlice, type PrState, type RunPick, type Session, type SliceDelivery, type StageCi, type StageCommands, type StageEvaluate, type StageStart, type StageWait, type TaskApproval, type TaskBase, type TaskPr, type TaskUsage, type TryRecord, type UsagePart, type UsageRule, type Checkpoint, type CheckpointEnd, type MemberReason, type SourceTree, type TreeMember, type KeptOutTask, type State } from './types.js';
 
 // The validators of what state.json holds, shared by the loader and the pre-#629 migration: each keeps a value only in the shape the
 // reducer writes, so a hand-edited file cannot feed it garbage.
@@ -27,7 +27,7 @@ export const isTaskBase = (value: unknown): value is TaskBase =>
 
 export const isJsonObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-const MEMBER_REASONS: readonly unknown[] = ['listing', 'filter', 'project'] satisfies MemberReason[];
+const MEMBER_REASONS: readonly unknown[] = ['listing', 'filter', 'project', 'keptOut'] satisfies MemberReason[];
 
 // #1213: a tree member in the shape the source writes, copied field by field. Its url becomes a link, so only an https one is kept
 function savedMember(value: unknown): TreeMember[] {
@@ -46,6 +46,14 @@ export function loadTrees(value: unknown): Record<string, SourceTree> {
     const children = Object.entries(tree.children).filter((entry): entry is [string, string[]] => isStringArray(entry[1]));
     return [[name, { members: tree.members.flatMap(savedMember), children: Object.fromEntries(children) }]];
   }));
+}
+
+/** The saved kept-out lists (#1392), copied field by field: a malformed entry or list is dropped alone. For a spread: no key when the file has none. */
+export function loadKeptOut(value: unknown): Pick<State, 'keptOut'> {
+  if (!isJsonObject(value)) return {};
+  const entryOf = (entry: unknown): KeptOutTask[] =>
+    (isJsonObject(entry) && typeof entry.itemId === 'string' && typeof entry.id === 'string' ? [{ itemId: entry.itemId, id: entry.id }] : []);
+  return { keptOut: Object.fromEntries(Object.entries(value).flatMap(([name, list]) => (Array.isArray(list) ? [[name, list.flatMap(entryOf)]] : []))) };
 }
 
 // Config validates the rules; here only the shape is checked, so a hand-edited state.json cannot feed the reducer garbage.
