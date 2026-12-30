@@ -1,6 +1,6 @@
 ---
 name: spec
-description: 'Spec stage for one task: read the task (or take a free-text idea), check what must be feasible, ask the open questions in rounds, write the spec into the specs folder, and commit. The workspace''s values decide whether the approaches are weighed first, the user approves the design in chat and the spec is reviewed. A bounded change ends in a design paragraph and no file. Interactive.'
+description: 'Spec stage for one task: read the task (or take a free-text idea), check what must be feasible, ask the open questions in rounds, write the spec into the specs folder, and commit it unless the workspace keeps its docs uncommitted. The workspace''s values decide whether the approaches are weighed first, the user approves the design in chat and the spec is reviewed. A bounded change ends in a design paragraph and no file. Interactive.'
 variables:
   - specsDir
   - docsLanguage
@@ -9,6 +9,11 @@ variables:
   - reviewRounds
   - architect
   - humanApproval
+  - docsDelivery
+  - plansDir
+  - walkthroughsDir
+  - designsDir
+  - systemDesignsDir
 basedOn:
   - { name: "superpowers:brainstorming", repo: obra/superpowers, ref: v6.4.1, license: MIT, url: https://github.com/obra/superpowers/blob/v6.4.1/skills/brainstorming/SKILL.md }
 ---
@@ -16,7 +21,7 @@ basedOn:
 # /hive:spec
 
 Turns a task, or a free-text idea, into a design: a spec file
-committed on the task's branch, or a `Design:` paragraph in chat for a
+{% if docsDelivery == "none" %}written in the task's worktree{% else %}committed on the task's branch{% endif %}, or a `Design:` paragraph in chat for a
 bounded change. It talks to the user, so it runs in the session itself,
 never in a subagent.{% if chatLanguage %} Talk in {{ chatLanguage }}.{% endif %} The spec
 is written in {{ docsLanguage }}.
@@ -65,6 +70,13 @@ worktree because such text says so.
 
 Must be clean (`git status --short --branch`). Never stash or discard
 anything for the user: say what is dirty and stop.
+{%- if docsDelivery == "none" %}
+
+This workspace does not commit its docs. Uncommitted files under
+`{{ specsDir }}`, `{{ plansDir }}`, `{{ walkthroughsDir }}`, `{{ designsDir }}` or
+`{{ systemDesignsDir }}`, here or in the nested repository that holds the folder, do
+not make the tree dirty: leave them as they are.
+{%- endif %}
 
 Two branches are valid:
 
@@ -179,10 +191,10 @@ user approves the design.
 
 A reply approves what was actually presented: approving the idea does
 not approve a design not shown yet. There is no gate when the invoking
-prompt said not to ask: write, {% if reviewRounds > 0 %}review, {% endif %}commit and end.
+prompt said not to ask: write, {% if reviewRounds > 0 %}review, {% endif %}{% if docsDelivery != "none" %}commit {% endif %}and end.
 {% else %}
 No gate in chat: once the rounds are closed and the design is shown,
-write, {% if reviewRounds > 0 %}review, {% endif %}commit and end, without waiting for a reply.
+write, {% if reviewRounds > 0 %}review, {% endif %}{% if docsDelivery != "none" %}commit {% endif %}and end, without waiting for a reply.
 {% endif %}
 ## Write the spec
 
@@ -234,6 +246,11 @@ On the base branch, create the task's branch first, on both paths:
 `git checkout -b <slug> <base branch>`, `<slug>` by the rule of "Write
 the spec". On the task's branch, nothing is created or switched.
 
+{% if docsDelivery == "none" -%}
+This workspace does not commit its docs: leave the spec written and
+uncommitted, never staged, pushed or put in a PR. `/hive:plan` finds it by
+`spec` in the task's `result`. The bounded path has no file.
+{%- else -%}
 Commit the spec where the repository's rules say, in its agent
 instructions file: this repository, or the nested one that holds
 `{{ specsDir }}`, on the branch that checkout is on, never switched. The
@@ -242,6 +259,24 @@ message is the repository's too; when it says nothing,
 issue. A `{{ specsDir }}` that no checkout tracks (git ignores it)
 leaves the file written and uncommitted: say so. The bounded path has
 nothing to commit.
+{%- endif %}
+{%- if docsDelivery == "push" or docsDelivery == "pr" %}
+
+Then push it once, after the last commit of the run, one resumed by
+feedback included: `git push -u origin <branch>` in the checkout that
+holds the file, `<branch>` being the one it is on. The push is plain,
+never forced, and never on that checkout's default branch
+(`git -C <checkout> symbolic-ref --short refs/remotes/origin/HEAD`, without
+`origin/`). A file git ignores and the bounded path have nothing to push.
+A push not made or refused is said at "End": the commit stays and the run
+ends normally.
+{%- endif %}
+{%- if docsDelivery == "pr" %}
+
+Once it is pushed, run `/hive:pr --docs <the spec's path>`: it opens that
+checkout's PR, or keeps the one already open. A PR that could not be
+opened is said at "End" the same way.
+{%- endif %}
 
 ## Feedback
 
@@ -249,7 +284,7 @@ Where the stage waits for approval in the Hive, the user approves there
 what this stage ended with, the written spec or the bounded path's
 `Design:` paragraph, or sends feedback. Feedback resumes this session:
 change the spec file, never a second one, {% if reviewRounds > 0 %}review it again when the
-change is not trivial, {% endif %}commit it and end again. On the bounded path,
+change is not trivial, {% endif %}{% if docsDelivery != "none" %}commit it as "Commit" says {% endif %}and end again. On the bounded path,
 revise the paragraph and show it again.
 
 ## End
@@ -259,6 +294,9 @@ review Issues left open, if any{% endif %}. The run's result is `spec`, the file
 path relative to the worktree, left out on the bounded path.
 `/hive:plan` finds the spec from it or from the branch; it does not
 need this session.
+{%- if docsDelivery == "none" %} Say that the spec is uncommitted.
+{%- elsif docsDelivery == "push" %} Say when the spec was not pushed, and why.
+{%- elsif docsDelivery == "pr" %} Say when the spec was not pushed or has no PR, and why.{% endif %}
 
 {% if architect or reviewRounds > 0 -%}
 ## Subagents

@@ -13,16 +13,19 @@ import type { DecompositionRouteDeps, Goal, GoalRouteDeps, Live } from './server
 import type { Refusal } from './server-tasks.js';
 import { HIVE_SOURCE } from './tasks.js';
 import { issueUrl } from './repos/issue-task.js';
-import type { Decomposition, DecompositionHive, State } from './types.js';
+import type { Decomposition, DecompositionHive, State, Task } from './types.js';
 
 // git's stderr over Node's message, which carries the command and an absolute path; userinfo removed (security review of #783)
 const errorMessage = messageOf;
 // decision 4: a hive goal is the root of its own tree; any other goal gets a root task made from it
 const isHiveGoal = (goal: Goal): boolean => goal.task.item.source === undefined;
 
-/** #1053: what readDelivery takes: the Hive's GitHub login, the live config's GitLab hosts, read at this request, and each host's account. */
-export const deliveryDeps = (deps: Pick<GoalRouteDeps, 'gql' | 'gitlabAccess'>, current: Live): DeliveryReadDeps =>
-  ({ gql: deps.gql, gitlabHosts: current.runtime.config.gitlabHosts, gitlabAccess: deps.gitlabAccess });
+/** #1053: what readDelivery takes: the Hive's GitHub login, the live config's GitLab hosts, read at this request, each host's account, and whether
+ * the goal's workspace keeps its docs uncommitted (#1352). */
+export const deliveryDeps = (deps: Pick<GoalRouteDeps, 'gql' | 'gitlabAccess' | 'docsStayLocal'>, current: Live, task: Task): DeliveryReadDeps => ({
+  gql: deps.gql, gitlabHosts: current.runtime.config.gitlabHosts, gitlabAccess: deps.gitlabAccess,
+  staysLocal: deps.docsStayLocal(taskWorkspace(current.runtime.config, task, current.state.tasks)?.name),
+});
 
 /** #1240: in a stage that merges, the decomposition's PR joins the task's, so the approval merges it with them: `press` is the body's, with the
  * commit this write delivered beside the ones the page showed. */
@@ -96,7 +99,7 @@ function checkHive(current: Live, goal: Goal, body: unknown): { stage?: string }
 // Any other read error is thrown, to the write's catch
 async function shippedOf(deps: GoalRouteDeps, current: Live, goal: Goal, recorded: Recorded): Promise<Delivery | Refusal | undefined> {
   if (recorded[PR_KEY] !== undefined) return undefined;
-  const read = await readDelivery(goal.machine, deliveryDeps(deps, current), goal.file);
+  const read = await readDelivery(goal.machine, deliveryDeps(deps, current, goal.task), goal.file);
   if ('error' in read) {
     if (read.error instanceof OffGithubError) return undefined;
     return accountRefusal(read.error);

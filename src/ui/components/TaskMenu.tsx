@@ -26,6 +26,7 @@ import { useTaskMenuKeys } from '@/hooks/use-task-keys';
 import { type MessageKey, t } from '@/i18n';
 import { activitiesOf } from '@/lib/activities';
 import { approveAction, approveLabel, takesFeedback } from '@/lib/approve';
+import { usePressed } from '@/lib/approve-press';
 import { CreateTargetsContext } from '@/lib/create-targets';
 import { mergeHeading } from '@/lib/merge-words';
 import { answerableActivity, approveCase } from '@/lib/task-state';
@@ -93,6 +94,7 @@ export function DiffItems({ task, state, kit = CONTEXT_KIT }: { task: Task; stat
 export function ApprovalItems({ task, state, kit, onFeedback }: { task: Task; state: State; kit: MenuKit; onFeedback(): void }) {
   const { hiveSource } = useContext(CreateTargetsContext); // #784: State does not carry it
   const live = answerableActivity(task, state); // the approval and its route are the live activity's (#629)
+  usePressed(live?.id); // #1352: approveAction reads the press, and an open menu follows its answer
   if (!live) return null;
   const { Item, Separator } = kit;
   const which = approveCase(task, state, hiveSource);

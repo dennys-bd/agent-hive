@@ -14,6 +14,8 @@ variables:
   - chatLanguage
   - uiCheck
   - testCommand
+  - docsDelivery
+  - systemDesignsDir
 basedOn:
   - { name: "ecc:build-error-resolver", repo: affaan-m/ECC, ref: v2.2.1, license: MIT, url: https://github.com/affaan-m/ECC/blob/v2.2.1/agents/build-error-resolver.md }
 ---
@@ -108,6 +110,14 @@ assumption in the commit message and the {% if walkthrough %}walkthrough{% else 
 Must be clean and on the task's branch, not the base branch: `<base>`
 below, the repository's default branch
 (`git symbolic-ref --short refs/remotes/origin/HEAD`, without `origin/`).
+{%- if docsDelivery == "none" %}
+
+This workspace does not commit its docs. Uncommitted files under
+`{{ specsDir }}`, `{{ plansDir }}`, {% if walkthrough %}`{{ walkthroughsDir }}`, {% endif %}`{{ designsDir }}` or
+`{{ systemDesignsDir }}`, here or in the nested repository that holds the folder, do
+not make the tree dirty: leave them as they are, never stage them, and tell
+each subagent that commits the same.
+{%- endif %}
 
 ## Subagents
 
@@ -256,6 +266,10 @@ that file. It holds:
 - `## Manual checks` — the steps a person runs, the visual ones included,
   and the UI check's differences when it ran.
 
+{% if docsDelivery == "none" -%}
+Leave the file written and uncommitted: it is one of the docs this
+workspace does not commit.
+{%- else -%}
 Commit the file where the repository's rules say, in its agent
 instructions file: this repository, or the nested one that holds
 `{{ walkthroughsDir }}`, on the branch that checkout is on, never
@@ -263,6 +277,7 @@ switched. The message is the repository's too; `docs: walkthrough for
 #<n>` (`<slug>` without an issue) when it says nothing. A
 `{{ walkthroughsDir }}` that no checkout tracks (git ignores it) leaves
 the file written and uncommitted: say so.
+{%- endif %}
 
 Then bring the spec and the plan up to what was built, now that the
 walkthrough lists each deviation against them as they were. Wherever the
@@ -270,11 +285,11 @@ build departed from them (a file, a name, an interface, a step, a test{% if code
 a fix from the reviews{% endif %}), edit those lines so they describe the code as
 it is. Never edit the spec's `## Closed decisions`, `## Done` or
 `## Out of scope`: a criterion not met stays as written, and the
-walkthrough records it. Commit each file where it lives, as for the
+walkthrough records it. {% if docsDelivery == "none" %}Leave both files uncommitted too.{% else %}Commit each file where it lives, as for the
 walkthrough; when the repository says nothing, the message is
 `docs: update spec for #<n>`, `docs: update plan for #<n>` or
 `docs: update spec and plan for #<n>`, whichever the commit holds
-(`<slug>` without an issue). The bounded path has no spec or plan file
+(`<slug>` without an issue).{% endif %} The bounded path has no spec or plan file
 and skips this.
 
 {% else -%}
@@ -297,13 +312,14 @@ the deviations the build notes list. Wherever the build departed from them
 (a file, a name, an interface, a step, a test{% if codeReview or securityReview %}, a fix from the reviews{% endif %}),
 edit those lines so they describe the code as it is. Never edit the
 spec's `## Closed decisions`, `## Done` or `## Out of scope`: a criterion
-not met stays as written, and the build notes record it. Commit each file
+not met stays as written, and the build notes record it. {% if docsDelivery == "none" %}Leave both files
+uncommitted.{% else %}Commit each file
 where the repository's rules say, in its agent instructions file: this
 repository, or the nested one that holds the file, on the branch that
 checkout is on, never switched; when the repository says nothing, the
 message is `docs: update spec for #<n>`, `docs: update plan for #<n>` or
 `docs: update spec and plan for #<n>`, whichever the commit holds
-(`<slug>` without an issue). The bounded path has no spec or plan file
+(`<slug>` without an issue).{% endif %} The bounded path has no spec or plan file
 and skips this.
 
 {% endif -%}
@@ -314,7 +330,7 @@ Run `/hive:pr` with the walkthrough's path and no base: it opens the
 PR. Its `<original> or <fork>?` question, asked when the workspace is a
 fork that lets the user choose, is the only one this run can ask. Do not
 merge. When the invoking prompt says to skip the PR, open none; the
-walkthrough is still written and committed.
+walkthrough is still written{% if docsDelivery != "none" %} and committed{% endif %}.
 
 {% else -%}
 Run `/hive:pr` with no base, handing it the build notes in the prompt
@@ -323,6 +339,19 @@ that invokes it, after the skill's name: it opens the PR. Its
 lets the user choose, is the only one this run can ask. Do not merge.
 When the invoking prompt says to skip the PR, open none; the notes are
 stated in the End message.
+
+{% endif -%}
+{% if docsDelivery == "push" or docsDelivery == "pr" -%}
+`/hive:pr` pushes the documents with the rest. When the invoking prompt
+says to skip the PR, push the documents on their own, once, after the last
+commit: `git push -u origin <branch>` in each checkout that holds one,
+`<branch>` being the one it is on. The push is plain, never forced, and
+never on that checkout's default branch. A push not made or refused is said
+at "End": the commits stay and the run ends normally.
+{%- if docsDelivery == "pr" %} Once pushed, for a nested
+repository that holds them, run `/hive:pr --docs <a document's path>`, which
+opens its PR or keeps the one already open. Documents that live in this
+repository get none: its PR is the one the prompt said to skip.{% endif %}
 
 {% endif -%}
 ## End
@@ -337,6 +366,16 @@ PR), left out when the PR was skipped.
 State the PR's URL, and the build notes when the PR was skipped. The
 run's result is `pr`, the URL of the code PR that targets the base
 (never a docs or a nested repo PR), left out when the PR was skipped.
+
+{% endif -%}
+{% if docsDelivery == "none" -%}
+Say which documents are uncommitted.
+
+{% elsif docsDelivery == "push" -%}
+Say which documents were not pushed, and why.
+
+{% elsif docsDelivery == "pr" -%}
+Say which documents were not pushed or have no PR, and why.
 
 {% endif -%}
 ## Stops

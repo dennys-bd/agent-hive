@@ -37,9 +37,10 @@ function stateOf({ onApprove = ['merge'], prs = open(ONE, TWO), result = {}, ite
   return withWork({ ...initialState(0), signal: 'red', workspaces: ['hive'], syncs: { board: {} }, ...flowed(stages, noExit ? [] : TRANSITIONS), tasks: [task] }, item.itemId, { approval, ...(passed === undefined ? {} : { wait: { stage: 'Split', since: SINCE, passed }, ci: { stage: 'Split', since: SINCE, reran: [], passedHeads: [HEAD] } }) }, { prs, result });
 }
 
-interface Fake { merger: ApprovalMerger; events: HiveEvent[]; calls: string[]; reads: Record<string, MergeRead | Error>; state(): State; reopen(): void; ciPassedOn(head: string): void; send(event: HiveEvent): void }
+interface Fake { merger: ApprovalMerger; events: HiveEvent[]; calls: string[]; logged: string[]; reads: Record<string, MergeRead | Error>; state(): State; reopen(): void; ciPassedOn(head: string): void; send(event: HiveEvent): void }
 /** reads: what each PR answers now, changed by the test; a merge makes its PR read merged unless `onMerge` answers instead. */
 function fake(setup: Setup = {}, onMerge?: (url: string, f: Fake) => MergeOutcome | undefined): Fake {
+  const { log, lines: logged } = fakeLog();
   let live = stateOf(setup);
   const send = (event: HiveEvent): void => { f.events.push(event); live = reduce(live, event).state; };
   const read = async (url: string): Promise<MergeRead> => {
@@ -58,8 +59,8 @@ function fake(setup: Setup = {}, onMerge?: (url: string, f: Fake) => MergeOutcom
       return { kind: 'merged', publish: async () => { f.calls.push(`publish ${url.split('/').at(-1)}`); } };
     },
   };
-  const merger = createApprovalMerger({ hosts, state: () => live, config: () => CONFIG, dispatch: async (event) => send(event), log: { error: () => undefined, warn: () => undefined } });
-  const f: Fake = { merger, events: [], calls: [], reads: {}, state: () => live, send,
+  const merger = createApprovalMerger({ hosts, state: () => live, config: () => CONFIG, dispatch: async (event) => send(event), log });
+  const f: Fake = { merger, events: [], calls: [], logged, reads: {}, state: () => live, send,
     reopen: () => { live = { ...live, activities: live.activities.map((a) => (a.wait === undefined ? a : { ...a, wait: { ...a.wait, passed: [] } })) }; },
     ciPassedOn: (head) => { live = { ...live, activities: live.activities.map((a) => (a.ci === undefined ? a : { ...a, ci: { ...a.ci, passedHeads: [head] } })) }; } };
   return f;
@@ -343,4 +344,37 @@ test('an approval shows, reads and merges each GitHub PR through the client its 
   await hosts.shown('https://github.com/acme/app/pull/7');
   assert.equal((await hosts.merge('https://github.com/acme/app/pull/7', { method: 'squash', head: HEAD })).kind, 'merged');
   assert.deepEqual(asked, ['host read', 'distro read', 'distro read', 'distro write']);
+});
+
+test('the log tells a merge from its start to the stage\'s end, by the task\'s id and the PRs\' numbers only (#1352)', async () => {
+  const f = fake();
+  f.reads[TWO] = WAITING;
+  assert.equal(await f.merger.finish(ACTIVITY, SEEN), undefined);
+  await settled(f, () => lines(f)[1] === 'checks');
+  await f.merger.readAll();
+  f.reads[TWO] = READY;
+  await f.merger.readAll();
+  await settled(f, () => f.logged.length >= 5);
+  assert.deepEqual(f.logged, [
+    'INFO approval merge #1: started: PR #11, #12', 'INFO approval merge #1: PR #11 merged', 'INFO approval merge #1: PR #12 waits for its checks',
+    'INFO approval merge #1: PR #12 merged', 'INFO approval merge #1: stage ended',
+  ]);
+  for (const word of ['Goal', 'https:', 'acme']) assert.ok(!f.logged.join('\n').includes(word), word);
+});
+
+test('a refusal is logged with its PR and a closed reason: a commit the press did not name, or the merge\'s own (#1352)', async () => {
+  const unseen = fake();
+  assert.equal((await unseen.merger.finish(ACTIVITY, { methods: {}, heads: { [ONE]: HEAD } }))?.status, 409);
+  assert.deepEqual(unseen.logged, ['WARN approval merge #1: refused: PR #12 (unseen)']);
+  const conflict = fake();
+  conflict.reads[ONE] = { ...READY, mergeState: 'conflicts' };
+  assert.equal(await conflict.merger.finish(ACTIVITY, SEEN), undefined);
+  await settled(conflict, () => conflict.logged.length >= 2);
+  assert.deepEqual(conflict.logged, ['INFO approval merge #1: started: PR #11, #12', 'WARN approval merge #1: refused: PR #11 (conflict)']);
+});
+
+test('an approval with nothing to merge writes no merge line (#1352)', async () => {
+  const f = fake({ prs: [] });
+  await f.merger.finish(ACTIVITY, SEEN);
+  assert.deepEqual([stage(f), f.logged], ['Build', []]);
 });

@@ -8,6 +8,7 @@ import { setLanguage } from '@/i18n';
 import { MergeToastHost } from '@/components/MergeToastHost';
 import { forgetApprovalPrs, shownHeads } from '@/lib/approval-prs';
 import { approveLabel } from '@/lib/approve';
+import { resetApprovePresses } from '@/lib/approve-press';
 import { MERGE_METHOD_KEY, rememberedMethods } from '@/lib/merge-method';
 import { operationsFor } from '@/lib/operations';
 import { approveCase, type ApproveCase } from '@/lib/task-state';
@@ -59,6 +60,26 @@ test('the status box lists what approving merges, in order, with the method last
   await waitFor(() => expect(list()).toEqual(['#517appsquash', '#88docsmerge commit']));
   await user.click(button('aprovar e mergear'));
   expect(posts()).toEqual([[`/activities/${ACTIVITY_ID}/approve`, { methods: { 'acme/app': 'squash' }, heads }]]);
+});
+
+test('two clicks in one tick send one request; the button is off, keeping the focus, until a refusal gives it back (#1352)', async () => {
+  let refuse = (): void => undefined;
+  box();
+  await waitFor(() => expect(list()).toEqual(['#517appsquash', '#88docsmerge commit']));
+  fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => {
+    refuse = () => resolve(new Response(JSON.stringify({ error: 'moved' }), { status: 409, headers: { 'content-type': 'application/json' } }));
+  }));
+  const approve = button('aprovar e mergear');
+  approve.focus();
+  fireEvent.click(approve);
+  fireEvent.click(approve);
+  expect(posts()).toHaveLength(1);
+  expect(approve).toHaveAttribute('aria-disabled', 'true');
+  expect(approve).toHaveFocus();
+  await act(async () => refuse());
+  await waitFor(() => expect(approve).not.toHaveAttribute('aria-disabled'));
+  fireEvent.click(approve);
+  expect(posts()).toHaveLength(2);
 });
 
 test('a list whose methods cannot be read shows its PRs and still approves; a stage that does not merge shows none (#1240)', async () => {
@@ -210,6 +231,7 @@ test('the card keeps the review colour and shows no button from the press on, be
 test('A presses what the button does, and nothing while it is off (#1240)', () => {
   for (const [setup, sent] of [[{}, 1], [{ onApprove: [] }, 1], [{ merge: MERGING }, 0], [{ merge: CHECKS }, 0], [{ merge: CONFLICT }, 1]] as [Awaiting, number][]) {
     fetchMock.mockClear();
+    resetApprovePresses(); // #1352: each case presses the same approval, and the one before it is still unanswered
     const { card, unmount } = flow(setup);
     fireEvent.keyDown(card, { key: 'a' });
     expect(posts(), JSON.stringify(setup)).toHaveLength(sent);

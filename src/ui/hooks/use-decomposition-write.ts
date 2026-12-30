@@ -101,7 +101,8 @@ export async function writeDecomposition(activityId: string, choice: Decompositi
   } catch (err) {
     const error = failureText(err, isHive(choice), isMerge);
     update(activityId, { isRunning: false, error, hasCreated: codeOf(err) === MERGE_CODE });
-    if (codeOf(err) === MERGE_CODE) readApprovalPrs(activityId).catch(() => undefined); // as approveTask: the next press sends what is there now
+    // a press that stopped after its push may have opened a PR. Only the merge's refusal says a commit changed, so only it replaces one already shown
+    if (isMerge) readApprovalPrs(activityId, codeOf(err) !== MERGE_CODE).catch(() => undefined);
     if (!writeOf(activityId).isOpen) toastFailure(activityId, error);
   }
 }
