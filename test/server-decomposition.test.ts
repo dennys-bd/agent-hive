@@ -46,6 +46,8 @@ interface Setup {
   machine?: Machine; dirty?: boolean; pushFails?: string; noCheckout?: boolean; ignored?: boolean; branch?: string; onDefault?: boolean; merges?: true; hostFails?: true; prs?: TaskPr[]; // #1240 // #936: the file's checkout as git answers it
   docsOrigin?: string; gitlab?: GitlabAccess; // #1053: the file's checkout's origin, and the GitLab accounts
   alsoCode?: true; // #1240: the branch carries code beside the decomposition
+  staysLocal?: true; // #1352: the workspace's docsDelivery is none
+  onApprove?: Stage['onApprove']; // #1352: the goal's stage's, over merges
   waitsCi?: true; // #1240: the goal's stage is a wait on approval and ci, its ci still to pass
   onDistro?: true; // #1329
 }
@@ -58,7 +60,8 @@ async function routes(t: TestContext, setup: Setup = {}) {
   await writeFile(join(repo, 'outside.md'), EXAMPLE);
   const task = setup.task ?? GOAL;
   const work = { slug: SLUG, ...(setup.waitsCi === true ? { wait: { stage: 'goal', since: SINCE, passed: [] } } : {}), ...(setup.awaiting === false ? {} : { approval: { since: SINCE } }) };
-  const stages = STAGES.map((s) => (s.name === 'goal' && setup.merges === true ? { ...s, onApprove: ['createTasks' as const, 'merge' as const] } : s));
+  const onApprove = setup.onApprove ?? (setup.merges === true ? ['createTasks' as const, 'merge' as const] : undefined);
+  const stages = STAGES.map((s) => (s.name === 'goal' && onApprove !== undefined ? { ...s, onApprove } : s));
   const inWait: Stage[] = stages.map((s) => (s.name === 'goal' ? { name: 'goal', from: s.from, action: 'wait', conditions: ['approval', 'ci'], onApprove: s.onApprove } : s));
   let state: State = withWork({ ...initialState(0), signal: 'red', ...flowed(setup.waitsCi === true ? inWait : stages, APPROVED), tasks: [task] }, task.item.itemId, work, { result: setup.result ?? PENDING, prs: setup.prs ?? [] });
   const comb: CombConfig = {
@@ -106,9 +109,9 @@ async function routes(t: TestContext, setup: Setup = {}) {
   app.use(express.json());
   const dispatch = async (event: HiveEvent): Promise<never[]> => { events.push(event); state = reduce(state, event).state; return []; };
   const { hosts, merged } = readyHosts();
-  const approvals = approvalsOf(() => state, comb, dispatch, setup.hostFails === true ? undefined : hosts);
   const { log, lines } = fakeLog();
-  registerDecompositionRoutes(app, { requireLive: () => ({ state, runtime: { config: { comb, gitlabHosts: [] }, sources: new Map() } }), dispatch, approvals, latest: () => state, githubOn: (machine) => { asked.push(machine); return githubOver(gql)(machine); }, log, machineFor: () => setup.machine ?? fakeMachine({ exec, ...(setup.onDistro === true ? { id: 'wsl:X' } : {}) }), sleep: async () => undefined, gitlabAccess: setup.gitlab ?? (async () => undefined) });
+  const approvals = approvalsOf(() => state, comb, dispatch, setup.hostFails === true ? undefined : hosts, log);
+  registerDecompositionRoutes(app, { requireLive: () => ({ state, runtime: { config: { comb, gitlabHosts: [] }, sources: new Map() } }), dispatch, approvals, latest: () => state, githubOn: (machine) => { asked.push(machine); return githubOver(gql)(machine); }, log, machineFor: () => setup.machine ?? fakeMachine({ exec, ...(setup.onDistro === true ? { id: 'wsl:X' } : {}) }), sleep: async () => undefined, gitlabAccess: setup.gitlab ?? (async () => undefined), docsStayLocal: () => setup.staysLocal === true });
   registerApprovalRoutes(app, { requireLive: (() => ({ state, runtime: { config: { comb } } })) as unknown as TaskRouteDeps['requireLive'], dispatch, approvals });
   const server = app.listen(0);
   t.after(() => server.close());
@@ -285,6 +288,17 @@ test('an ignored file stays local: its issues are written with no Design: line, 
   assert.deepEqual(stepsOf(local.events), ['root=101', '1=102', '1.1=103', '1.2=104', '2=105', '2.1=106', '2.2=107', 'done=101', 'closeTask']);
 });
 
+test('with docsDelivery none the preview says the file stays local, and the write commits, pushes and opens nothing and links no design (#1352)', async (t) => {
+  const s = await routes(t, { staysLocal: true, dirty: true });
+  assert.equal(((await (await fetch(s.url)).json()) as DecompositionPreview).delivery?.local, true);
+  const res = await post(s.url, CHOICE);
+  assert.deepEqual([res.status, await res.json()], [200, { ok: true }]);
+  assert.equal(s.git.some((args) => ['add', 'commit', 'push'].some((word) => args.includes(word))), false);
+  assert.equal(s.calls.some((c) => c.query === CREATE_PULL_REQUEST), false);
+  const bodies = s.calls.filter((c) => c.query === CREATE_ISSUE).map((c) => String(c.variables.body));
+  assert.deepEqual([bodies.length, bodies.some((body) => /^Design:/m.test(body))], [6, false]);
+});
+
 test('a recorded pr never reads the checkout, so a moved one cannot block done (#936)', async (t) => {
   const moved = await routes(t, { noCheckout: true, result: { ...PENDING, decompositionIssues: { design: 7, '1': 101, '1.1': 102, '1.2': 103, '2': 104, '2.1': 105, '2.2': 106, pr: 300 } } });
   assert.equal((await post(moved.url, CHOICE)).status, 200);
@@ -305,23 +319,75 @@ test('a GitHub error answers 502 with its message; the steps done stay recorded 
   assert.deepEqual(stepsOf(events), ['design=7', '1=101']);
 });
 
-test('a write still failing on a transient error after the retries answers 502 with code transient and logs gh\'s words at warn; another error carries no code and logs nothing (#702)', async (t) => {
+test('a write still failing on a transient error after the retries answers 502 with code transient and logs gh\'s words at warn; another error carries no code and its words are not logged (#702, #1352)', async (t) => {
   const message = 'HTTP 502: Bad Gateway (https://api.github.com/graphql)';
   const transient = await routes(t, { fail: message });
   const res = await post(transient.url, CHOICE);
   assert.deepEqual([res.status, await res.json()], [502, { error: message, code: 'transient' }]);
-  assert.deepEqual(transient.lines, [`WARN decomposition #7: GitHub still failing after the retries: ${message}`]);
+  assert.deepEqual(transient.lines, [
+    'INFO decomposition #7: write to github started, steps recorded: 0', `WARN decomposition #7: GitHub still failing after the retries: ${message}`,
+    'WARN decomposition #7: write stopped with 502 (transient), steps recorded: 2',
+  ]);
   assert.deepEqual(stepsOf(transient.events), ['design=7', '1=101']);
   assert.equal(transient.calls.filter((c) => c.query === CREATE_ISSUE).length, 4, 'one created, then three attempts at the second');
   const plain = await routes(t, { fail: 'was submitted too quickly' });
   const refused = await post(plain.url, CHOICE);
-  assert.deepEqual([refused.status, await refused.json(), plain.lines], [502, { error: 'was submitted too quickly' }, []]);
+  assert.deepEqual([refused.status, await refused.json()], [502, { error: 'was submitted too quickly' }]);
+  assert.deepEqual(plain.lines, ['INFO decomposition #7: write to github started, steps recorded: 0', 'WARN decomposition #7: write stopped with 502, steps recorded: 2']);
 });
 
-test('POST refuses 409 a decomposition already written (#865)', async (t) => {
-  const { url } = await routes(t, { result: { ...PENDING, decompositionIssues: { done: 7 } } });
-  const res = await post(url, CHOICE);
-  assert.deepEqual([res.status, await res.json()], [409, { error: 'a decomposição já foi escrita no GitHub' }]);
+test('a write\'s lines tell its start, the issues it created and its PR, with no title, link or path (#1352)', async (t) => {
+  const { url, lines } = await routes(t);
+  assert.equal((await post(url, CHOICE)).status, 200);
+  assert.deepEqual(lines.map((line) => line.replace(/in [\d.]+ s/, 'in T')), [
+    'INFO decomposition #7: write to github started, steps recorded: 0', 'INFO decomposition #7: write ended in T, created 6: 101, 102, 103, 104, 105, 106, PR #300',
+  ]);
+});
+
+const DOCS_PR = 'https://github.com/acme/docs/pull/300';
+const HEAD = 'a'.repeat(40);
+
+test('POST on a decomposition already written ends the stage; in a stage that creates no tasks it is a 409 and approves nothing (#865, #1352)', async (t) => {
+  const result = { ...PENDING, decompositionIssues: { done: 7 } };
+  const written = await routes(t, { result });
+  assert.equal((await post(written.url, CHOICE)).status, 200);
+  assert.deepEqual(written.events.map((e) => e.type), ['markEpic', 'approve']);
+  const later = await routes(t, { result, onApprove: [] });
+  const res = await post(later.url, CHOICE);
+  assert.deepEqual([res.status, await res.json(), later.events], [409, { error: 'a decomposição já foi escrita no GitHub' }, []]);
+});
+
+test('POST after a full write starts the merge, with the file gone too, and writes nothing (#1352)', async (t) => {
+  const s = await routes(t, { merges: true, result: { decomposition: 'nope.md', decompositionIssues: { done: 7, pr: 300 } }, prs: [{ url: DOCS_PR, state: 'open' }] });
+  assert.equal((await post(s.url, { heads: { [DOCS_PR]: HEAD } })).status, 200);
+  await until(async () => s.events.some((e) => e.type === 'approve'));
+  assert.deepEqual([s.merged, s.git, s.calls, s.events.some((e) => e.type === 'decompositionIssue')], [[DOCS_PR], [], [], false]);
+});
+
+test('POST after a partial write creates only what was missing, then merges (#1352)', async (t) => {
+  const s = await routes(t, { merges: true, result: { ...PENDING, decompositionIssues: { design: 7, '1': 90 } } });
+  assert.equal((await post(s.url, CHOICE)).status, 200);
+  await until(async () => s.events.some((e) => e.type === 'approve'));
+  assert.equal(s.calls.filter((c) => c.query === CREATE_ISSUE).length, 5);
+  assert.deepEqual(s.merged, [DOCS_PR]);
+});
+
+test('on a branch with other files one press creates and merges when the page showed the pushed commit; else it is refused as unseen, logged, and the next press merges (#1311, #1352)', async (t) => {
+  const onTask: TaskPr[] = [{ url: DOCS_PR, state: 'open' }];
+  const pushed = await routes(t, { merges: true, alsoCode: true, prs: onTask });
+  assert.equal((await post(pushed.url, { ...CHOICE, heads: { [DOCS_PR]: HEAD } })).status, 200);
+  await until(async () => pushed.events.some((e) => e.type === 'approve'));
+  assert.deepEqual(pushed.merged, [DOCS_PR]);
+  for (const prs of [onTask, []]) { // its PR open before the press, or opened by it
+    const s = await routes(t, { merges: true, alsoCode: true, prs });
+    const first = await post(s.url, CHOICE);
+    assert.deepEqual([first.status, await first.json()], [409, { error: 'o PR #300 tem commits que a lista não mostrou', code: 'merge' }]);
+    assert.ok(s.lines.includes('WARN approval merge #7: refused: PR #300 (unseen)'), s.lines.join('\n'));
+    assert.equal((await post(s.url, { heads: { [DOCS_PR]: HEAD } })).status, 200);
+    await until(async () => s.events.some((e) => e.type === 'approve'));
+    assert.deepEqual([s.merged, s.calls.filter((c) => c.query === CREATE_ISSUE).length], [[DOCS_PR], 6]);
+    for (const word of ['Site for XPTO', 'https:', 'decomposition.md', 'acme']) assert.ok(!s.lines.join('\n').includes(word), word);
+  }
 });
 
 test('POST …/approve refuses 409 while a decomposition is not on GitHub, from whichever door it comes, and approves once it is (#865)', async (t) => {

@@ -8,6 +8,7 @@ variables:
   - chatLanguage
   - designSystem
   - reviewRounds
+  - docsDelivery
 basedOn:
   - { name: impeccable, repo: pbakaus/impeccable, ref: "c63b8dd7dd5a5f3c32eaabe1af76d0694f863ed2", license: Apache-2.0, url: https://github.com/pbakaus/impeccable/blob/c63b8dd7dd5a5f3c32eaabe1af76d0694f863ed2/.agent/skills/impeccable/SKILL.md }
   - { name: "ecc:frontend-design-direction", repo: affaan-m/ECC, ref: v2.2.1, license: MIT, url: https://github.com/affaan-m/ECC/blob/v2.2.1/skills/frontend-design-direction/SKILL.md }
@@ -29,7 +30,7 @@ Your prompt names what to work on, and may name the mode:
 | normalize | Aligns the screens to the patterns the other screens of `{{ designsDir }}` set{% if designSystem %} and to the design system{% endif %} ("Normalize" below) | the screens |
 | refine | "Polish", then "Distill", below | the screens |
 | import | One screen from a Claude Design export, its props as tweaks and its clicks ported | the export's path (`*.dc.html`, its `support.js` beside it) |
-| handoff | Commits the round and hands the design over ("The design handoff" below); writes `design-handoff.md` only when the request asks for a file | nothing more, or a request for the file |
+| handoff | {% if docsDelivery == "none" %}Hands{% else %}Commits the round and hands{% endif %} the design over ("The design handoff" below); writes `design-handoff.md` only when the request asks for a file | nothing more, or a request for the file |
 
 A prompt may name more than one mode; run them in the table's order. With none named, a spec's path or a design brief means create, and a request on screens already in the folder means update. A spec or a design brief whose screens are already in the folder is also update, with it as what changed.
 
@@ -151,18 +152,23 @@ When the round reads as the end of a pass (the user approves the screens, says t
 
 ## Commit
 
-Only when asked, or as part of a design handoff. One commit for the round: the screens, the parts, `hv-kit.js` and `hv-tokens.css` when new, `design-handoff.md` when written, and every other document changed, each staged by name. Where the designs folder is committed (this repository or a nested one) and how its message reads are the repository's rules, in its agent instructions file. Never push, never create or switch a branch.
+{% if docsDelivery == "none" %}This workspace does not commit its docs: the design handoff is saved and the files stay uncommitted, which your answer says. Commit only when the user asks for the commit in so many words. One{% else %}Only when asked, or as part of a design handoff. One{% endif %} commit for the round: the screens, the parts, `hv-kit.js` and `hv-tokens.css` when new, `design-handoff.md` when written, and every other document changed, each staged by name. Where the designs folder is committed (this repository or a nested one) and how its message reads are the repository's rules, in its agent instructions file. {% if docsDelivery == "none" or docsDelivery == "commit" %}Never push, never{% else %}Never{% endif %} create or switch a branch.
+{%- if docsDelivery == "push" or docsDelivery == "pr" %}
+
+After the commit, push it once: `git push -u origin <branch>` in the checkout that holds the folder, `<branch>` being the one it is on. The push is plain, never forced, and never on that checkout's default branch. One not made or refused is said in your answer: the commit stays.
+{%- endif %}
+{%- if docsDelivery == "pr" %} Once it is pushed, run `/hive:pr --docs <a screen's path>`, which opens that checkout's PR or keeps the one already open. As a subagent, stop at the push and say that the calling session runs it.{% endif %}
 
 ## The design handoff
 
-Only when asked (the `handoff` mode, or a request in a round). A request for the design handoff is also a request to commit it, with the round's screens, as "Commit" above says. Write it and save it with `hive_handoff`, kind `design`. Its text is in {{ docsLanguage }}: the Hive writes the headings. Its fields hold what any handoff does: every file the round changed, what a builder needs decided (layout, the components and tokens used, copy, how states follow each other, what the screens leave out), what is open{% if reviewRounds > 0 %}, the findings still blocking among it{% endif %}, and whether the screens were seen rendered in a browser or only checked by tools{% if reviewRounds > 0 %}; an import says it was not reviewed{% endif %}. Its sections are:
+Only when asked (the `handoff` mode, or a request in a round). {% if docsDelivery != "none" %}A request for the design handoff is also a request to commit it, with the round's screens, as "Commit" above says. {% endif %}Write it and save it with `hive_handoff`, kind `design`. Its text is in {{ docsLanguage }}: the Hive writes the headings. Its fields hold what any handoff does: every file the round changed, what a builder needs decided (layout, the components and tokens used, copy, how states follow each other, what the screens leave out), what is open{% if reviewRounds > 0 %}, the findings still blocking among it{% endif %}, and whether the screens were seen rendered in a browser or only checked by tools{% if reviewRounds > 0 %}; an import says it was not reviewed{% endif %}. Its sections are:
 
 - `Screens`: one line per screen this task changed: its path, the states it holds, its tweaks;
 - `Other documents changed`: each by its path, since the last design handoff; `none` when none.
 
 As a subagent you have no such tool: your answer ends with the fields, named as the tool names them, and the calling session saves them.
 
-**A file.** Only when the request asks for a file: write the text `hive_handoff` answers for the kind to `{{ designsDir }}/design-handoff.md`, rewriting the one an earlier task left (its history is in git), commit it with the round, and end your answer with its path. As a subagent, ask the calling session to write it.
+**A file.** Only when the request asks for a file: write the text `hive_handoff` answers for the kind to `{{ designsDir }}/design-handoff.md`, rewriting the one an earlier task left{% if docsDelivery == "none" %}, and end your answer with its path{% else %} (its history is in git), commit it with the round, and end your answer with its path{% endif %}. As a subagent, ask the calling session to write it.
 
 ## Other documents
 

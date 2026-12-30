@@ -218,6 +218,15 @@ test('configFrom saves the claudePlanSidebar a body sends, keeps the saved one w
   assert.equal((await configFrom(home, { prefix: 'HIVE' })).claudePlanSidebar, false);
 });
 
+test('configFrom saves the keepDeletedOut a body sends, keeps the saved one when it sends none, and a file without it saves true (#1392)', async (t) => {
+  const home = await tempDir(t, 'home-');
+  await writeFile(join(home, CONFIG_FILE), JSON.stringify(combConfig({ flows: TWO, keepDeletedOut: false })));
+  assert.equal((await configFrom(home, { prefix: 'HIVE' })).keepDeletedOut, false, 'an API caller that omits it');
+  assert.equal((await configFrom(home, { prefix: 'HIVE', keepDeletedOut: true })).keepDeletedOut, true);
+  await writeFile(join(home, CONFIG_FILE), JSON.stringify(combConfig({ flows: TWO, keepDeletedOut: undefined })));
+  assert.equal((await configFrom(home, { prefix: 'HIVE' })).keepDeletedOut, true);
+});
+
 test('a save keeps each workspace\'s copyDocuments whatever the body says, and a new workspace starts off (#1262)', async (t) => {
   const home = await tempDir(t, 'copy-');
   const file = combConfig({ sources: [GITHUB_ENTRY] }) as { comb: { workspaces: Record<string, unknown>[] } };

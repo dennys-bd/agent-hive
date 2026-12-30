@@ -32,32 +32,32 @@ const reply = (body: unknown) => new Response(JSON.stringify(body), { status: 20
 beforeEach(() => { setLanguage('pt'); vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => reply(String(input).endsWith('/bases') ? BASES : { ok: true }))); });
 afterEach(() => vi.unstubAllGlobals());
 
-test('the grid holds the stageless tasks alone: the started under com atividade first, the others under novas, each head with its name, count and hint (#578)', () => {
+test('the grid holds the stageless tasks alone: the started under iniciadas first, the others under novas, each head with its name, count and hint (#578)', () => {
   show(state([task('1', { stage: 'dev' }), started('2'), task('3'), started('4')]));
   expect(document.querySelector('[data-task-id="I1"]')).toBeNull();
-  expect(ids('com atividade')).toEqual(['I2', 'I4']);
+  expect(ids('iniciadas')).toEqual(['I2', 'I4']);
   expect(ids('novas')).toEqual(['I3']);
-  const head = group('com atividade').getByRole('heading', { name: 'com atividade' });
+  const head = group('iniciadas').getByRole('heading', { name: 'iniciadas' });
   expect(head).toHaveClass('font-medium');
   expect(head.nextElementSibling).toHaveTextContent('2');
-  expect(group('com atividade').getByText('iniciadas · ficam até você remover ou levar ao fluxo')).toHaveClass('ml-auto');
+  expect(group('iniciadas').getByText('ficam até você excluir ou levar ao fluxo')).toHaveClass('ml-auto');
   expect(group('novas').getByText('sem atividade · somem se saírem da listagem')).toBeInTheDocument();
-  expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['com atividade', 'novas']);
+  expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(['iniciadas', 'novas']);
 });
 
 test('a task of an unchecked source and an epic esconder epics hides are left out; the search narrows the cards, by branch too (#578)', async () => {
   const user = userEvent.setup();
   show(state([task('1', {}, { source: 'roadmap' }), task('2', {}, { children: ['I3'] }), task('3', {}, { parent: 'I2' }), started('4')]), { options: { sourcesOff: ['roadmap'], epics: 'all' } });
   expect(ids('novas')).toEqual(['I3']);
-  expect(ids('com atividade')).toEqual(['I4']);
+  expect(ids('iniciadas')).toEqual(['I4']);
   await user.type(screen.getByRole('textbox', { name: 'buscar tarefas' }), 'hive/4');
   expect(screen.queryByRole('region', { name: 'novas' })).not.toBeInTheDocument();
-  expect(ids('com atividade')).toEqual(['I4']);
+  expect(ids('iniciadas')).toEqual(['I4']);
 });
 
 test('a group with no card is not drawn; with no stageless task the center says so in one muted line (#578)', () => {
   const { unmount } = show(state([task('1')]));
-  expect(screen.queryByRole('region', { name: 'com atividade' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: 'iniciadas' })).not.toBeInTheDocument();
   expect(ids('novas')).toEqual(['I1']);
   unmount();
   show(state([task('1', { stage: 'dev' })]));
@@ -112,4 +112,10 @@ test('a started card with an open PR and nothing at work reads PR aberto in ligh
   const pr = { id: 'r-1', taskIds: ['I1'], sessions: [], prs: [{ url: 'https://github.com/acme/r/pull/1', state: 'open' as const }] };
   show({ ...base, activityRecords: [...base.activityRecords, pr] });
   expect(within(card('1')).getByText('PR aberto')).toHaveClass('text-external');
+});
+
+test('in English the group stays "started", and its hint says delete, as the menu does (#1392)', () => {
+  setLanguage('en');
+  show(state([started('2')]));
+  expect(group('started').getByText('stay until you delete them or take them to a flow')).toBeInTheDocument();
 });

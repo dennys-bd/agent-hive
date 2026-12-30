@@ -246,9 +246,15 @@ test('fileCheckout tells a file the hive can keep local apart: no checkout and a
 
 test('readDelivery answers the checkout and its repository\'s default branch, or the error it met, and never throws (#783)', async () => {
   const { gql } = fakeGqlJson(() => ({ repository: { id: 'RD', defaultBranchRef: { name: 'main' } } }));
-  assert.deepEqual(await readDelivery(checkoutGit(FULL).machine, { gql, gitlabHosts: [], gitlabAccess: NO_GITLAB }, FILE), { delivery: { checkout: TARGET.checkout, docs: { id: 'RD', defaultBranch: 'main' } } });
-  const none = await readDelivery(checkoutGit({}).machine, { gql, gitlabHosts: [], gitlabAccess: NO_GITLAB }, FILE);
+  assert.deepEqual(await readDelivery(checkoutGit(FULL).machine, { gql, gitlabHosts: [], gitlabAccess: NO_GITLAB, staysLocal: false }, FILE), { delivery: { checkout: TARGET.checkout, docs: { id: 'RD', defaultBranch: 'main' } } });
+  const none = await readDelivery(checkoutGit({}).machine, { gql, gitlabHosts: [], gitlabAccess: NO_GITLAB, staysLocal: false }, FILE);
   assert.ok('error' in none && none.error instanceof OffGithubError);
+});
+
+test('readDelivery with staysLocal answers the checkout as an ignored one, on the default branch too (#1352)', async () => {
+  const { gql } = fakeGqlJson(() => ({ repository: { id: 'RD', defaultBranchRef: { name: 'main' } } }));
+  const read = await readDelivery(checkoutGit({ ...FULL, branch: 'main' }).machine, { gql, gitlabHosts: [], gitlabAccess: NO_GITLAB, staysLocal: true }, FILE);
+  assert.deepEqual(read, { delivery: { checkout: { ...TARGET.checkout, branch: 'main', ignored: true }, docs: { id: 'RD', defaultBranch: 'main' } } });
 });
 
 test('checkoutPreview: the checkout as the dialog shows it, local when git ignores the file, with the default branch\'s refusal (#783)', () => {
@@ -276,9 +282,9 @@ test('readDelivery reads a GitLab checkout\'s project through its host\'s accoun
   const { gql, calls } = fakeGqlJson(() => ({}));
   const { api } = fakeGitlabApi({ 'GET projects/acme%2Fdocs': { id: 42, default_branch: 'main' } });
   const machine = checkoutGit({ ...FULL, 'get-url': 'git@gitlab.com:acme/docs.git' }).machine;
-  assert.deepEqual(await readDelivery(machine, { gql, gitlabHosts: [], gitlabAccess: onGitlab(api) }, FILE), { delivery: { checkout: GL_CHECKOUT, docs: { id: '42', defaultBranch: 'main' } } });
+  assert.deepEqual(await readDelivery(machine, { gql, gitlabHosts: [], gitlabAccess: onGitlab(api), staysLocal: false }, FILE), { delivery: { checkout: GL_CHECKOUT, docs: { id: '42', defaultBranch: 'main' } } });
   assert.deepEqual(calls, [], 'GitHub is never asked about a GitLab project');
-  const none = await readDelivery(machine, { gql, gitlabHosts: [], gitlabAccess: NO_GITLAB }, FILE);
+  const none = await readDelivery(machine, { gql, gitlabHosts: [], gitlabAccess: NO_GITLAB, staysLocal: false }, FILE);
   assert.ok('error' in none && none.error instanceof NoGitlabAccountError && !(none.error instanceof OffGithubError));
   assert.deepEqual([(none.error as NoGitlabAccountError).host, (none.error as Error).message], ['gitlab.com', NO_ACCOUNT]);
 });
@@ -341,7 +347,7 @@ function blobGit({ own = 'b1', delivered, fetches = true, branch = 'hive/7-site'
 test('readDelivery marks a file the default branch already holds as it is; a change, a failed fetch or no such path there is delivered as before (#1240)', async () => {
   const { gql } = fakeGqlJson(() => ({ repository: { id: 'RD', defaultBranchRef: { name: 'main' } } }));
   const onDefault = async (git: Parameters<typeof blobGit>[0]): Promise<unknown> => {
-    const read = await readDelivery(blobGit(git).machine, { gql, gitlabHosts: [], gitlabAccess: NO_GITLAB }, FILE);
+    const read = await readDelivery(blobGit(git).machine, { gql, gitlabHosts: [], gitlabAccess: NO_GITLAB, staysLocal: false }, FILE);
     return 'delivery' in read ? read.delivery.onDefault : read.error;
   };
   assert.equal(await onDefault({ delivered: 'b1' }), true);

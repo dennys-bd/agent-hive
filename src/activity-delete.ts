@@ -2,6 +2,7 @@
 import type { Express, Request, Response } from 'express';
 import { recordOf, activityOf } from './activities.js';
 import { activityParam, taskTarget } from './activity-routes.js';
+import { workspaceByName } from './config.js';
 import { branchFor, nothingToDelete, sessionsOf, slugFor } from './tasks.js';
 import { LOCAL_MESSAGE } from './server-local.js';
 import { refuse, removalRefusal, workspaceOf, type LiveView, type Refusal, type TaskRouteDeps } from './server-tasks.js';
@@ -22,40 +23,31 @@ import { isStranded, strandedTranscripts, strandedWorkspace } from './worktree-s
 const HTTP_CONFLICT = 409;
 const HTTP_SERVER_ERROR = 500;
 
-// #660: act toasts the 409's message, so a known refusal answers its own sentence and git's words, for anything else, go to hive.log only
-const CLOSE_UNEXPECTED = 'Unexpected error';
-function closeFailure(err: unknown, log: Pick<Logger, 'error'>, id: string): string {
-  if (err instanceof RemovalRefusal) return err.message;
-  log.error(`close #${id}: ${wordsOf(err)}`);
-  return CLOSE_UNEXPECTED;
-}
+const CLOSE_UNEXPECTED = 'Unexpected error'; // #660: git's words, for anything but a known refusal, go to hive.log only
 
-/** excluir task… (#542): a local task with a worktree loses it and its branch before it leaves the Hive, through the removal the
- * delete-activity route runs; both always go, as the glossary's delete activity says, the sessions and transcripts per the delete-activity scope.
- * deletingTask's mark holds the fill off while git runs, and taskDeleted drops the task in the reduction that drops the mark, so no fill in
- * between can hand it a worker: 'deleted', the close is done. deletingTask closes its terminals first (#573): git never runs under one.
- * A git refusal is the 409 with its sentence, any other failure the 409 with "Unexpected error" and git's words in hive.log; the task stays. Any other task has nothing to remove: undefined. */
-export async function removeCreatedWorktree(deps: TaskRouteDeps, current: LiveView, taskId: string): Promise<Refusal | 'deleted' | undefined> {
-  const task = current.state.tasks.find((c) => c.item.itemId === taskId);
-  const activity = activityOf(current.state, taskId);
-  if (!task?.created || activity?.worktree === undefined || activity.local) return undefined;
-  const stranded = isStranded(current.runtime.config, activity); // #746: its workspace left the Comb
-  const own = stranded ? undefined : workspaceOf(current.runtime.config, task, current.state.tasks);
-  if (own && 'status' in own) return own;
-  const scope = current.state.deleteActivity; // the worktree and its branch always go (#573)
+/** excluir tarefa… on a task whose activity has a worktree of its own (#542, #1392): git's checks, then the worktree and its branch, as the
+ * delete-activity route runs; both always go, as the glossary's delete activity says, the transcripts per the delete-activity scope. deletingTask's
+ * mark holds the fill off while git runs and closes the terminals first (#573); the caller's taskDeleted drops the task under that mark, so no
+ * fill in between can hand it a worker. The repository is the one of the workspace the activity was born in, which a task whose source was removed no
+ * longer resolves to. A failure is a 409 with the refusal's code (#660), and the task stays unmarked. Nothing to remove, or done: undefined. */
+export async function removeTaskWorktree(deps: TaskRouteDeps, current: LiveView, taskId: string): Promise<Refusal | undefined> {
+  const { state, runtime: { config } } = current;
+  const task = state.tasks.find((c) => c.item.itemId === taskId);
+  const activity = activityOf(state, taskId);
+  if (!task || activity?.worktree === undefined || activity.local) return undefined;
+  const scope = state.deleteActivity; // the worktree and its branch always go (#573)
   await deps.dispatch({ type: 'deletingTask', taskId });
   try {
-    const sessions = sessionsOf(current.state, task.item.itemId);
+    const sessions = sessionsOf(state, taskId);
     const machine = deps.machineFor(activity);
-    const workspace = stranded ? await strandedWorkspace(machine, activity, task) : own;
-    if (workspace) await deleteActivityOnDisk({ workspace, activity, task, sessions, prs: recordOf(current.state, activity.id)?.prs ?? [], branch: branchFor(current.runtime.config, task.item), scope, gitlabHosts: current.runtime.config.gitlabHosts }, deps);
+    const workspace = workspaceByName(config, activity.workspace) ?? await strandedWorkspace(machine, activity, task); // #746: its workspace left the Comb
+    if (workspace) await deleteActivityOnDisk({ workspace, activity, task, sessions, prs: recordOf(state, activity.id)?.prs ?? [], branch: branchFor(config, task.item), scope, gitlabHosts: config.gitlabHosts }, deps);
     else await strandedTranscripts(machine, activity, task, sessions, scope, deps.log); // nothing on disk to remove: only the transcripts under the path's own repo
+    return undefined;
   } catch (err) {
     await deps.dispatch({ type: 'activityKept', activityId: activity.id });
-    return { status: HTTP_CONFLICT, message: closeFailure(err, deps.log, task.item.id) };
+    return { status: HTTP_CONFLICT, message: err instanceof RemovalRefusal ? err.message : CLOSE_UNEXPECTED, refused: refusalOf(err, deps.log, `close #${task.item.id}`) };
   }
-  await deps.dispatch({ type: 'taskDeleted', taskId });
-  return 'deleted';
 }
 
 /** What deleteActivityOnDisk needs (#654): the log, what opens the teardown's console run, and the activity's machine (#159); #1053: a GitLab

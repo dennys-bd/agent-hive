@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { inFlow, leave, stageOf, branchProblem, candidates, canRunIn, taskId, canDismissError, canMoveToStage, citedColumns, closeWait, entryStage, canRemoveCreated, canSetWorkspace, DEFAULT_BRANCH_TEMPLATE, defaultSession, differsFromSource, DURATION, dueActions, durationMs, enter, hasWorktree, isDue, isLive, isPastFirstStage, isStarted, createdRemovalBlocker, markRemoved, mergeTasks, seenOne, seenAgain, moveTask, LOCAL_SLUG, type WorkspaceNames, renameSource, renamedId, renderBranch, replaceSegment, resetOrder, resolveWorkspace, continuable, runTime, runningFirst, type Runs, sessionIdentity, sessionsOf, slugFor, slugOwner, slugTakenMessage, spawnedRun, titleSlug, worktreeRows, worktreeSessions, HIVE_SOURCE, isReservedSource, sourceOf, taskLabel, workspaceNameFor } from '../src/tasks.js';
+import { inFlow, leave, stageOf, branchProblem, candidates, canRunIn, taskId, canDismissError, canMoveToStage, citedColumns, closeWait, entryStage, canRemoveCreated, canSetWorkspace, DEFAULT_BRANCH_TEMPLATE, defaultSession, differsFromSource, DURATION, dueActions, durationMs, enter, hasWorktree, isDue, isLive, isPastFirstStage, isStarted, taskRemovalBlocker, markRemoved, mergeTasks, seenOne, seenAgain, moveTask, LOCAL_SLUG, type WorkspaceNames, renameSource, renamedId, renderBranch, replaceSegment, resetOrder, resolveWorkspace, continuable, runTime, runningFirst, type Runs, sessionIdentity, sessionsOf, slugFor, slugOwner, slugTakenMessage, spawnedRun, titleSlug, worktreeRows, worktreeSessions, HIVE_SOURCE, isReservedSource, sourceOf, taskLabel, workspaceNameFor } from '../src/tasks.js';
 import { COLUMN_WRITE_TIMEOUT_MS } from '../src/column-write.js';
 import { taskTotals, touchSession } from '../src/record-kit.js';
 import { initialState } from '../src/orchestrator.js';
@@ -433,16 +433,20 @@ test('canDismissError is canMoveToStage without its epic clause: an idle epic pa
   }
 });
 
-test('createdRemovalBlocker: running while the task holds a worker or any worker runs on it, deleting while a delete activity runs, nothing on a stopped local task; canRemoveCreated also needs a local task (#355)', () => {
+test('taskRemovalBlocker: running while the task holds a worker or any worker runs on it, deleting while a delete activity runs, nothing on a stopped local task; canRemoveCreated also needs a local task (#355)', () => {
   const created = task(1, DEV, { created: true });
-  assert.equal(createdRemovalBlocker(created, NO_RUNS), undefined);
-  assert.equal(createdRemovalBlocker(created, runsFor([{ ...created, workerId: 's1' }])), 'running', 'its stage run');
-  assert.equal(createdRemovalBlocker(created, runsOf([sessionWorker(1)])), 'running', 'a Claude session on it (#164)');
-  assert.equal(createdRemovalBlocker(created, runsOf([sessionWorker(2)])), undefined, 'another task\'s session');
+  assert.equal(taskRemovalBlocker(created, NO_RUNS), undefined);
+  assert.equal(taskRemovalBlocker(created, runsFor([{ ...created, workerId: 's1' }])), 'running', 'its stage run');
+  assert.equal(taskRemovalBlocker(created, runsOf([sessionWorker(1)])), 'running', 'a Claude session on it (#164)');
+  assert.equal(taskRemovalBlocker(created, runsOf([sessionWorker(2)])), undefined, 'another task\'s session');
   const deleting: Runs = { ...NO_RUNS, ...work([], 'item1', { deleting: true }) }; // the mark is the live activity's (#629)
-  assert.equal(createdRemovalBlocker(created, deleting), 'deleting');
-  assert.equal(createdRemovalBlocker(created, { ...NO_RUNS, ...work([], 'item1', { deleting: true, workerId: 's1' }) }), 'running', 'a run is named first, as removalBlocker does');
-  assert.equal(createdRemovalBlocker(created, runsOf([], [{ terminalId: WORKER, activityId: activityIdOf('item1'), startedAt: '2026-09-25T10:00:00.000Z', cwd: '/repo' }])), undefined, 'a terminal holds nothing: deleting the card closes it (#573)');
+  assert.equal(taskRemovalBlocker(created, deleting), 'deleting');
+  assert.equal(taskRemovalBlocker(created, { ...NO_RUNS, ...work([], 'item1', { deleting: true, workerId: 's1' }) }), 'running', 'a run is named first, as removalBlocker does');
+  assert.equal(taskRemovalBlocker(created, runsOf([], [{ terminalId: WORKER, activityId: activityIdOf('item1'), startedAt: '2026-09-25T10:00:00.000Z', cwd: '/repo' }])), undefined, 'a terminal holds nothing: deleting the card closes it (#573)');
+  const settingUp: Runs = { ...NO_RUNS, ...work([], 'item1', { setup: { consoleId: 'C1', rows: [] } }) };
+  assert.equal(taskRemovalBlocker(created, settingUp), 'setup', 'a setup holds no worker, and its worktree would be left behind (#1392)');
+  assert.equal(taskRemovalBlocker({ ...created, leaving: true }, NO_RUNS), 'leaving', 'a write in flight must still find its task (#1392)');
+  assert.equal(taskRemovalBlocker(task(1, DEV), NO_RUNS), undefined, 'a source\'s task, like any other (#1392)');
   assert.equal(canRemoveCreated(created, NO_RUNS), true);
   assert.equal(canRemoveCreated(created, deleting), false);
   assert.equal(canRemoveCreated(task(1, DEV), NO_RUNS), false, 'a board task leaves with its board');

@@ -86,11 +86,11 @@ function isWaitingChecks(task: Task, state: State): boolean {
 
 // The one status block (#914, #916): out of tries, the exhausted block; a stage run with no agent in flight, or a wait's CI, the running block;
 // else the status box
-function StatusBlock({ task, state, locale, isActivity }: { task: Task; state: State; locale: string; isActivity: boolean }) {
+function StatusBlock({ task, state, locale, isActivity, onOpenTask }: Pick<BodyProps, 'task' | 'state' | 'locale' | 'isActivity' | 'onOpenTask'>) {
   const live = activityOf(state, task.item.itemId);
   if (isExhausted(task, state)) return <ExhaustedBlock task={task} state={state} locale={locale} />;
   if ((inAction(live) && live?.wait === undefined) || isWaitingChecks(task, state)) return <RunningBlock task={task} state={state} />; // #914, #877: any stage run with no agent
-  return <StatusBox task={task} state={state} isActivity={isActivity} />;
+  return <StatusBox task={task} state={state} isActivity={isActivity} onOpenTask={onOpenTask} />;
 }
 
 // The title row on a page (#64): on a PR page whose task is a GitHub issue it ends with issue ›, which opens that issue as the PR page's
@@ -135,7 +135,7 @@ function TaskBody({ task, state, comments, files, locale, isActivity, onOpenTask
           <DismissButton task={task} state={state} />
         </div>
       )}
-      <StatusBlock task={task} state={state} locale={locale} isActivity={isActivity} />
+      <StatusBlock task={task} state={state} locale={locale} isActivity={isActivity} onOpenTask={onOpenTask} />
       <TriesSection task={task} state={state} />
       <SyncBlock task={task} state={state} />
       <CiNotice task={task} state={state} />

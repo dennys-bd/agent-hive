@@ -1,5 +1,6 @@
 
-import { holdsDrain, inAction, inFlow, canRunIn, canMoveToStage, canSetWorkspace, canRemoveCreated, canDeleteActivity, taskId, closesAt, stageOf, dueActions, enter, HIVE_SOURCE, isBlocked, markRemoved, mergeTasks, moveTask, onSource, renameSources, replaceSegment, resetOrder, resolveWorkspace, seenOne, sessionsOf, withoutEnding, workersOf } from './tasks.js';
+import { holdsDrain, inAction, inFlow, canRunIn, canMoveToStage, canSetWorkspace, canRemoveCreated, canDeleteActivity, taskId, taskRemovalBlocker, closesAt, stageOf, dueActions, enter, HIVE_SOURCE, isBlocked, markRemoved, mergeTasks, moveTask, onSource, renameSources, replaceSegment, resetOrder, resolveWorkspace, seenOne, sessionsOf, workersOf, withoutEnding } from './tasks.js';
+import { setPriority } from './priority.js';
 import { stampRead } from './fresh-blockers.js';
 import { benchmarkReduce, isBenchmarkEvent } from './benchmark-reducer.js';
 import { isLocked } from './benchmark/arms.js';
@@ -46,6 +47,7 @@ import { flatten } from './flows.js';
 import { followEpics } from './epic-follow.js';
 import { deleteWork, startDeleteActivity } from './delete-activity.js';
 import { blockerSet, closeLeftChildren, closeRefsTo, linkParent, settleRefs } from './hive-blockers.js';
+import { keptOutFor, letBackIn, splitPoll, withKeptOut } from './kept-out.js';
 import { isUuid } from './uuid.js';
 
 export { isFree } from './reducer-kit.js';
@@ -159,6 +161,7 @@ function step(state: State, event: HiveEvent): Reduced {
     case 'disableRule': return refillIfChanged(state, disableRule(state, { source: event.source, percent: event.percent, until: event.until, ...(event.agent === undefined ? {} : { agent: event.agent }) }, Date.now()));
     case 'enableRule': return refillIfChanged(state, enableRule(state, event));
     case 'setDeleteActivity': return none({ ...state, deleteActivity: event.deleteActivity }); // no fill: what deleting an activity forgets never starts a job
+    case 'setKeepDeletedOut': return none({ ...state, keepDeletedOut: event.keepDeletedOut }); // #1392: no fill: only what the next confirm starts from
     case 'setShutdownIdle': return none({ ...state, shutdownIdleMinutes: event.minutes }); // no fill: the window starts no job (#233)
     case 'setRateLimitWait': return none({ ...state, rateLimitWaitMinutes: event.minutes }); // no fill: the ceiling starts no job (#805)
     case 'setDefaultAgent': return none({ ...state, defaultAgent: event.agent }); // no fill: the default picks no task, only what a run records (#925)
@@ -220,7 +223,8 @@ function step(state: State, event: HiveEvent): Reduced {
     case 'sourceQuota': return none(withSync(state, event.source, (s) => ({ ...s, quota: event.quota }))); // display and that source's backoff only: no fill, no effects
     case 'sourceBackoff': return none(withSync(state, event.source, (s) => withRetryWait(s, event.until))); // #812: no fill, no effects, like sourceQuota
     case 'pollFailed': return none(withSync(state, event.source, (s) => ({ ...s, error: event.message }))); // its tasks stay as they are
-    case 'setSources': return none({ ...state, syncs: syncsFor(state.syncs, event.sources), trees: treesFor(state.trees, event.sources) }); // a removed source's tasks turn gone (started) or leave at the next poll (#568)
+    case 'setSources': return none({ ...state, syncs: syncsFor(state.syncs, event.sources), trees: treesFor(state.trees, event.sources), ...keptOutFor(state, event.sources) }); // a removed source's tasks turn gone (started) or leave at the next poll (#568)
+    case 'letBackIn': return none(letBackIn(state, event.source, event.itemId)); // #1392: no fill: its source's next poll brings the task
     case 'renameSources': return none(renameSources(state, event.renames)); // a save that renamed sources (#278): no fill; setSources and the poll follow
     case 'renameStages': return none(renameStages(state, event.renames)); // #861: no fill; setStages follows, and a running task reads its renamed stage at once
     case 'start': return start(state, event.itemId, event.base, event.workspace, event.local, event.runPick); // no fill: nothing loosened, so nothing else could open
@@ -239,11 +243,12 @@ function step(state: State, event: HiveEvent): Reduced {
     case 'activityRemoved': return fill(activityRemoved(state, liveTaskId(state, event.activityId))); // the task may be a candidate again, here or in the stage it advanced to (#210)
     case 'activityKept': return activityKept(state, liveTaskId(state, event.activityId)); // no fill: nothing freed, nothing loosened
     case 'deletingTask': return deletingTask(state, event.taskId); // no fill: nothing freed, one task less to pick
-    case 'taskDeleted': return fill(taskDeleted(state, event.taskId)); // one task less: what it held frees
+    case 'taskDeleted': return fill(taskDeleted(state, event)); // one task less: what it held frees
     case 'moveTask': return fill(none({ ...state, tasks: moveTask(state.tasks, event.taskId, event.before) })); // a new position can change who takes the next free worker
     case 'resetOrder': return fill(none({ ...state, tasks: resetOrder(state.tasks, event.stage, state.sourceOrder, state) })); // idem; the source is read, never written
     case 'createTask': return fill(createTask(state, event)); // a new task in a prompt stage may take a free worker at once
     case 'setAuto': return event.auto ? fill(setAuto(state, event.taskId, true)) : setAuto(state, event.taskId, false); // turning auto on may hand a free worker the task at once
+    case 'setPriority': return none(setPriority(state, event.taskId, event.to)); // #1394: no fill: an order change makes no task startable
     case 'openSession': return openSession(state, event); // no fill: a session appends a worker of its own and frees none (#459)
     case 'openTerminal': return openTerminal(state, event); // no fill: a terminal takes no worker (#283, #570)
     case 'copySession': return copySession(state, event); // no fill: a copy appends a worker of its own and frees none (#459, #587)
@@ -468,10 +473,11 @@ function withRetryWait(status: SourceSync, until: string): SourceSync {
 
 // A source's listing (#180) merges only its own tasks, swaps its ids in the source order and stamps when it answered, clearing its error and its rate-limit wait (#812).
 // No source (#132) merges nothing but still settles a removed source's tasks and runs the deletions: the poll drives the fill and `after`.
-function poll(state: State, { source, items: listed, reads, tree }: Extract<HiveEvent, { type: 'poll' }>): Reduced {
+function poll(state: State, { source, items, reads, tree: read }: Extract<HiveEvent, { type: 'poll' }>): Reduced {
   const sources = Object.keys(state.syncs);
   if (source === undefined) { const settled = withoutLeft(state, markRemoved(state.tasks, sources, state)); return runActions(settled.state, settled.effects); }
   if (!sources.includes(source)) return none(state);
+  const { entering: listed, tree } = splitPoll(state, source, items, read); // #1392: here and not in the adapter, so a poll that began before a delete brings nothing back
   const order = replaceSegment(state.sourceOrder, source, listed.map((c) => c.item.itemId)); // what resetOrder sorts by; never written back
   const polledAt = new Date().toISOString();
   const merged = withoutLeft(state, mergeTasks(state.tasks, state.flows, { source, items: listed, ...(reads === undefined ? {} : { reads }) }, sources, order, state, polledAt));
@@ -762,8 +768,8 @@ function drainForShutdown(reduced: Reduced, now: number): Reduced {
   return { state: off, effects: [...closed.effects, { type: 'shutdown' }] };
 }
 
-// The remove of a source task out of the listing (#568), or of a stopped local task (#132), or a leaving task whose source action
-// succeeded (#286), or a local goal whose decomposition is on GitHub (#865), or any task whose leaving action the source confirmed (#856): the
+// A leaving task whose source action succeeded (#286), a local goal whose decomposition is on GitHub (#865), or any task whose leaving
+// action the source confirmed (#856); the user's own delete is taskDeleted (#1392): the
 // task goes, every session on it with it (the stage run, every session and its terminals, #164, #283); the worktree stays on disk (#182).
 function closeTask(state: State, id: string, confirmed: boolean): Reduced {
   const task = state.tasks.find((c) => taskId(c) === id);
@@ -849,20 +855,27 @@ function activityRemoved(state: State, id: string): Reduced {
   return none(deleteWork(state, task, activity));
 }
 
-// excluir task… (#542) is about to run git on a created task's worktree: the mark holds the fill, a start and an open off until the answer,
+// excluir tarefa… (#542, #1392) is about to run git on a task's worktree: the mark holds the fill, a start and an open off until the answer,
 // and its terminals are closed first (#573). The scope never blocks it: the worktree and its branch always go.
 function deletingTask(state: State, id: string): Reduced {
   const task = state.tasks.find((c) => taskId(c) === id);
   const activity = activityOf(state, id);
-  if (!task || activity?.worktree === undefined || activity.local || !canRemoveCreated(task, state)) return none(state);
+  if (!task || activity?.worktree === undefined || activity.local || taskRemovalBlocker(task, state) !== undefined) return none(state);
   const closed = closeTerminals(state, task);
   return { state: withActivity(closed.state, { ...(activityOf(closed.state, id) ?? activity), deleting: true }), effects: closed.effects }; // #755: as closeTerminals left it
 }
 
-// git removed it (#542): the task goes in this same reduction, so no fill between git and the close can hand it a worker again.
-function taskDeleted(state: State, id: string): Reduced {
-  const task = deletingOf(state, id) && state.tasks.find((c) => taskId(c) === id);
-  return task?.created ? dropTask(state, task) : none(state);
+// The delete's end (#542, #1392), in one reduction, so no fill between git and the close can hand the task a worker again. A worktree of its
+// own needs deletingTask's mark: git already ran under it, so nothing that arrived meanwhile keeps the task. With none, or in the user's own
+// checkout, no git ran and nothing was marked: the shared check answers here.
+function taskDeleted(state: State, { taskId: id, keepOut }: Extract<HiveEvent, { type: 'taskDeleted' }>): Reduced {
+  const task = state.tasks.find((c) => taskId(c) === id);
+  if (!task) return none(state);
+  const activity = activityOf(state, id);
+  const hasOwnWorktree = activity?.worktree !== undefined && !activity.local;
+  if (hasOwnWorktree ? !activity.deleting : taskRemovalBlocker(task, state) !== undefined) return none(state);
+  const dropped = dropTask(state, task);
+  return keepOut ? { ...dropped, state: withKeptOut(dropped.state, task, state.tasks) } : dropped;
 }
 
 // A session's stop frees its worker only on the exit, which fills (#283); a commands run's stop frees it here with no exit to follow, so it

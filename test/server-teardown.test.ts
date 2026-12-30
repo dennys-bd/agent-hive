@@ -110,7 +110,7 @@ test('excluir task… on a local task whose teardown fails answers 409 "Unexpect
   assert.equal((await postJson(`${s.base}/tasks`, { title: 'Local', stage: 'fila' })).status, 201);
   const path = await withWorktree(s, 'local:1', LOCAL_SLUG, BRANCHES[1][1]);
   const res = await postJson(`${s.base}/tasks/${encodeURIComponent('local:1')}/close`);
-  assert.deepEqual([res.status, await res.json()], [409, { error: 'Unexpected error' }]);
+  assert.deepEqual([res.status, await res.json()], [409, { error: 'Unexpected error', refused: { reason: 'unexpected' } }]);
   assert.equal(work(s.server, 'local:1')?.worktree, path);
 });
 

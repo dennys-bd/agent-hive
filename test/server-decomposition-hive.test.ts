@@ -12,7 +12,7 @@ import { initialState, reduce } from '../src/orchestrator.js';
 import { registerDecompositionRoutes } from '../src/server-decomposition.js';
 import { CREATE_ISSUE, CREATE_PULL_REQUEST, PROJECT_FIELDS, REPOSITORY_BRANCH } from '../src/sources/github-queries.js';
 import { worktreePath } from '../src/worktree.js';
-import { END, HIVE_EPIC, type CombConfig, type DecompositionPreview, type Effect, type Exec, type HiveEvent, type State, type Task, type TaskEntry } from '../src/types.js';
+import { END, HIVE_EPIC, type CombConfig, type DecompositionPreview, type Effect, type Exec, type HiveEvent, type State, type Task, type TaskEntry, type TaskPr } from '../src/types.js';
 import { HOST_PATHS, fakeMachine } from './fake-machine.js';
 import { fakeGqlJson, fakeLog, GITHUB_ENTRY, githubOver } from './fakes.js';
 import { HIVE_TREE, hiveFlows } from './fixtures/decomposition.js';
@@ -37,6 +37,8 @@ const ENTRIES: TaskEntry[] = [null, { flow: 'main' }, { flow: 'main', stage: 'go
 
 interface Setup {
   task?: Task; others?: Task[]; result?: Record<string, unknown>; to?: string; hiveSource?: boolean; merges?: true; docsOrigin?: string; noCheckout?: boolean; branch?: string;
+  staysLocal?: true;
+  prs?: TaskPr[];
   onEvent?(event: HiveEvent, state: State): State; // a change of the state right after a dispatch: a stage removed mid-write
 }
 
@@ -49,7 +51,7 @@ async function routes(t: TestContext, setup: Setup = {}) {
   const flows = hiveFlows(setup.to, setup.merges === true ? ['createTasks', 'merge'] : undefined);
   const tasks = [task, ...(setup.others ?? [])];
   const localCount = tasks.filter((c) => c.created === true).length; // the fixtures' local numbers are handed out already
-  let state: State = withWork({ ...initialState(0), workspaces: ['hive'], flows, ...flatten(flows), tasks, localCount }, task.item.itemId, { slug: SLUG, approval: { since: SINCE } }, { result: setup.result ?? PENDING });
+  let state: State = withWork({ ...initialState(0), workspaces: ['hive'], flows, ...flatten(flows), tasks, localCount }, task.item.itemId, { slug: SLUG, approval: { since: SINCE } }, { result: setup.result ?? PENDING, prs: setup.prs ?? [] });
   const comb: CombConfig = {
     prefix: 'HIVE', workspaces: [{ name: 'hive', path: repo, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' }],
     sources: [GITHUB_ENTRY], commands: [], flows, hiveSource: setup.hiveSource ?? true, createIn: 'hive',
@@ -85,7 +87,7 @@ async function routes(t: TestContext, setup: Setup = {}) {
   const { hosts, merged } = readyHosts();
   const app = express();
   app.use(express.json());
-  registerDecompositionRoutes(app, { requireLive: () => ({ state, runtime: { config: { comb, gitlabHosts: [] }, sources: new Map() } }), dispatch, approvals: approvalsOf(() => state, comb, dispatch, hosts), latest: () => state, githubOn: (machine) => { assert.equal(machine, 'wsl:X'); return githubOver(gql)(machine); }, log, machineFor: () => fakeMachine({ exec, id: 'wsl:X' }), sleep: async () => undefined, gitlabAccess: async () => undefined });
+  registerDecompositionRoutes(app, { requireLive: () => ({ state, runtime: { config: { comb, gitlabHosts: [] }, sources: new Map() } }), dispatch, approvals: approvalsOf(() => state, comb, dispatch, hosts), latest: () => state, githubOn: (machine) => { assert.equal(machine, 'wsl:X'); return githubOver(gql)(machine); }, log, machineFor: () => fakeMachine({ exec, id: 'wsl:X' }), sleep: async () => undefined, gitlabAccess: async () => undefined, docsStayLocal: () => setup.staysLocal === true });
   const server = app.listen(0);
   t.after(() => server.close());
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/activities/${encodeURIComponent(activityIdOf(task.item.itemId))}/decomposition`;
@@ -199,7 +201,10 @@ test('a write stopped halfway answers 502 with code hive and logs its words; wha
   const { url, events, lines, state, setState } = await routes(t, { onEvent });
   const res = await post(url, hive(ENTRY));
   assert.deepEqual([res.status, await res.json()], [502, { error: NOT_CREATED_MESSAGE, code: 'hive' }]);
-  assert.deepEqual(lines, [`WARN decomposition #HIVE-1: the hive write stopped: ${NOT_CREATED_MESSAGE}`]);
+  assert.deepEqual(lines, [
+    'INFO decomposition #HIVE-1: write to hive started, steps recorded: 0', `WARN decomposition #HIVE-1: the hive write stopped: ${NOT_CREATED_MESSAGE}`,
+    'WARN decomposition #HIVE-1: write stopped with 502 (hive), steps recorded: 1',
+  ]);
   assert.deepEqual(resultOf(state(), 'local:1'), { ...PENDING, decompositionTarget: 'hive', decompositionIssues: { '1': 2 } });
   setState({ ...state(), stages: flatten(state().flows).stages });
   const first = events.length;
@@ -272,4 +277,29 @@ test('a hive goal in a stage that also merges: its tasks, its PR merged, then th
   assert.equal((await post(s.url, { source: 'hive', entry: { flow: 'main', stage: 'spec' } })).status, 200);
   await until(async () => s.events.at(-1)?.type === 'approve');
   assert.deepEqual([s.merged, s.events.at(-2)?.type], [['https://github.com/acme/docs/pull/300'], 'markEpic']);
+});
+
+test('with docsDelivery none the hive write leaves the file local: no commit, push, PR or Design line (#1352)', async (t) => {
+  const s = await routes(t, { staysLocal: true });
+  assert.equal((await read(s.url)).hive?.delivery?.local, true);
+  assert.equal((await post(s.url, hive(ENTRY))).status, 200);
+  assert.equal(s.git.some((args) => ['add', 'commit', 'push'].some((word) => args.includes(word))), false);
+  assert.equal(s.calls.some((c) => c.query === CREATE_PULL_REQUEST), false);
+  assert.equal(s.state().tasks.some((task) => /^Design:/m.test(task.item.body)), false);
+});
+
+test('the hive write\'s lines tell its start, the tasks it created and its PR (#1352)', async (t) => {
+  const { url, lines } = await routes(t);
+  assert.equal((await post(url, hive(ENTRY))).status, 200);
+  assert.deepEqual(lines.map((line) => line.replace(/in [\d.]+ s/, 'in T')), [
+    'INFO decomposition #HIVE-1: write to hive started, steps recorded: 0', 'INFO decomposition #HIVE-1: write ended in T, created 4: 2, 3, 4, 5, PR #300',
+  ]);
+});
+
+test('a press after a full hive write starts the merge, with the file gone too (#1352)', async (t) => {
+  const pr = 'https://github.com/acme/docs/pull/300';
+  const s = await routes(t, { merges: true, result: { decomposition: 'nope.md', decompositionTarget: 'hive', decompositionIssues: { done: 1, pr: 300 } }, prs: [{ url: pr, state: 'open' }] });
+  assert.equal((await post(s.url, { ...hive(ENTRY), heads: { [pr]: 'a'.repeat(40) } })).status, 200);
+  await until(async () => s.merged.length > 0);
+  assert.deepEqual([s.merged, s.events.some((e) => e.type === 'decompositionIssue')], [[pr], false]);
 });

@@ -1,4 +1,4 @@
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { useHiveState } from '@/hooks/use-hive-state';
 import { onConsoleChange } from '@/lib/console-events';
@@ -144,4 +144,13 @@ test('a malformed machineInstall or machines event is dropped (#1340)', () => {
   send('machines', { machines: [] });
   expect(heard).not.toHaveBeenCalled();
   for (const stop of stops) stop();
+});
+
+test('a state event brings the picks beside the state (#1394)', () => {
+  vi.stubGlobal('EventSource', FakeSource);
+  const { result } = renderHook(() => useHiveState());
+  const picks = { places: { I1: 1 }, holds: {} };
+  const source = FakeSource.last as unknown as { onmessage(event: MessageEvent): void };
+  act(() => source.onmessage(new MessageEvent('message', { data: JSON.stringify({ workers: [], effective: {}, picks }) })));
+  expect(result.current.picks).toEqual(picks);
 });

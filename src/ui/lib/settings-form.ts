@@ -75,6 +75,7 @@ export interface SettingsDraft {
   defaultAgent: AgentId; // #516
   agentArgs: Record<AgentId, string>; agentModels: Record<AgentId, string>; agentTiers: Record<AgentId, TierDraft>; agentEnabled: Record<AgentId, boolean>; // #482: arguments as typed on one line, split on whitespace; each default model as typed ('' = none) and switch; each tier cell as typed ('' = the session's model, #1129)
   claudePlanSidebar: boolean; // #1261: the claude card's advanced switch
+  keepDeletedOut: boolean; // #1392: the delete task card's switch
   theme: Theme;
   fileIcons: FileIcons; // #754: the files tree's icons, edited on app › appearance
   sidebarsPerView: SidebarsPerView; // #821: which sidebar state each view keeps, edited on app
@@ -179,6 +180,7 @@ export function draftFrom(info?: SettingsInfo): SettingsDraft {
     defaultAgent: config?.defaultAgent ?? DEFAULT_AGENT, // #516: the parser still requires the key
     agentArgs: agentArgsDraft(config?.agentArgs), agentModels: agentModelsDraft(config?.agentModels), agentTiers: agentTiersDraft(config?.agentTiers), agentEnabled: agentEnabledDraft(config?.agentEnabled), // #924, #482: the parser requires every agent
     claudePlanSidebar: config?.claudePlanSidebar ?? false, // #1261
+    keepDeletedOut: config?.keepDeletedOut ?? true, // #1392: on in a new form
     theme: config?.theme ?? 'system', // a new form follows macOS (#296); the parser still requires the key
     fileIcons: config?.fileIcons ?? FILE_ICONS_DEFAULTS, // Material on a new form (#754); the parser still requires the key
     terminalFont: config?.terminalFont ?? '', // a new form uses the system monospace (#376); the parser still requires the key
@@ -376,6 +378,7 @@ export function toSettingsBody(draft: SettingsDraft): SettingsBody {
     defaultAgent: draft.defaultAgent, // always sent (#516)
     agentArgs: agentArgsFrom(draft.agentArgs), agentModels: agentModelsFrom(draft.agentModels), agentTiers: agentTiersFrom(draft.agentTiers), agentEnabled: draft.agentEnabled, // always sent (#924, #482, #1129)
     claudePlanSidebar: draft.claudePlanSidebar, // always sent (#1261)
+    keepDeletedOut: draft.keepDeletedOut, // always sent (#1392)
     theme: draft.theme, // always sent (#296)
     fileIcons: draft.fileIcons, // always sent (#754)
     sidebarsPerView: draft.sidebarsPerView, // always sent (#821)

@@ -60,7 +60,9 @@ import { createPtyHost, NO_PTY, type SpawnPty } from './pty-host.js';
 import { bracketedPaste } from './pty-paste.js';
 import { createBackoffTimers } from './backoff-timers.js';
 import { createKeepAwake, type KeepAwakeSpawn, spawnKeepAwake } from './keep-awake.js';
+import { keptOutFor } from './kept-out.js';
 import { syncsFor, treesFor, effectiveLimits, isChildSession, reduce, SIGNALS } from './orchestrator.js';
+import { nextPicks, picksSent } from './next-picks.js';
 import { shutdownCommand } from './platform-commands.js';
 import { POLL_INTERVAL_MS, shouldPoll } from './polling.js';
 import { type FindShell, findPosixShell } from './posix-shell.js';
@@ -91,6 +93,7 @@ import { createEvaluateRunner } from './server-evaluate.js';
 import { createStageCommandRunner } from './server-stage-commands.js';
 import { registerApprovalRoutes } from './server-approval.js';
 import { registerDecompositionRoutes } from './server-decomposition.js';
+import { docsStayLocal } from './docs-delivery.js';
 import { registerReviewThreadRoutes } from './server-review-threads.js';
 import { registerLocalReviewRoutes } from './server-review-local.js';
 import { registerProjectRoutes } from './server-project.js';
@@ -323,7 +326,7 @@ interface Live {
 // approval window (#268), the rate-limit wait (#805) and the default agent (#925), from the config and never from state.json: seeded wherever `live` is created, the way the stages are. A
 // source's saved status survives while the source is still configured.
 const withWorkspaces = (state: State, config: Config): State =>
-  ({ ...state, ...workspaceScope(config), deleteActivity: config.deleteActivity, shutdownIdleMinutes: config.shutdownIdleMinutes, approvalMinutes: config.approvalMinutes, rateLimitWaitMinutes: config.rateLimitWaitMinutes, defaultAgent: config.defaultAgent, syncs: syncsFor(state.syncs, config.comb.sources.map((b) => b.name)), trees: treesFor(state.trees, config.comb.sources.map((b) => b.name)) });
+  ({ ...state, ...workspaceScope(config), deleteActivity: config.deleteActivity, keepDeletedOut: config.keepDeletedOut, shutdownIdleMinutes: config.shutdownIdleMinutes, approvalMinutes: config.approvalMinutes, rateLimitWaitMinutes: config.rateLimitWaitMinutes, defaultAgent: config.defaultAgent, syncs: syncsFor(state.syncs, config.comb.sources.map((b) => b.name)), trees: treesFor(state.trees, config.comb.sources.map((b) => b.name)), ...keptOutFor(state, config.comb.sources.map((b) => b.name)) });
 
 /** Boot-only orphan defense: a run of a previous Hive may still hold a worktree. Every run carries its pty id in claude's argv, a
  * free session too through its --mcp-config path (#283): that uuid is the pkill pattern. A terminal needs none: it lived in the old
@@ -616,7 +619,9 @@ export function createServer(deps: ServerDeps): HiveServer {
   });
 
   function eventsPayload(): EventsPayload {
-    return live ? { ...live.state, effective: effectiveLimits(live.state, Date.now()) } : { configured: false };
+    if (!live) return { configured: false };
+    const now = Date.now();
+    return { ...live.state, effective: effectiveLimits(live.state, now), picks: nextPicks(live.state, now) };
   }
 
   const workerOf = (ptyId: string): Worker | undefined => live?.state.workers.find((s) => s.runId === ptyId);
@@ -634,9 +639,17 @@ export function createServer(deps: ServerDeps): HiveServer {
   // What the UI and the status line speak: the saved config's language, else the system's. Setup mode reads the fallback config too.
   const effectiveLanguage = (): Language => (live?.runtime.config ?? deps.setupFallback?.config)?.language ?? systemLanguage;
 
+  let sent: ReturnType<typeof picksSent>; // #1394: the limits and the picks the pages show now
   function broadcast(): void {
-    const data = `data: ${JSON.stringify(eventsPayload())}\n\n`;
+    const payload = eventsPayload();
+    sent = picksSent(payload);
+    const data = `data: ${JSON.stringify(payload)}\n\n`;
     for (const res of clients) res.write(data);
+  }
+
+  // #1394: a delay that ends, a budget window that moves on and a rule that fires by the clock change the picks with no event to say so
+  function broadcastIfMoved(): void {
+    if (!isDeepStrictEqual(picksSent(eventsPayload()), sent)) broadcast();
   }
 
   // A task's review file changed (#591): a named event, so the page's onmessage and the menu bar's frame reader never read it as a State
@@ -1145,6 +1158,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     const due = [...runtime.sources.keys()].filter((name) => shouldPoll(state, name, now));
     if (runtime.sources.size === 0 || due.length > 0) await poll(due);
     await Promise.all([ci.readAll(), approvals.readAll()]); // #1240: a running approval's merge one step on; #834: every tick, whatever shouldPoll says: a task holding no worker can delay the poll up to 5 minutes
+    broadcastIfMoved(); // it starts no task: the fill runs on events, as before
   }
 
   // On the worker's own machine (#948): a distro's worktree path means nothing to the host's git, so a host read left its branch unknown
@@ -1251,6 +1265,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     // the runtime live held when dispatch reduced them, so a later save's own runtime swap cannot redirect them (#476).
     // Before setStages: its fill can delete an activity under deleteActivity's choices, and records the default agent (#925) on the runs it starts
     if (!isDeepStrictEqual(live.state.deleteActivity, config.deleteActivity)) await dispatch({ type: 'setDeleteActivity', deleteActivity: config.deleteActivity });
+    if (live.state.keepDeletedOut !== config.keepDeletedOut) await dispatch({ type: 'setKeepDeletedOut', keepDeletedOut: config.keepDeletedOut }); // #1392: no effects, like setDeleteActivity
     if (live.state.approvalMinutes !== config.approvalMinutes) await dispatch({ type: 'setApprovalMinutes', minutes: config.approvalMinutes });
     if (live.state.rateLimitWaitMinutes !== config.rateLimitWaitMinutes) await dispatch({ type: 'setRateLimitWait', minutes: config.rateLimitWaitMinutes }); // #805
     if (live.state.defaultAgent !== config.defaultAgent) await dispatch({ type: 'setDefaultAgent', agent: config.defaultAgent });
@@ -1688,7 +1703,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   registerTerminalRoutes(app, { requireLive, live: () => live, running: pool.has, dispatch, started: pool.started, secret: deps.secret, home, recordStart: spawner.recordStart, lspDir: workerLsp.dir, plugin: pluginRender, externalMcp, machineFor, language: effectiveLanguage, dropRunTmp: dropCapturedTmp, accountEnv: accountSeam, runAccounts }); // wake, forget (#696); the shim's register under /hooks/
   registerSemaphoreRoutes(app, { state: () => live?.state, semaphores: () => semaphores }); // #798: the shim's acquire and release under /hooks/, run now under /api/
   registerApprovalRoutes(app, { requireLive, dispatch, approvals }); // POST /activities/:id/approve, /feedback, /approval/extend (#268); GET …/approval/merge (#1240)
-  registerDecompositionRoutes(app, { requireLive, dispatch, approvals, latest: () => live?.state, githubOn, log, machineFor, gitlabAccess: gitlabAccessOf }); // GET and POST /activities/:id/decomposition (#865): read the tree, write it with the Hive's own login as #757's writes; a transient failure's words go to hive.log (#702); latest: the hive write checks each step (#783); #1053: a checkout on GitLab through its host's account
+  registerDecompositionRoutes(app, { requireLive, dispatch, approvals, latest: () => live?.state, githubOn, log, machineFor, gitlabAccess: gitlabAccessOf, docsStayLocal: (name) => name !== undefined && docsStayLocal(renderOf(name)) }); // GET and POST /activities/:id/decomposition (#865): read the tree, write it with the Hive's own login as #757's writes; a transient failure's words go to hive.log (#702); latest: the hive write checks each step (#783); #1053: a checkout on GitLab through its host's account
   registerConsoleRoutes(app, { requireLive, consoleStore }); // GET /console and /console/:id (#353)
   // Settings › editor's installs and the syntax packages' files (#780), on this computer or in a distro (#1346); a server's processes on that machine stop before its folder goes (#1347)
   const stopServer: LspHost['stopServer'] = (id, machine) => lsp.stopServer(id, machine);

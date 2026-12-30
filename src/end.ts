@@ -1,5 +1,5 @@
 import { activityOf } from './activities.js';
-import { createdRemovalBlocker, inFlow, type Runs, taskId } from './tasks.js';
+import { inFlow, type Runs, taskId, type TaskRemovalBlocker, taskRemovalBlocker } from './tasks.js';
 import { type Activity, END_DEFAULTS, isLeaving, type SourceAction, type State, type Task } from './types.js';
 
 // The end's rules (#1393), shared by the reducer, the finish route and the UI's confirm. Pure, and no Node import: the page bundles it.
@@ -22,13 +22,10 @@ export function deletedAtEnd(task: Task, state: Pick<State, 'activities' | 'acti
   return live?.worktree === undefined || live.local ? undefined : live;
 }
 
-/** Why a task may not be finished. The route, the reducer and the menus share it. inFlow: its transitions take it to the end, unless one did
- * and the end failed. */
-export type FinishBlocker = 'inFlow' | 'running' | 'deleting' | 'setup' | 'leaving';
+/** Why a task may not be finished: a delete's reasons, and inFlow, since its transitions take it to the end, unless one did and the end failed.
+ * The route, the reducer and the menus share it. */
+export type FinishBlocker = 'inFlow' | TaskRemovalBlocker;
 
 export function finishBlocker(task: Task, state: Runs): FinishBlocker | undefined {
-  if (inFlow(task) && task.ending === undefined) return 'inFlow';
-  if (task.leaving) return 'leaving';
-  if (activityOf(state, taskId(task))?.setup) return 'setup';
-  return createdRemovalBlocker(task, state);
+  return inFlow(task) && task.ending === undefined ? 'inFlow' : taskRemovalBlocker(task, state);
 }

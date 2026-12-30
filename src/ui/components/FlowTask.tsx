@@ -29,8 +29,10 @@ import { STATUS_BORDER, STATUS_TEXT, type TaskState } from '@/lib/status';
 import { answerableActivity, backoffUntil, isExhausted, isPrOpen, semaphoreWait, taskState } from '@/lib/task-state';
 import { waitText } from '@/lib/wait-text';
 import { SemaphoreLine } from '@/components/SemaphoreLine';
+import { NextPlace } from '@/components/NextPlace';
 import { backoffLabel } from '@/lib/usage';
 import { progressLine } from '@/lib/progress-line';
+import { ordinal, PicksContext } from '@/lib/picks';
 import { WorkspaceSquare } from '@/components/WorkspaceSquare';
 import { CutTitle } from '@/lib/cut-title';
 import { shownSize } from '@/lib/xterm-setup';
@@ -306,15 +308,19 @@ function FooterStatus({ task, state, status, tries }: { task: Task; state: State
   const waitFor = status.tone === 'backoff' && backoffUntil(task, state) === undefined ? semaphoreWait(task, state)?.semaphore : undefined; // only on the wait's own aguardando, never on a question's or an API backoff's word
   const isWaiting = status.tone === 'external';
   const colour = status.isPrOpen ? 'text-external' : status.tone ? TONE_TEXT[status.tone] : 'text-muted-foreground';
-  const full = [status.text, tries].filter((part) => part !== undefined).join(' · ');
+  // #1394: a place replaces the word new; any other word (an open PR) stays before it
+  const place = useContext(PicksContext).picks.places[task.item.itemId];
+  const text = place !== undefined && taskState(task, state) === 'new' ? undefined : status.text;
+  const full = [text, place === undefined ? undefined : `${t('pick.next')} · ${ordinal(place)}`, tries].filter((part) => part !== undefined).join(' · ');
   return (
     <CutTitle text={full} cutRef={[groupRef, statusRef]}>
       <span ref={groupRef} className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
-        {status.text !== undefined && (
+        {text !== undefined && (
           <span ref={statusRef} title={status.title ?? (waitFor === undefined ? undefined : t('semaphore.waitTitle', { sem: waitFor }))} className={`min-w-0 ${isWaiting ? 'whitespace-normal' : 'truncate'} ${colour}`}>
-            {isWaiting ? unbroken(status.text) : status.text}
+            {isWaiting ? unbroken(text) : text}
           </span>
         )}
+        <NextPlace task={task} state={state} />
         <DismissErrorButton task={task} state={state} />
         {tries !== undefined && <span className="shrink-0 text-muted-foreground">{tries}</span>}
         <StageOutputButton task={task} state={state} />

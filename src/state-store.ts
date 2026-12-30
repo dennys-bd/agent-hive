@@ -8,7 +8,7 @@ import { savedAgent } from './agents.js';
 import { replaceFile } from './replace-file.js';
 import { parseAccounts } from './accounts-config.js';
 import { isProblem } from './reason.js';
-import { isCount, isDate, isJsonObject, isRule, isStringArray, loadActivity, loadRecord, loadTrees, SLUG } from './state-guards.js';
+import { isCount, isDate, isJsonObject, isRule, isStringArray, loadActivity, loadKeptOut, loadRecord, loadTrees, SLUG } from './state-guards.js';
 import { MOVED_TASK_KEYS, migrateLocals, migrateWork, migrateWorker } from './state-migrate.js';
 import type { WorkspaceNames } from './tasks.js';
 import { loadBenchmark } from './benchmark-guards.js';
@@ -140,10 +140,11 @@ const loadedItem = (item: Item): Item => ({ title: '', body: '', url: '', ...(it
 // A task from before #570 carries slotId: dropped, not read as workerId (no migration).
 function normalizeTask(task: Task): Task {
   const saved = task as unknown as Record<string, unknown>;
-  const { enteredAt, workspace, ending, created: _created, auto: _auto, manual: _manual, viewing: _viewing, slotId: _slotId, ...rest } = task as Task & { manual?: unknown; prUrl?: unknown; viewing?: unknown; slotId?: unknown };
+  const { enteredAt, workspace, ending, priority, created: _created, auto: _auto, manual: _manual, viewing: _viewing, slotId: _slotId, ...rest } = task as Task & { manual?: unknown; prUrl?: unknown; viewing?: unknown; slotId?: unknown };
   const strings = Object.fromEntries(Object.entries({ enteredAt, workspace, ending }).filter(([, v]) => typeof v === 'string'));
   const unmoved = Object.fromEntries(Object.entries(rest).filter(([key]) => !MOVED_TASK_KEYS.includes(key))) as typeof rest; // #629: the activity's and the record's now
-  return { ...unmoved, item: loadedItem(unmoved.item), ...strings, auto: autoOf(saved), ...placeOf(saved) }; // #573
+  const ordered = Number.isSafeInteger(priority) && priority !== 0 ? { priority } : {}; // #1394: anything else would break the sort
+  return { ...unmoved, item: loadedItem(unmoved.item), ...strings, ...ordered, auto: autoOf(saved), ...placeOf(saved) }; // #573
 }
 
 // #629: the activities and their records, each through its guard. An activity whose record did not load goes with it (nothing could read
@@ -180,7 +181,7 @@ function savedFlows(parsed: State): Pick<State, 'flows' | 'stages' | 'transition
 // from before #378 goes: the rest is spread. A file from before #570 has slots and shells, never read (no migration): its runs are lost, its
 // tasks stay, and it gets its cap (MAX_CONCURRENT_DEFAULT when it has none) in free workers, since boot never re-runs setMax.
 function normalize(parsed: State, hiveDir: string, scope?: WorkspaceNames): State {
-  const { maxConcurrent: savedMax, rateLimits, accounts: savedAccounts, terminals, cleanStop, crash, slots: _slots, shells: _shells, cleanup: _cleanup, boardQuota: _quota, lastPolledAt: _polled, boardProject: _default, queue: _queue, shutdown: _shutdown, keepAwake: _keepAwake, columns: _columns, terminal: _terminal, localSessions: _localSessions, slept: _slept, semaphores: _semaphores, auto: _auto, ...rest } = parsed as State & { auto?: unknown; semaphores?: unknown; localSessions?: unknown; slept?: unknown; slots?: unknown; shells?: unknown; cleanup?: unknown; queue?: unknown; boardProject?: unknown; boardQuota?: unknown; lastPolledAt?: unknown; columns?: unknown; terminal?: unknown };
+  const { maxConcurrent: savedMax, rateLimits, keptOut: savedKeptOut, accounts: savedAccounts, terminals, cleanStop, crash, slots: _slots, shells: _shells, cleanup: _cleanup, boardQuota: _quota, lastPolledAt: _polled, boardProject: _default, queue: _queue, shutdown: _shutdown, keepAwake: _keepAwake, columns: _columns, terminal: _terminal, localSessions: _localSessions, slept: _slept, semaphores: _semaphores, auto: _auto, ...rest } = parsed as State & { auto?: unknown; semaphores?: unknown; localSessions?: unknown; slept?: unknown; slots?: unknown; shells?: unknown; cleanup?: unknown; queue?: unknown; boardProject?: unknown; boardQuota?: unknown; lastPolledAt?: unknown; columns?: unknown; terminal?: unknown };
   const maxConcurrent = isCount(savedMax) ? Math.min(Math.floor(savedMax), MAX_CONCURRENT_MAX) : MAX_CONCURRENT_DEFAULT; // #727: the state is the cap's one source, so a bad value must not crash every boot
   const saved = Array.isArray(parsed.tasks) ? parsed.tasks.map(renamedStage).filter(isTask) : [];
   const tasks = saved.map(normalizeTask);
@@ -207,6 +208,7 @@ function normalize(parsed: State, hiveDir: string, scope?: WorkspaceNames): Stat
     workspaceMachines: {}, // idem (#931)
     syncs: isJsonObject(parsed.syncs) ? Object.fromEntries(Object.entries(parsed.syncs).map(([name, sync]) => [name, syncOf(sync)])) : {}, // the keys are overwritten by the config on boot (#180)
     trees: loadTrees(parsed.trees), // #1213: none in a file from before it; the next poll fills it
+    ...loadKeptOut(savedKeptOut), // #1392: none in a file from before it
     tasks,
     ...work,
     sourceOrder: isStringArray(parsed.sourceOrder) ? parsed.sourceOrder : [], // files from before the order existed: the first poll fills it

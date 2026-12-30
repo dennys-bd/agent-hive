@@ -179,7 +179,7 @@ export function withoutEnding(task: Task): Task {
 export const enter = ({ pinned: _pinned, ending: _ending, ...task }: Task, stage: Stage): Task => ({ ...task, stage: stage.name, enteredAt: new Date().toISOString() });
 
 /** The reducer's half of leaveFlow (#566): what only means something inside a stage goes with it; the activity's own fields are leaveFlow's. */
-export const leave = ({ stage: _stage, enteredAt: _enteredAt, pinned: _pinned, ending: _ending, ...task }: Task): Task => task;
+export const leave = ({ stage: _stage, enteredAt: _enteredAt, pinned: _pinned, priority: _priority, ending: _ending, ...task }: Task): Task => task; // #1394: a priority is an order inside the flow
 
 /** A stage action in flight on the activity (#755, #834, #877, #1181): a commands stage running, an evaluation or a wait, whose CI read (#1183) is part of it. It holds
  * the task as a worker does: not due again, not moved, no workspace change, no start. One rule, so they never drift. */
@@ -334,6 +334,7 @@ export function renameSources(state: State, renames: Record<string, string>): St
     syncs: Object.fromEntries(keyed(state.syncs)),
     trees: Object.fromEntries(keyed(state.trees).map(([name, tree]) => [name, renamedTree(tree, renames)])),
     ...(state.end && { end: { ...state.end, sources: Object.fromEntries(keyed(state.end.sources)) } }), // #1393: setWorkspaces brings the save's own later
+    ...(state.keptOut === undefined ? {} : { keptOut: Object.fromEntries(keyed(state.keptOut).map(([name, list]) => [name, list.map((k) => ({ ...k, itemId: renamedId(k.itemId, renames) }))])) }), // #1392
   };
 }
 
@@ -374,7 +375,7 @@ export function isQueued(task: Task, stages: Stage[], state: WorkersState): bool
 /** Tasks a free worker may take, best first: stopped, present on the source, unblocked, without a failure, with auto on,
  * held by no worker at all (a free session may run on any task, #164, #283), in a stage with a prompt, in a wait stage with its handoff queued (#1191), or a
  * commands stage, which holds a worker like a prompt stage (#727), and due (`after`
- * passed); a later stage wins, ties keep the Hive's order (#316). A task with `error` waits for a manual start: retrying would fail the same way. With a workspace to run in (#179). */
+ * passed); a priority wins over any stage (#1394), then a later stage, ties keep the Hive's order (#316). A task with `error` waits for a manual start: retrying would fail the same way. With a workspace to run in (#179). */
 export function candidates(state: Pick<State, 'tasks' | 'stages'> & WorkersState & WorkspaceNames, now: number): Task[] {
   const { stages } = state;
   const position = (task: Task): number => stages.findIndex((s) => s.name === task.stage); // the array order is the pipeline order
@@ -382,7 +383,7 @@ export function candidates(state: Pick<State, 'tasks' | 'stages'> & WorkersState
     const stage = stageOf(stages, c.stage);
     return stage !== undefined && isQueued(c, stages, state) && isDue(c, stage, now) && resolveWorkspace(c, state.workspaces, state.sourceWorkspaces, state.tasks) !== undefined;
   });
-  return [...runnable].sort((a, b) => position(b) - position(a)); // sort is stable: tasks in the same stage keep the Hive's order
+  return [...runnable].sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0) || position(b) - position(a)); // sort is stable: tasks in the same stage keep the Hive's order
 }
 
 /** The task before `before` (same stage), or at the end of its stage when `before` is absent, pinned there: unknown ids, a `before` in
@@ -526,16 +527,23 @@ export function canDeleteActivity(task: Task, state: Pick<State, 'workers' | 'st
   return removalBlocker(task, state) === undefined;
 }
 
-/** Why a created task may not be removed (#132, #355), a run first: its stage run or a session (#164); a terminal does not hold it,
- * deleting closes it (#542, #573); or its activity is being deleted. What the task menu shows beside a disabled excluir task…. */
-export function createdRemovalBlocker(task: Task, runs: Runs): 'running' | 'deleting' | undefined {
+/** Why a task may not be deleted now (#132, #355, #1392), a run first: its stage run or a session (#164); a terminal does not hold it,
+ * deleting closes it (#542, #573). Then its activity being deleted, its worktree being set up (#351: a setup holds no worker, so a delete
+ * would leave its worktree behind), and an action in flight on its source, which must still find its task (#286). */
+export type TaskRemovalBlocker = 'running' | 'deleting' | 'setup' | 'leaving';
+
+/** The first TaskRemovalBlocker a task hits, whatever its source: the reducer, the close route (its 409) and the task menu (its reason) share it. */
+export function taskRemovalBlocker(task: Task, runs: Runs): TaskRemovalBlocker | undefined {
   if (hasSessionRun(task, runs)) return 'running';
-  return activityOf(runs, taskId(task))?.deleting ? 'deleting' : undefined;
+  const activity = activityOf(runs, taskId(task));
+  if (activity?.deleting) return 'deleting';
+  if (activity?.setup) return 'setup';
+  return task.leaving ? 'leaving' : undefined;
 }
 
-/** A created task the user may remove (#132): nothing blocks it. The reducer, the route and the task menu share this one rule (#355). */
+/** A created task the user may remove (#132): nothing blocks it. */
 export function canRemoveCreated(task: Task, runs: Runs): boolean {
-  return task.created === true && createdRemovalBlocker(task, runs) === undefined;
+  return task.created === true && taskRemovalBlocker(task, runs) === undefined;
 }
 
 /** How a task is named on screen: `#12 Title` for a source task, `HIVE-3 Title` for a local one (#132): there is no issue number to point at. */

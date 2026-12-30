@@ -7,6 +7,7 @@ import { handoverRun, pickedRun, resumedBlock } from './task-runs.js';
 import { resumableBy } from './transitions.js';
 import { withColumnWrite } from './column-write.js';
 import { taskId, closeWait, onSource, resolveWorkspace, sourceOf, runningFirst, runTime, sessionsOf, slugFor, slugOwner, slugTakenMessage, withoutEnding } from './tasks.js';
+import { unprioritized } from './priority.js';
 import { isLeaving } from './types.js';
 import { stageWorkerCount, workerCount } from './worker-count.js';
 import type { Activity, ActivityRecord, AgentId, SourceAction, Task, Stage, Effect, SessionPolicy, Worker, WorkerEventKind, SpawnRun, State, Status } from './types.js';
@@ -172,7 +173,7 @@ export function occupy(state: State, index: number, queued: Task, stage: Stage, 
   };
   const written = sourceWrites(task, onSource(stage.onStart, sourceOf(task))); // the task's own source only (#180), the hive source's for a hive task (#1086)
   const workspace = resolveWorkspace(task, born.state.workspaces, born.state.sourceWorkspaces, born.state.tasks); // frozen from the first spawn on (#179): a later hint no longer moves the task
-  const started: Task = { ...withoutEnding(written.task), ...(workspace === undefined ? {} : { workspace }) };
+  const started: Task = { ...unprioritized(withoutEnding(written.task)), ...(workspace === undefined ? {} : { workspace }) }; // #1394: the priority ends with the start
   // #812: a stage run starts: the stage's sessions are a stage run's again, so continue may be offered once it stops
   const { stopped: _stopped, stoppedAt: _stoppedAt, sessionId: _was, freeSessionStage: _free, blockedSession: _blocked, ...unstopped } = work; // #1196: one run takes the blocked session, or none does
   const running: Activity = { ...unstopped, workerId: worker.id, ...(sessionId === undefined ? {} : { sessionId }) };

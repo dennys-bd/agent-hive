@@ -159,6 +159,8 @@ export function describeEvent(event: HiveEvent): string {
     case 'disableRule': return `disableRule ${event.source}≥${event.percent}${event.agent ? ` agent=${event.agent}` : ''} until=${event.until.kind === 'at' ? event.until.at : event.until.kind}`;
     case 'enableRule': return `enableRule ${event.source}≥${event.percent}${event.agent ? ` agent=${event.agent}` : ''}`;
     case 'setDeleteActivity': return `setDeleteActivity ${JSON.stringify(event.deleteActivity)}`;
+    case 'setKeepDeletedOut': return `setKeepDeletedOut ${event.keepDeletedOut}`; // #1392
+    case 'letBackIn': return `letBackIn ${event.source} #${event.itemId}`; // #1392: the ids only, never a title
     case 'setShutdownIdle': return `setShutdownIdle ${event.minutes}`;
     case 'setRateLimitWait': return `setRateLimitWait ${event.minutes}`; // #805
     case 'setDefaultAgent': return `setDefaultAgent ${event.agent}`; // #925
@@ -245,11 +247,12 @@ export function describeEvent(event: HiveEvent): string {
     case 'activityRemoved': return `activityRemoved ${act(event.activityId)}`;
     case 'activityKept': return `activityKept ${act(event.activityId)}`;
     case 'deletingTask': return `deletingTask #${event.taskId}`;
-    case 'taskDeleted': return `taskDeleted #${event.taskId}`;
+    case 'taskDeleted': return `taskDeleted #${event.taskId}${event.keepOut ? ' keptOut' : ''}`;
     case 'moveTask': return `moveTask #${event.taskId} before=${event.before === undefined ? 'end' : `#${event.before}`}`;
     case 'resetOrder': return `resetOrder stage=${event.stage}`;
     case 'createTask': return `createTask stage=${event.stage ?? 'none'} prefix=${event.prefix}${event.pr === undefined ? '' : ' pr=yes'}`; // the title is the user's text and the link a third party's: never logged
     case 'setAuto': return `setAuto #${event.taskId} ${event.auto}`;
+    case 'setPriority': return `setPriority #${event.taskId} ${event.to}`;
     case 'openSession': return `openSession ${act(event.activityId)}${event.continueId === undefined ? '' : ` continue=${shortId(event.continueId)}`}`;
     case 'openTerminal': return `openTerminal ${act(event.activityId)}`; // the command's name reaches only the spawn's line (#300)
     case 'copySession': { // never the name nor the notice: the user's words; never the dir: it holds the home path

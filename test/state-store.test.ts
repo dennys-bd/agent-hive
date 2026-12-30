@@ -998,3 +998,14 @@ test('loadState reads a file from before #564 as one main flow, and a saved flow
   const again = await loadState(dir);
   assert.deepEqual([again.flows, again.stages.map((s) => s.name)], [two, ['dev', 'fix']], 'the flattened pair follows the flows');
 });
+
+test('a task\'s priority survives a save and a load; a saved 0, fraction or text is dropped (#1394)', async (t) => {
+  const dir = await tempDir(t, '');
+  const item = { itemId: 'I1', id: '1', title: 'T', body: '', url: 'https://github.com/o/r/issues/1' };
+  const task: Task = { item, stage: 'done', boardColumn: 'Done', auto: true };
+  const kept: Task[] = [{ ...task, priority: 3 }, { ...task, priority: -1 }];
+  await saveState(dir, { ...initialState(1), tasks: kept });
+  assert.deepEqual((await loadState(dir)).tasks, kept.map(asLoaded)); // a listed task is saved lean (#191)
+  await writeFile(join(dir, 'state.json'), JSON.stringify({ ...initialState(1), tasks: [0, 1.5, 'high', null].map((priority) => ({ ...task, priority })) }));
+  assert.deepEqual((await loadState(dir)).tasks, [task, task, task, task]);
+});

@@ -8,6 +8,7 @@ import { act } from '@/components/actions';
 import { openDecomposition } from '@/hooks/use-decomposition-write';
 import { t } from '@/i18n';
 import { readApprovalPrs, shownHeads } from '@/lib/approval-prs';
+import { isPressed, pressOnce } from '@/lib/approve-press';
 import { rememberedMethods } from '@/lib/merge-method';
 import { pressMerge } from '@/lib/merge-press';
 import { taskRef } from '@/lib/operations-activity';
@@ -26,23 +27,31 @@ const OFF: readonly ApproveCase[] = ['merging', 'checks'];
 /** Whether the press would do nothing now: a merge is under way. */
 export const isApproveOff = (which: ApproveCase): boolean => OFF.includes(which);
 
-/** POST …/approve: with a merge, the method this viewer last picked in each repository and the commits this window read. A refused press reads them
- * again: its toast says what changed, and the next press goes with what is there now. */
+/** POST …/approve, once however often it is pressed (#1352): until it is answered, another press of the same approval sends nothing. */
 export function approveTask(task: Task, state: State, activityId: string): void {
-  const urls = approvalMerges(state, task) ? approvalPrs(state, task).map((pr) => pr.url) : [];
-  const path = `/activities/${encodeURIComponent(activityId)}/approve`;
-  if (urls.length === 0) return void act(path);
-  pressMerge(activityId, { ref: taskRef(task), before: activityOf(state, task.item.itemId)?.approval?.merge });
-  void act<unknown>(path, { methods: rememberedMethods(urls.map(prRepo)), heads: shownHeads(activityId, urls) }).then((answer) => {
-    if (answer === undefined) readApprovalPrs(activityId).catch(() => undefined);
-  });
+  void pressOnce(activityId, () => sendApproval(task, state, activityId));
 }
 
-/** What pressing approve does now: approves, or opens the create dialog; undefined while the approval is not the user's to answer or is off. */
+// With a merge, the method this viewer last picked in each repository and the commits this window read. A refused press reads them again: its toast
+// says what changed, and the next press goes with what is there now
+async function sendApproval(task: Task, state: State, activityId: string): Promise<void> {
+  const urls = approvalMerges(state, task) ? approvalPrs(state, task).map((pr) => pr.url) : [];
+  const path = `/activities/${encodeURIComponent(activityId)}/approve`;
+  if (urls.length === 0) {
+    await act(path);
+    return;
+  }
+  pressMerge(activityId, { ref: taskRef(task), before: activityOf(state, task.item.itemId)?.approval?.merge });
+  const answer = await act<unknown>(path, { methods: rememberedMethods(urls.map(prRepo)), heads: shownHeads(activityId, urls) });
+  if (answer === undefined) readApprovalPrs(activityId).catch(() => undefined);
+}
+
+/** What pressing approve does now: approves, or opens the create dialog; undefined while the approval is not the user's to answer, is off or was
+ * just pressed. */
 export function approveAction(task: Task, state: State, hiveSource: boolean): (() => void) | undefined {
   const live = answerableActivity(task, state);
   const which = approveCase(task, state, hiveSource);
-  if (live === undefined || isApproveOff(which)) return undefined;
+  if (live === undefined || isApproveOff(which) || isPressed(live.id)) return undefined;
   return which === 'create' ? () => openDecomposition(live.id, taskRef(task)) : () => approveTask(task, state, live.id);
 }
 

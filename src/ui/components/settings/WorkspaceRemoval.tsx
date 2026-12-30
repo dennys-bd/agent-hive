@@ -2,7 +2,7 @@ import { CheckIcon, CircleAlertIcon } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { Confirm } from '@/components/Confirm';
 import { DialogBase } from '@/components/DialogBase';
-import { refusalText } from '@/components/DeleteActivity';
+import { refusalText } from '@/lib/removal-refusal';
 import {
   activityKey, type CleanTarget, cleanTargets, countsOf, hasRefused, orphanWorktrees, progressOf, type RowState, runClean, runForce, type States, worktreeKey,
 } from '@/components/settings/workspace-removal-clean';

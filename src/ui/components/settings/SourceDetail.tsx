@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import { CLICKUP_FIELD_LABELS, CLICKUP_KEY_LABELS, ClickupConnection, ClickupFieldNotices, ClickupFields, ClickupKeysGroup, useScopeRefusal } from '@/components/settings/ClickupSourceDetail';
 import { JiraFields, JIRA_KEY_LABELS, JiraKeysGroup, JiraNotices } from '@/components/settings/JiraSourceDetail';
+import { KeptOutGroup } from '@/components/settings/KeptOutGroup';
 import { FilterRules } from '@/components/settings/FilterRules';
 import { SettingsGroup } from '@/components/settings/SettingsGroup';
 import { TaskDefaults } from '@/components/settings/TaskDefaults';
@@ -18,7 +19,7 @@ import type { ClickupDraft, ScopedRow, ScopeRefusal } from '@/lib/settings-click
 import type { FlowDraft, JiraDraft, SourceDraft, StageDraft } from '@/lib/settings-form';
 import { contextEntries, named, type SettingEntry, settingAnchor } from '@/lib/settings-search';
 import type { SourceTaskPropsDraft } from '@/lib/setup-source-task-props';
-import { EPIC_FOLLOWS, EPICS_MODES, type EpicFollows, type EpicsMode, type FilterOptions, type GithubAuth, type ProjectSummary } from '../../../types';
+import { EPIC_FOLLOWS, EPICS_MODES, type EpicFollows, type EpicsMode, type FilterOptions, type GithubAuth, type ProjectSummary, type State } from '../../../types';
 
 interface SourceDetailProps {
   source: SourceDraft; flows: readonly FlowDraft[]; stages: readonly StageDraft[]; // #670: the entry menu's flows; #30: what switchAt picks from, by stage draft id
@@ -34,6 +35,7 @@ interface SourceDetailProps {
   onLoadClickup?(clickup: ClickupDraft): void; // #1249: a new team or scope's reads, with the draft just picked
   /** Back to the sources list, its Connections group (#524): the field row's "change" link. */
   onOpenList(): void;
+  state?: State; // #1392: the live state, for the source's tasks kept out; absent in a component test
 }
 
 interface FieldsProps { id: string; source: SourceDraft; onChange(patch: Partial<SourceDraft>): void; onLoadColumns(number?: string): void }
@@ -250,7 +252,7 @@ function TaskPropsGroup({ id, source, flows, stages, workspaces, onChange }: Tas
 /** One source's detail page, Settings › fluxo › sources › <source> (#514, #524): its fields, a Jira source's keys (#822), its task filter and epics
  * block (#30), and its task properties group (#688), each its own SettingsGroup. The page around it supplies the column and the breadcrumb, so this
  * returns a fragment. */
-export function SourceDetail({ source, flows, stages, workspaces, githubProjects, needsToken, auth, filterOptions, jira, columns, onChange, onRemove, onLoadProjects, onLoadColumns, onLoadJira, onOpenList, clickupRows = [], onLoadClickup = () => undefined }: SourceDetailProps) {
+export function SourceDetail({ source, flows, stages, workspaces, githubProjects, needsToken, auth, filterOptions, jira, columns, onChange, onRemove, onLoadProjects, onLoadColumns, onLoadJira, onOpenList, clickupRows = [], onLoadClickup = () => undefined, state }: SourceDetailProps) {
   const id = useId();
   const options = jira ?? NO_JIRA_OPTIONS;
   const refusal = useScopeRefusal(source, clickupRows);
@@ -261,6 +263,7 @@ export function SourceDetail({ source, flows, stages, workspaces, githubProjects
       {source.type === 'clickup' && <ClickupKeysGroup id={id} source={source} onChange={onChange} />}
       <FilterGroup id={id} source={source} stages={stages} filterOptions={filterOptions} onChange={onChange} />
       <TaskPropsGroup id={id} source={source} flows={flows} stages={stages} workspaces={workspaces} onChange={onChange} />
+      <KeptOutGroup source={source} state={state} />
       <Button type="button" variant="outline" className="self-start text-destructive" onClick={onRemove}>{t('settings.sources.remove')}</Button>
     </>
   );
@@ -286,6 +289,7 @@ export function sourceEntries(source: SourceDraft): SettingEntry[] {
     ...(github ? (['settings.epicDeleteActivity'] as const) : []),
     ...(source.epicFollows === 'aheadThenBehind' ? (['settings.switchAt'] as const) : []),
     'settings.taskProps.title',
+    ...(source.savedName === '' ? [] : (['settings.source.keptOut'] as const)), // #1392: the card a saved source has
   ];
   return [{ label: path[2], path: path.slice(0, 2), view, anchor: settingAnchor('settings.source.fields', source.id) }, ...contextEntries(labels, view, path, source.id)];
 }

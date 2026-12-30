@@ -5,10 +5,12 @@ import { resultOf } from './activities.js';
 import { activityParam, taskTarget } from './activity-routes.js';
 import { taskWorkspace } from './config.js';
 import { DONE_KEY, PR_KEY, type Recorded, type RecordedValue, decompositionPending, decompositionTarget, fileAddress, type ParsedDecomposition, parseDecomposition, recordedIssues, recordedNumbers } from './decomposition.js';
+import { noteWrite, type NotedWrite } from './decomposition-log.js';
 import { checkoutKind, checkoutPreview, type Delivery, deliverDecomposition, type DeliveryRead, githubDeliveryWords, readDelivery, refusalOf, sourceDeliveryWords } from './decomposition-deliver.js';
 import { readRepository, writeDecomposition, type WriteOutcome, type WriteTarget } from './decomposition-write.js';
 import { blocksOf, isWritable, qualifierOf, sourceRefusal, type SourceGoal, type WriteSource, writeSourceDecomposition, writesOwnSource, unqualified } from './decomposition-write-source.js';
 import { type ApprovalMerger, afterWrite } from './approval-merge.js';
+import { resumeWritten } from './decomposition-resume.js';
 import { resolveActivityPath } from './ide.js';
 import { PRESS_MESSAGE, pressOfBody } from './merge-step.js';
 import type { Logger } from './log.js';
@@ -56,6 +58,7 @@ export interface DecompositionRouteDeps {
   latest(): State | undefined; // #783: the state after each hive step's dispatch, which checks the step landed
   githubOn: GithubOn; // gh api graphql --input - on the goal's machine (#1329), with its login, as the issue page's writes (#757)
   gitlabAccess: GitlabAccess; // #1053: a GitLab host's account: a checkout on GitLab reads its project and opens its merge request with it
+  docsStayLocal(workspace: string | undefined): boolean; // #1352: the goal's workspace does not commit its docs, so the file is never pushed
   log: Logger; // #702: gh's words for a write that gave up on a transient error; the dialog shows its own copy
   sleep?(ms: number): Promise<void>; // the write's retry wait (#702); absent: a real timer. Tests pass a no-op
 }
@@ -75,6 +78,7 @@ export interface Goal { task: Task; result: Record<string, unknown>; parsed: Par
 const TRANSIENT_CODE = 'transient'; // #702: the dialog tells this refusal apart (parseJson attaches code, #797)
 
 const refuse = (res: Response, refusal: Refusal, code?: string): void => {
+  res.locals.code = code; // #1352: the log's line of a write that stops
   res.status(refusal.status).json({ error: refusal.message, ...(code === undefined ? {} : { code }) });
 };
 
@@ -220,7 +224,7 @@ async function sourceChoice(current: Live, goal: Goal, body: unknown): Promise<{
 // As the GitHub target reads it: a read error is thrown (a 502), a refused delivery writes nothing, a file git ignores stays local (#741)
 async function shippedOf(deps: GoalRouteDeps, current: Live, goal: Goal, recorded: Recorded): Promise<{ delivery?: Delivery } | Refusal> {
   if (recorded[PR_KEY] !== undefined) return {};
-  const read = await readDelivery(goal.machine, deliveryDeps(deps, current), goal.file);
+  const read = await readDelivery(goal.machine, deliveryDeps(deps, current, goal.task), goal.file);
   if ('error' in read) return accountRefusal(read.error); // #1053: no GitLab account is a 409; any other read error is thrown, a 502
   const refusal = refusalOf(read.delivery, recorded);
   if (refusal !== undefined) return { status: HTTP_CONFLICT, message: refusal };
@@ -281,7 +285,7 @@ async function write(base: DecompositionRouteDeps, current: Live, activityId: st
   const record = async (id: string, value: RecordedValue): Promise<void> => { await deps.dispatch({ type: 'decompositionIssue', taskId, id, value }); };
   const recorded = recordedNumbers(goal.result);
   // Once pr is recorded nothing is delivered, so the checkout is not read: a moved or removed one cannot block finishing `done`
-  const read = recorded[PR_KEY] === undefined ? await readDelivery(goal.machine, deliveryDeps(deps, current), goal.file) : undefined;
+  const read = recorded[PR_KEY] === undefined ? await readDelivery(goal.machine, deliveryDeps(deps, current, goal.task), goal.file) : undefined;
   if (read !== undefined && 'error' in read) return refuse(res, accountRefusal(read.error)); // #1053: no GitLab account is a 409; any other read error is thrown, the 502 with its words as before
   const delivery = read?.delivery;
   const refusal = delivery === undefined ? undefined : refusalOf(delivery, recorded); // before any issue: a refused delivery writes nothing
@@ -308,6 +312,16 @@ async function write(base: DecompositionRouteDeps, current: Live, activityId: st
   res.json({ ok: true });
 }
 
+// #1352: the write's lines in hive.log, by the target the press asks for; none for an activity with no task, which is refused before any write
+function noteOf(deps: DecompositionRouteDeps, current: Live, activityId: string, body: unknown): NotedWrite | undefined {
+  const target = taskTarget(current.state, activityId);
+  if ('status' in target) return undefined;
+  const { item } = target.task;
+  const own = ownEntry(current.runtime.config, target.task);
+  const to = isHiveChoice(body) ? HIVE_SOURCE : writesOwnSource(own) ? own.type : 'github';
+  return noteWrite(deps.log, deps.dispatch, { id: item.id, target: to, recorded: recordedIssues(resultOf(current.state, item.itemId)) });
+}
+
 /** The decomposition's confirm (#865): GET reads the goal's decomposition.md for the dialog, POST writes it to GitHub with the Hive's own
  * login and ends the stage. One write per activity at a time: two quick presses never create issues twice. */
 export function registerDecompositionRoutes(app: Express, deps: DecompositionRouteDeps): void {
@@ -322,7 +336,7 @@ export function registerDecompositionRoutes(app: Express, deps: DecompositionRou
       if ('status' in goal) return refuse(res, goal);
       const recorded = recordedIssues(goal.result);
       // #783: read once, for both targets; nothing once pr is recorded
-      const read = recorded[PR_KEY] === undefined ? await readDelivery(goal.machine, deliveryDeps(on, current), goal.file) : undefined;
+      const read = recorded[PR_KEY] === undefined ? await readDelivery(goal.machine, deliveryDeps(on, current, goal.task), goal.file) : undefined;
       const name = goal.task.item.source ?? '';
       const sources = goal.key === undefined ? await sourcesOf(current.runtime.config, on.gql, goal.task.item.source) : await ownSourceOf(current, name);
       const shown = preview(goal, sources, deliveryPreview(read, recorded));
@@ -338,12 +352,17 @@ export function registerDecompositionRoutes(app: Express, deps: DecompositionRou
     const activityId = activityParam(req);
     if (writing.has(activityId)) return refuse(res, { status: HTTP_CONFLICT, message: WRITING_MESSAGE });
     writing.add(activityId);
+    let noted: NotedWrite | undefined;
     try {
-      await write(deps, current, activityId, req.body, res);
+      const resumed = await resumeWritten(deps, current.state, activityId, req.body); // #1352: all written, so only the approval's end is left
+      if (resumed !== undefined) return answer(res, resumed);
+      noted = noteOf(deps, current, activityId, req.body);
+      await write(noted === undefined ? deps : { ...deps, dispatch: noted.dispatch }, current, activityId, req.body, res);
     } catch (err) {
       refuse(res, { status: HTTP_BAD_GATEWAY, message: errorMessage(err) });
     } finally {
       writing.delete(activityId);
+      noted?.ended(res.statusCode, (res.locals as { code?: string }).code);
     }
   });
 }

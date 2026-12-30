@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { WorkspacesEditor } from '@/components/settings/WorkspacesEditor';
-import { refusalText } from '@/components/DeleteActivity';
+import { refusalText } from '@/lib/removal-refusal';
 import { setLanguage, t } from '@/i18n';
 import { emptyWorkspace, type WorkspaceDraft } from '@/lib/settings-form';
 import type { HeldActivity, WorkspaceHoldings, WorktreeRow } from '../../src/types';

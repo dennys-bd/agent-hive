@@ -785,11 +785,14 @@ export interface ColumnWrite {
  * the source removed or the item deleted: an end the poll never reads or clears, and the task runs to the end with no source writes. */
 export type OutOfListing = 'listing' | 'filter' | 'project' | 'gone';
 
-/** Why a tree member is no task (#1213): the out-of-listing words, minus gone. */
-export type MemberReason = Exclude<OutOfListing, 'gone'>;
+/** A source's task the user deleted and kept out (#1392): what a poll needs to leave it out, and its shown id. */
+export interface KeptOutTask { itemId: string; id: string }
 
-/** An issue of a task's tree that is no task in the Hive (#1213): archived, off the Project, filtered out or in a Status no stage cites.
- * Display only: no reducer rule reads it, so it never runs, moves or holds its epic, and the Hive writes nothing to it. */
+/** Why a tree member is no task (#1213): the out-of-listing words, minus gone; keptOut (#1392): the user deleted it and kept it out. */
+export type MemberReason = Exclude<OutOfListing, 'gone'> | 'keptOut';
+
+/** An issue of a task's tree that is no task in the Hive (#1213): archived, off the Project, filtered out, in a Status no stage cites or kept
+ * out (#1392). Display only: no reducer rule reads it, so it never runs or moves, and the Hive writes nothing to it. */
 export interface TreeMember {
   itemId: string; // the project item's id, namespaced like Item.itemId; the issue's node id when it is off the Project
   id: string; // as Item.id, qualified the same way
@@ -820,9 +823,14 @@ export interface Task {
   autoByHand?: true; // #688: the user switched auto; the task properties never set it again
   auto: boolean; // a worker may pick it up on its own (#164, #573: was manual?: true, inverted); off, the fill never starts it and a delete-activity stage takes it only under nonAutoTasks (#496); every run by hand works on it as on any task
   workspace?: string; // a Comb workspace's name: chosen by hand, or frozen when the worktree was created (#179)
+  priority?: number; // #1394: a non-zero integer; > 0 goes ahead of every other task, < 0 after them; the higher the earlier. Absent = the normal order
   blockersReadAt?: string; // #1256: ISO time of the last start read (or its failed attempt) on a read-before-start source; the fill starts the task only while this is FRESH_READ_MS old or less
   columnWrite?: ColumnWrite; // set with every setColumn effect, cleared by the poll that confirms, overrides or outlives it (#889)
 }
+
+/** Where the user puts a task in the automation's whole order (#1394): ahead of every other, after them, or back where its stage and position put it. */
+export const PRIORITY_MOVES = ['first', 'last', 'normal'] as const;
+export type PriorityMove = (typeof PRIORITY_MOVES)[number];
 
 /** Where an activity's worktree and runs are (#158): `'local'`, the host itself, or `'wsl:<distro>'` (#931); a paired machine's id stays #171's. */
 export type MachineId = string;
@@ -1021,6 +1029,7 @@ export interface State {
   commands: Record<string, string[]>; // workspace name → the names of the run commands enabled in it (#300, #511), from the config on boot and on every save: what the menu and the panel list; never the lines nor the env
   syncs: Record<string, SourceSync>; // each source's sync by name (#180), keys from the config on boot and on every save (setSources); its poll time, quota and last failure
   trees: Record<string, SourceTree>; // #1213: each source's tree members by name, as its last poll found them; display only
+  keptOut?: Record<string, KeptOutTask[]>; // #1392: by source name, the tasks deleted and kept out, the last deleted first; what poll leaves out. Absent = none, as in an older state.json
   tasks: Task[]; // every task the Hive holds, in the Hive's order: the anchored tasks (pinned, running, unlisted) keep their index across polls, the rest follow the source
   activities: Activity[]; // #629: every live activity, a task's and each workspace's local one; delete activity removes it, its record stays
   activityRecords: ActivityRecord[]; // #629: what each activity produced, in creation order; pruned once no live activity and none of its tasks needs it
@@ -1031,6 +1040,7 @@ export interface State {
   usageRules: UsageRule[]; // copied from Config.usageRules by setUsageRules
   disabledRules: DisabledRule[]; // fired rules switched off from the strip (#297): reduce drops an expired one, setUsageRules one whose rule is gone
   deleteActivity: DeleteActivityScope; // copied from Config.deleteActivity wherever the live state is created and by setDeleteActivity on a save that changes it (#236, #573)
+  keepDeletedOut?: boolean; // #1392: copied from Config.keepDeletedOut wherever the live state is created and by setKeepDeletedOut; absent (a test's state) reads as true
   shutdownIdleMinutes: number; // copied from Config.shutdownIdleMinutes wherever the live state is created and by setShutdownIdle on a save that changes it (#233)
   approvalMinutes: number; // copied from Config.approvalMinutes wherever the live state is created and by setApprovalMinutes on a save that changes it (#268)
   rateLimitWaitMinutes: number; // copied from Config.rateLimitWaitMinutes wherever the live state is created and by setRateLimitWait on a save that changes it (#805)
@@ -1860,6 +1870,7 @@ export interface Config {
   agentModels: Record<AgentId, string | null>; // #482: each agent's default model, passed by every run that names none; null = the CLI's own default, no model flag; required, every agent
   agentEnabled: Record<AgentId, boolean>; // #482: false = no menu offers the agent and a run that names it is refused; the default agent is always true; required, every agent
   claudePlanSidebar: boolean; // #1261: false = the Hive turns Claude Code's plan sidebar off in the sessions it opens; true = it leaves it alone; required
+  keepDeletedOut: boolean; // #1392: how "keep it out of the Hive" starts when the user deletes a source's task; required
   budget: Budget; // copied to State.budget by setBudget on configure / reconfigure
   usageRules: UsageRule[]; // copied to State.usageRules by setUsageRules on configure / reconfigure
   /** What closing the last main window does (#513, was #198's menuBar + stopOnClose): menuBar = the viewer stays in the menu bar and the
@@ -2072,6 +2083,8 @@ export type HiveEvent =
   | { type: 'disableRule'; source: RuleSource; percent: number; until: DisableUntil; agent?: AgentId } // the strip's desligar (#297): only a rule of the table firing now; agent: #929
   | { type: 'enableRule'; source: RuleSource; percent: number; agent?: AgentId } // the strip's religar (#297)
   | { type: 'setDeleteActivity'; deleteActivity: DeleteActivityScope } // like setBudget: what deleting an activity forgets, from a save that changed it (#236, #573)
+  | { type: 'setKeepDeletedOut'; keepDeletedOut: boolean } // #1392: like setDeleteActivity, from a save that changed it
+  | { type: 'letBackIn'; source: string; itemId: string } // #1392: a kept-out task may enter again, on its source's next poll
   | { type: 'setShutdownIdle'; minutes: number } // like setDeleteActivity: the shutdown window, from a save that changed it (#233)
   | { type: 'setRateLimitWait'; minutes: number } // like setApprovalMinutes: the rate-limit wait's ceiling, from a save that changed it (#805)
   | { type: 'setDefaultAgent'; agent: AgentId } // like setRateLimitWait: the config's default agent, from a save that changed it (#925)
@@ -2108,7 +2121,7 @@ export type HiveEvent =
   | { type: 'restoreFailed'; itemId: string } // #619: the restore's git failed: the mark goes
   | { type: 'clearSessions'; activityId: string; sessionId: string } // one session's limpar in the panel (#304); a record id (#629)
   | { type: 'createTask'; title: string; body: string; stage?: string; prefix: string; workspace?: string; auto: boolean; url?: string; origin?: string; pr?: { url: string; recordId: string }; parent?: string; epic?: NonNullable<Item['epic']> } // a task created in the Hive (#132); POST /tasks validated it. auto false: the new activity dialog's (redesign 03), which starts it itself. url and origin: the native view's flow… (#756). pr: a task made from a PR, with the record id the route drew so the reducer stays pure (#67) parent (#782): the itemId of the new task's parent; one that is no task in the state is ignored. epic (#783): the task is born an epic, so the fill never picks it, even in the reduction that creates it
-  | { type: 'closeTask'; taskId: string; confirmed?: true } // close on a task out of the listing (#568), remove on a stopped local one (#132): the task and its session go; the worktree of a task off the source stays (#182), a local task's goes first, in the route (#542). confirmed: the source answered ok to a leaving action (#856): dropped whatever its marks, unless its activity is being deleted
+  | { type: 'closeTask'; taskId: string; confirmed?: true } // a leaving task's source action ended (#286), or a local goal's decomposition is on GitHub (#865): the task and its sessions go, the worktree stays on disk (#182). The user's delete is taskDeleted (#1392). confirmed: the source answered ok to a leaving action (#856): dropped whatever its marks, unless its activity is being deleted
   | { type: 'done'; ptyId: string; result?: Record<string, unknown>; verdict?: string; evidence?: string } // hive_done: the command is finished; result is merged into the task (#99); verdict / evidence: how it ended and why (#134)
   | { type: 'pr'; ptyId: string; url: string; slice?: PrSlice } // hive_pr: the PR the worker opened, https only (#99), and its slice (#698)
   | { type: 'document'; ptyId: string; kind: DocumentKind; text: string; at: string } // hive_handoff's write (#1262): the rendered document, whole, under its kind in the result; at: when (#1315)
@@ -2150,9 +2163,10 @@ export type HiveEvent =
   | { type: 'deletingActivity'; activityId: string } // the delete-activity route is about to run git: the task is marked deleting (#182, #573)
   | { type: 'activityRemoved'; activityId: string } // git removed it: the task forgets its worktree, branch and session id, its sessions move to the main repo (#208), and in a delete-activity stage it advances (#210)
   | { type: 'activityKept'; activityId: string } // git refused or failed: only the mark goes
-  | { type: 'deletingTask'; taskId: string } // excluir task… is about to remove a local task's worktree (#542): the task is marked deleting, whatever the delete-activity scope
-  | { type: 'taskDeleted'; taskId: string } // git removed it: the marked local task leaves the Hive in the same reduction (#542); a failure answers worktreeKept
+  | { type: 'deletingTask'; taskId: string } // excluir tarefa… is about to remove a task's worktree (#542, #1392): the task is marked deleting, whatever the delete-activity scope
+  | { type: 'taskDeleted'; taskId: string; keepOut?: true } // git removed it, or there was nothing to remove: the task leaves the Hive in the same reduction (#542); keepOut (#1392): its source's polls leave it out. A failure answers activityKept
   | { type: 'setAuto'; taskId: string; auto: boolean } // the auto switch (#164, #573): into (true) or out of (false) the orchestrator's hands
+  | { type: 'setPriority'; taskId: string; to: PriorityMove } // prioritize, deprioritize or back to the normal order (#1394)
   | { type: 'copySession'; from: SessionRef; to: SessionTarget; name?: string; notice?: string; copied?: string } // #587; name: the dialog's, as the route cleaned it; copied: the transcript dir the route put a temporary <from>.jsonl in
   | { type: 'openLocalSession'; activityId: string; sessionId: string } // continue a local session (#587)
   | { type: 'clearLocalSession'; activityId: string; sessionId: string } // its limpar (#587)
@@ -2388,6 +2402,8 @@ export interface SettingsBody {
   agentEnabled?: Record<AgentId, boolean>;
   /** #1261: same rules as agentEnabled; a first setup without it gets false. */
   claudePlanSidebar?: boolean;
+  /** #1392: same rules as agentEnabled; a first setup without it gets true. */
+  keepDeletedOut?: boolean;
   /** Same rules as onClose (#754). */
   fileIcons?: FileIcons;
   /** Same rules as onClose (#821). */
@@ -2435,8 +2451,26 @@ export interface OpenResult {
   ptyId?: string;
 }
 
-/** What `GET /events` streams: the whole State plus the server-computed effective signal, or a marker while the Hive has no config yet. */
-export type EventsPayload = (State & { effective: EffectiveLimits }) | { configured: false };
+/** Why the fill does not start an idle task (#1394): codes and data, never text. Listed in the order they are told: what the user must do first. */
+export type StartHold =
+  | { kind: 'autoOff' }
+  | { kind: 'noWorkspace' }
+  | { kind: 'blocked' }
+  | { kind: 'delay'; dueAt?: string } // ISO; absent until a poll stamps enteredAt
+  | { kind: 'stageLimit'; used: number; ahead: number; limit: number } // ahead: earlier picks that will run in the stage
+  | { kind: 'signal'; effect: 'noNewTasks' | 'newTasksFromTree' | 'noResume' }
+  | { kind: 'budget'; window: 'hour' | 'day'; used: number; limit: number }
+  | { kind: 'workerLimit' }; // the limit in force is 0
+
+/** The automation's next picks (#1394), both keyed by item id; a task is in at most one of them. Derived at each send, never saved. */
+export interface NextPicks {
+  places: Record<string, number>; // 1-based: how many tasks start up to this one
+  holds: Record<string, StartHold[]>; // never empty; in the order of StartHold above
+}
+
+/** What `GET /events` streams: the whole State plus what the server derives from it and the clock (the effective limits, and the automation's
+ * next picks, #1394), or a marker while the Hive has no config yet. */
+export type EventsPayload = (State & { effective: EffectiveLimits; picks: NextPicks }) | { configured: false };
 
 /** One comment on a task, as the source shows it. */
 export interface TaskComment {

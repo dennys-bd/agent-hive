@@ -195,6 +195,8 @@ test('describeEvent summarises every other event with names, ids and counts only
   assert.equal(describeEvent({ type: 'setBudget', budget: { maxTokensPerHour: 10 } }), 'setBudget {"maxTokensPerHour":10}');
   assert.equal(describeEvent({ type: 'setUsageRules', usageRules: [{ source: 'hour', percent: 80, signal: 'yellow' }] }), 'setUsageRules rules=1');
   assert.equal(describeEvent({ type: 'setDeleteActivity', deleteActivity: { session: true, transcripts: false, nonAutoTasks: false } }), 'setDeleteActivity {"session":true,"transcripts":false,"nonAutoTasks":false}');
+  assert.equal(describeEvent({ type: 'setKeepDeletedOut', keepDeletedOut: false }), 'setKeepDeletedOut false');
+  assert.equal(describeEvent({ type: 'letBackIn', source: 'board', itemId: 'board:1' }), 'letBackIn board #board:1');
   assert.equal(describeEvent({ type: 'setShutdownIdle', minutes: 30 }), 'setShutdownIdle 30');
   assert.equal(describeEvent({ type: 'setApprovalMinutes', minutes: 15 }), 'setApprovalMinutes 15');
   assert.equal(describeEvent({ type: 'setRateLimitWait', minutes: 600 }), 'setRateLimitWait 600');
@@ -227,6 +229,7 @@ test('describeEvent summarises every other event with names, ids and counts only
   assert.equal(describeEvent({ type: 'moveTask', taskId: 'PVTI_2', before: 'PVTI_1' }), 'moveTask #PVTI_2 before=#PVTI_1');
   assert.equal(describeEvent({ type: 'moveTask', taskId: 'PVTI_2' }), 'moveTask #PVTI_2 before=end');
   assert.equal(describeEvent({ type: 'resetOrder', stage: 'dev' }), 'resetOrder stage=dev');
+  assert.equal(describeEvent({ type: 'setPriority', taskId: 'PVTI_2', to: 'first' }), 'setPriority #PVTI_2 first'); // #1394
   assert.equal(describeEvent({ type: 'setStages', flows: [{ name: 'main', stages: [{ name: 'a', from: {} }, { name: 'b', from: {} }], transitions: [] }, { name: 'bug', stages: [{ name: 'c', from: {} }], transitions: [] }] }), 'setStages a>b>c'); // #316: no numbers; #564: every flow's stages
   assert.equal(describeEvent({ type: 'sourceActionFailed', taskId: 'board:I1', message: 'must have admin rights', leaving: true }), 'sourceActionFailed #board:I1: must have admin rights'); // #286
   assert.equal(describeEvent({ type: 'activityDeleted', activityId: 'a-PVTI_1' }), 'activityDeleted activity=a-PVTI_1');
@@ -551,4 +554,9 @@ test('describeEvent counts each semaphore\'s runs and line, and names a turn\'s 
   assert.equal(describeEvent({ type: 'finishTask', taskId: 'board:I1' }), 'finishTask #board:I1'); // #1393
   const turn = describeEvent({ type: 'semaphoreTurn', ptyId: 'b1c2d3e4-0000-4000-8000-000000000001', semaphore: 'memory', argv: ['pnpm', 'test', '--token=x'] });
   assert.equal(turn, 'semaphoreTurn pty=b1c2d3e4 semaphore=memory');
+});
+
+test('describeEvent names a taskDeleted by its task, and says when it is kept out (#1392)', () => {
+  assert.equal(describeEvent({ type: 'taskDeleted', taskId: 'board:1' }), 'taskDeleted #board:1');
+  assert.equal(describeEvent({ type: 'taskDeleted', taskId: 'board:1', keepOut: true }), 'taskDeleted #board:1 keptOut');
 });

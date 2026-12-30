@@ -39,8 +39,12 @@ const AUTH_POLL_MS = 2000; // the login runs on the server; the page asks while 
 // opening names a source by its saved name (a source's configurar, redesign 09); the view holds its row id
 function viewOf(opening: SettingsView | undefined, sources: readonly SourceDraft[]): SettingsView {
   const source = opening?.source === undefined ? undefined : sources.find((b) => b.savedName === opening.source)?.id;
-  return { section: opening?.section ?? 'workspaces', source, ...(opening?.language ? { language: opening.language } : {}), ...(opening?.machine ? { machine: opening.machine } : {}), ...(opening?.newFlow ? { newFlow: true as const } : {}) };
+  return { section: opening?.section ?? 'workspaces', source, ...(opening?.language ? { language: opening.language } : {}), ...(opening?.machine ? { machine: opening.machine } : {}), ...(opening?.newFlow ? { newFlow: true as const } : {}), ...(source !== undefined && opening?.keptOut ? { keptOut: true as const } : {}) };
 }
+
+// #1392: the card a view asks for, by the row id viewOf put in it; undefined for any other view
+const keptOutAnchor = ({ source, keptOut }: SettingsView): string | undefined =>
+  (keptOut && source !== undefined ? settingAnchor('settings.source.keptOut', source) : undefined);
 
 export function Settings({ info, state, newSource, view: opening, tours: givenTours, onSaved, onCancel }: SettingsProps) {
   // saved vs draft (#510): saved is what a Cancel reverts to and a Save compares against; a later `info` prop resyncs both.
@@ -62,11 +66,15 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
   const hasGithub = draft.sources.some((b) => b.type === 'github');
   const source = view.section === 'flow' ? draft.sources.find((b) => b.id === view.source) : undefined; // a removed or reverted row reads as the list
   const pageRef = useRef<HTMLDivElement>(null);
-  const [jump, setJump] = useState<{ anchor: string; n: number }>(); // #689: the setting a pick lands on; n lands again on the same one
+  const [jump, setJump] = useState<{ anchor: string; n: number } | undefined>(() => { // #689: the setting a pick lands on; n lands again on the same one
+    const anchor = keptOutAnchor(view); // #1392: Settings opened on a card
+    return anchor === undefined ? undefined : { anchor, n: 0 };
+  });
   const scroller = useRef<HTMLDivElement>(null);
+  const land = (anchor: string): void => setJump((j) => ({ anchor, n: (j?.n ?? 0) + 1 }));
   function pickEntry(entry: SettingEntry): void {
     setView(entry.view);
-    setJump((j) => ({ anchor: entry.anchor, n: (j?.n ?? 0) + 1 }));
+    land(entry.anchor);
   }
   // #689: one frame after the pick renders: a stage's selection (StageEditor's effect) lands one render after the view
   useEffect(() => {
@@ -95,6 +103,8 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
   const openWithin = (next: SettingsView): void => {
     setView(next);
     if (next.variable !== undefined) forms.show(next.variable);
+    const anchor = keptOutAnchor(next);
+    if (anchor !== undefined) land(anchor); // #1392
   };
   // #1342: a toast's or a notice's link pressed with the page already open asks for another view, by a new object; the draft stays
   const opened = useRef(opening);

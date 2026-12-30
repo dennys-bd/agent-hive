@@ -1561,6 +1561,16 @@ test('parseConfig requires claudePlanSidebar as a boolean, and it round-trips th
   }
 });
 
+test('parseConfig requires keepDeletedOut as a boolean, and it round-trips through the file (#1392)', async (t) => {
+  assert.equal(parseConfig(GITHUB).keepDeletedOut, true, 'what combConfig writes');
+  const home = await tempDir(t, 'cfg-');
+  await writeFile(join(home, 'hive.config.json'), JSON.stringify(parseConfig({ ...GITHUB, keepDeletedOut: false })));
+  assert.equal((await loadConfig(home)).keepDeletedOut, false);
+  for (const bad of ['yes', null, undefined, 1]) {
+    assert.throws(() => parseConfig({ ...GITHUB, keepDeletedOut: bad }), { message: 'hive.config.json: "keepDeletedOut" must be true or false' }, String(bad));
+  }
+});
+
 test('the top-level variables (#1173): parsed like a workspace\'s, each fault named', () => {
   assert.deepEqual(parseConfig(github({ variables: { chatLanguage: 'pt-BR', quick: false, dir: null } })).variables, { chatLanguage: 'pt-BR', quick: false, dir: null });
   assert.throws(() => parseConfig(github({ variables: [] })), { message: 'hive.config.json: "variables" must be an object of variable values, {} for none (#621)' });
