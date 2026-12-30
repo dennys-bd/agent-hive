@@ -475,7 +475,7 @@ test('/hive:pr --docs opens only the PR of the checkout that holds the file and 
     const body = flatOf(renderedFor(text, 'a', {}, { ...NO_BUILT_INS, nestedRepos: repos }));
     for (const part of [
       'an optional `--docs <path>`', 'the run opens one PR: that of the checkout that holds the file', 'no other PR is opened, pushed or edited',
-      '**Only the docs** (`--docs`).', '`<!-- hive:docs -->`', 'is kept: its head is pushed and its title and body are left alone',
+      '**Only the docs** (`--docs`).', '`<!-- hive-docs -->`', 'is kept: its head is pushed and its title and body are left alone',
       'was opened by `--docs`', "gh pr edit <url> --title '<title>' --body-file \"$body\"", "glab mr update <iid> -R <project URL> --title '<title>' --description-file \"$body\"",
       'the file is uncommitted, even when that head was pushed',
     ]) assert.ok(body.includes(part), `${repos.length} nested: ${part}`);
