@@ -2428,6 +2428,23 @@ export interface OpenResult {
   ptyId?: string;
 }
 
+/** Why the fill does not start an idle task (#1394): codes and data, never text. Listed in the order they are told: what the user must do first. */
+export type StartHold =
+  | { kind: 'autoOff' }
+  | { kind: 'noWorkspace' }
+  | { kind: 'blocked' }
+  | { kind: 'delay'; dueAt?: string } // ISO; absent until a poll stamps enteredAt
+  | { kind: 'stageLimit'; used: number; ahead: number; limit: number } // ahead: earlier picks that will run in the stage
+  | { kind: 'signal'; effect: 'noNewTasks' | 'newTasksFromTree' | 'noResume' }
+  | { kind: 'budget'; window: 'hour' | 'day'; used: number; limit: number }
+  | { kind: 'workerLimit' }; // the limit in force is 0
+
+/** The automation's next picks (#1394), both keyed by item id; a task is in at most one of them. Derived at each send, never saved. */
+export interface NextPicks {
+  places: Record<string, number>; // 1-based: how many tasks start up to this one
+  holds: Record<string, StartHold[]>; // never empty; in the order of StartHold above
+}
+
 /** What `GET /events` streams: the whole State plus the server-computed effective signal, or a marker while the Hive has no config yet. */
 export type EventsPayload = (State & { effective: EffectiveLimits }) | { configured: false };
 
