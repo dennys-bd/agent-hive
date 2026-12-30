@@ -156,6 +156,9 @@ export function migrateWorkspaceValues(raw: unknown): unknown {
  * included, comes back as the same reference for the parser. */
 export const migrateClaudePlanSidebar = (raw: unknown): unknown => (isRecord(raw) && raw.claudePlanSidebar === undefined ? { ...raw, claudePlanSidebar: false } : raw);
 
+/** #1392: a file from before the key gets true, the default. A present key, a wrong one included, comes back as the same reference for the parser. */
+export const migrateKeepDeletedOut = (raw: unknown): unknown => (isRecord(raw) && raw.keepDeletedOut === undefined ? { ...raw, keepDeletedOut: true } : raw);
+
 /** #1262: a workspace from before the key gets false: nothing is published until the user turns the copy on. */
 export function migrateCopyDocuments(raw: unknown): unknown {
   if (!isRecord(raw) || !isRecord(raw.comb) || !Array.isArray(raw.comb.workspaces)) return raw;
@@ -254,4 +257,4 @@ export function migrateOnApprove(raw: unknown): unknown {
 }
 
 /** Every load-time migration, oldest first: readConfig's one entry point. */
-export const migrateConfig = (raw: unknown): unknown => migrateWorkspaceValues(migrateCopyDocuments(migrateClaudePlanSidebar(migrateOnApprove(migrateVariableDefinitions(migrateGlobalVariables(migrateFlows(migrateAgentTiers(migrateCopilot(migrateAgentDefaults(migrateCreateIn(migrateRetiredKeys(migrateTransitions(migrateFileIcons(migrateCodexArgs(migrateAgentArgs(migrateDefaultAgent(migrateStageActions(migrateOnClose(migrateWorkspaces(raw))))))))))))))))))));
+export const migrateConfig = (raw: unknown): unknown => migrateKeepDeletedOut(migrateWorkspaceValues(migrateCopyDocuments(migrateClaudePlanSidebar(migrateOnApprove(migrateVariableDefinitions(migrateGlobalVariables(migrateFlows(migrateAgentTiers(migrateCopilot(migrateAgentDefaults(migrateCreateIn(migrateRetiredKeys(migrateTransitions(migrateFileIcons(migrateCodexArgs(migrateAgentArgs(migrateDefaultAgent(migrateStageActions(migrateOnClose(migrateWorkspaces(raw)))))))))))))))))))));

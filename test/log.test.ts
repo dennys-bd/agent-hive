@@ -195,6 +195,7 @@ test('describeEvent summarises every other event with names, ids and counts only
   assert.equal(describeEvent({ type: 'setBudget', budget: { maxTokensPerHour: 10 } }), 'setBudget {"maxTokensPerHour":10}');
   assert.equal(describeEvent({ type: 'setUsageRules', usageRules: [{ source: 'hour', percent: 80, signal: 'yellow' }] }), 'setUsageRules rules=1');
   assert.equal(describeEvent({ type: 'setDeleteActivity', deleteActivity: { session: true, transcripts: false, nonAutoTasks: false } }), 'setDeleteActivity {"session":true,"transcripts":false,"nonAutoTasks":false}');
+  assert.equal(describeEvent({ type: 'setKeepDeletedOut', keepDeletedOut: false }), 'setKeepDeletedOut false');
   assert.equal(describeEvent({ type: 'setShutdownIdle', minutes: 30 }), 'setShutdownIdle 30');
   assert.equal(describeEvent({ type: 'setApprovalMinutes', minutes: 15 }), 'setApprovalMinutes 15');
   assert.equal(describeEvent({ type: 'setRateLimitWait', minutes: 600 }), 'setRateLimitWait 600');

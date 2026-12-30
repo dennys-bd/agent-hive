@@ -45,6 +45,7 @@ export const DEFAULT_CONFIG: Omit<Config, 'comb' | 'commandSemaphores' | 'auth' 
   agentModels: { claude: null, codex: null, copilot: null }, agentEnabled: AGENT_ENABLED_FIRST_SETUP,
   agentTiers: AGENT_TIERS_DEFAULT, // #1129: every cell null, so a first save writes no model for any tier
   claudePlanSidebar: false, // #1261: a plan stage never stops for a draft the workspace did not ask for
+  keepDeletedOut: true, // #1392: a deleted task stays away unless the user says otherwise
   budget: {},
   usageRules: [],
   reviewer: REVIEWER_DEFAULTS, // #328: the one key with a default a first save writes
@@ -667,6 +668,7 @@ function parseFields(raw: unknown, platform: NodeJS.Platform): Config {
     agentModels: parseAgentModels(raw.agentModels), // #482: a file from before the key is migrated to null for every agent
     agentEnabled: parseAgentEnabled(raw.agentEnabled), // #482: … and to true
     claudePlanSidebar: requireBoolean(raw.claudePlanSidebar, 'claudePlanSidebar'), // #1261: a file from before the key is migrated to false
+    keepDeletedOut: requireBoolean(raw.keepDeletedOut, 'keepDeletedOut'), // #1392: a file from before the key is migrated to true
     agentTiers: parseAgentTiers(raw.agentTiers), // #1129: a file from before the key is migrated to every cell null
     theme: requireTheme(raw.theme),
     terminalFont: requireTerminalFont(raw.terminalFont),

@@ -159,6 +159,7 @@ export function describeEvent(event: HiveEvent): string {
     case 'disableRule': return `disableRule ${event.source}≥${event.percent}${event.agent ? ` agent=${event.agent}` : ''} until=${event.until.kind === 'at' ? event.until.at : event.until.kind}`;
     case 'enableRule': return `enableRule ${event.source}≥${event.percent}${event.agent ? ` agent=${event.agent}` : ''}`;
     case 'setDeleteActivity': return `setDeleteActivity ${JSON.stringify(event.deleteActivity)}`;
+    case 'setKeepDeletedOut': return `setKeepDeletedOut ${event.keepDeletedOut}`; // #1392
     case 'setShutdownIdle': return `setShutdownIdle ${event.minutes}`;
     case 'setRateLimitWait': return `setRateLimitWait ${event.minutes}`; // #805
     case 'setDefaultAgent': return `setDefaultAgent ${event.agent}`; // #925

@@ -1227,6 +1227,10 @@ const en = {
   'settings.deleteActivity.transcripts.hint': 'what the agent keeps on disk for each session',
   'settings.deleteActivity.nonAutoTasks': 'tasks without auto too', // #496
   'settings.deleteActivity.nonAutoTasks.hint': 'stages that delete activities also delete those of the tasks no worker picks up, ones already in such a stage included · git still refuses uncommitted or unmerged work',
+  'settings.deleteTask': 'delete task', // #1392
+  'settings.deleteTask.hint': 'only a source\'s tasks · the ones kept out are listed on its page, in flow › sources',
+  'settings.deleteTask.keepOut': 'keep deleted tasks out of the Hive',
+  'settings.deleteTask.keepOut.hint': 'how the option starts when you delete a task',
   'settings.cleanExperiment': 'clean up experiment', // #1110
   'settings.shutdownIdle': 'shut down idle worker after (min)',
   'settings.shutdownIdle.hint': 'only for tasks with "shut down" armed: closes the worker left idle, waiting for an answer.',
@@ -5665,6 +5669,10 @@ const pt: Record<MessageKey, string> = {
   'settings.deleteActivity.transcripts.hint': 'o que o agente guarda no disco de cada sessão',
   'settings.deleteActivity.nonAutoTasks': 'tarefas sem auto também', // #496
   'settings.deleteActivity.nonAutoTasks.hint': 'as etapas que excluem atividades também excluem as das tarefas que nenhum worker pega, inclusive as que já estão nelas · o git continua recusando trabalho sem commit ou sem merge',
+  'settings.deleteTask': 'excluir tarefa',
+  'settings.deleteTask.hint': 'só as de uma source · as mantidas fora ficam listadas na página dela, em fluxo › sources',
+  'settings.deleteTask.keepOut': 'manter fora do Hive as tarefas excluídas',
+  'settings.deleteTask.keepOut.hint': 'como a opção começa quando você exclui uma tarefa',
   'settings.cleanExperiment': 'limpar experimento', // #1110
   'settings.shutdownIdle': 'desligar worker parado após (min)',
   'settings.shutdownIdle.hint': 'só para tarefas com "desligar" armado: fecha o worker que ficou parado, esperando resposta.',

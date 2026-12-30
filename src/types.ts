@@ -1022,6 +1022,7 @@ export interface State {
   usageRules: UsageRule[]; // copied from Config.usageRules by setUsageRules
   disabledRules: DisabledRule[]; // fired rules switched off from the strip (#297): reduce drops an expired one, setUsageRules one whose rule is gone
   deleteActivity: DeleteActivityScope; // copied from Config.deleteActivity wherever the live state is created and by setDeleteActivity on a save that changes it (#236, #573)
+  keepDeletedOut?: boolean; // #1392: copied from Config.keepDeletedOut wherever the live state is created and by setKeepDeletedOut; absent (a test's state) reads as true
   shutdownIdleMinutes: number; // copied from Config.shutdownIdleMinutes wherever the live state is created and by setShutdownIdle on a save that changes it (#233)
   approvalMinutes: number; // copied from Config.approvalMinutes wherever the live state is created and by setApprovalMinutes on a save that changes it (#268)
   rateLimitWaitMinutes: number; // copied from Config.rateLimitWaitMinutes wherever the live state is created and by setRateLimitWait on a save that changes it (#805)
@@ -1850,6 +1851,7 @@ export interface Config {
   agentModels: Record<AgentId, string | null>; // #482: each agent's default model, passed by every run that names none; null = the CLI's own default, no model flag; required, every agent
   agentEnabled: Record<AgentId, boolean>; // #482: false = no menu offers the agent and a run that names it is refused; the default agent is always true; required, every agent
   claudePlanSidebar: boolean; // #1261: false = the Hive turns Claude Code's plan sidebar off in the sessions it opens; true = it leaves it alone; required
+  keepDeletedOut: boolean; // #1392: how "keep it out of the Hive" starts when the user deletes a source's task; required
   budget: Budget; // copied to State.budget by setBudget on configure / reconfigure
   usageRules: UsageRule[]; // copied to State.usageRules by setUsageRules on configure / reconfigure
   /** What closing the last main window does (#513, was #198's menuBar + stopOnClose): menuBar = the viewer stays in the menu bar and the
@@ -2062,6 +2064,7 @@ export type HiveEvent =
   | { type: 'disableRule'; source: RuleSource; percent: number; until: DisableUntil; agent?: AgentId } // the strip's desligar (#297): only a rule of the table firing now; agent: #929
   | { type: 'enableRule'; source: RuleSource; percent: number; agent?: AgentId } // the strip's religar (#297)
   | { type: 'setDeleteActivity'; deleteActivity: DeleteActivityScope } // like setBudget: what deleting an activity forgets, from a save that changed it (#236, #573)
+  | { type: 'setKeepDeletedOut'; keepDeletedOut: boolean } // #1392: like setDeleteActivity, from a save that changed it
   | { type: 'setShutdownIdle'; minutes: number } // like setDeleteActivity: the shutdown window, from a save that changed it (#233)
   | { type: 'setRateLimitWait'; minutes: number } // like setApprovalMinutes: the rate-limit wait's ceiling, from a save that changed it (#805)
   | { type: 'setDefaultAgent'; agent: AgentId } // like setRateLimitWait: the config's default agent, from a save that changed it (#925)
@@ -2377,6 +2380,8 @@ export interface SettingsBody {
   agentEnabled?: Record<AgentId, boolean>;
   /** #1261: same rules as agentEnabled; a first setup without it gets false. */
   claudePlanSidebar?: boolean;
+  /** #1392: same rules as agentEnabled; a first setup without it gets true. */
+  keepDeletedOut?: boolean;
   /** Same rules as onClose (#754). */
   fileIcons?: FileIcons;
   /** Same rules as onClose (#821). */

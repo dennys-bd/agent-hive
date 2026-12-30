@@ -158,6 +158,7 @@ function step(state: State, event: HiveEvent): Reduced {
     case 'disableRule': return refillIfChanged(state, disableRule(state, { source: event.source, percent: event.percent, until: event.until, ...(event.agent === undefined ? {} : { agent: event.agent }) }, Date.now()));
     case 'enableRule': return refillIfChanged(state, enableRule(state, event));
     case 'setDeleteActivity': return none({ ...state, deleteActivity: event.deleteActivity }); // no fill: what deleting an activity forgets never starts a job
+    case 'setKeepDeletedOut': return none({ ...state, keepDeletedOut: event.keepDeletedOut }); // #1392: no fill: only what the next confirm starts from
     case 'setShutdownIdle': return none({ ...state, shutdownIdleMinutes: event.minutes }); // no fill: the window starts no job (#233)
     case 'setRateLimitWait': return none({ ...state, rateLimitWaitMinutes: event.minutes }); // no fill: the ceiling starts no job (#805)
     case 'setDefaultAgent': return none({ ...state, defaultAgent: event.agent }); // no fill: the default picks no task, only what a run records (#925)
