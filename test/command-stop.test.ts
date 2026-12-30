@@ -21,12 +21,30 @@ const MAX_LINES = 1000;
 const CLOSED_PORT = 1; // the exit trailer's curl: a stopped shell never reaches it
 const CHILD = "require('node:fs').writeFileSync(process.argv[2], process.pid + ';'); setInterval(() => {}, 1000);\n";
 const NODE = process.execPath.replaceAll('\\', '/'); // Git's sh.exe reads a doubled backslash as one
-const PLAIN = `"${NODE}" child.cjs plain.pid &`;
+const PLAIN = `"${NODE}" child.cjs plain.pid`;
 // sh and sleep, not node: node puts SIGHUP back to its default as it starts, which undoes nohup
 const NOHUP = `nohup sh -c 'echo "$$;" > nohup.pid; exec sleep 300' >/dev/null 2>&1 &`;
-const isWindows = process.platform === 'win32'; // no hangup to ignore there
-const COMMAND = `${isWindows ? PLAIN : `${PLAIN} ${NOHUP}`} wait`;
-const PID_FILES = isWindows ? ['plain.pid'] : ['plain.pid', 'nohup.pid'];
+// a node whose child has a hidden console of its own, as many dev tools start theirs
+const PARENT = "require('node:child_process').spawn(process.execPath, ['child.cjs', 'plain.pid'], { stdio: 'ignore', windowsHide: true }); setInterval(() => {}, 1000);\n";
+interface Shape { name: string; command: string; files: string[] }
+// Each leaves another gap between the pty and the child on win32: the shell itself, a script in its place (pnpm's shim), a script's child
+const SHAPES: Shape[] = [
+  { name: 'a background child', command: `${PLAIN} & wait`, files: ['plain.pid'] },
+  { name: 'a script that execs its program', command: './shim', files: ['plain.pid'] },
+  { name: 'a script\'s background script', command: './outer', files: ['plain.pid'] },
+  { name: 'a nohup script', command: 'nohup ./shim >/dev/null 2>&1 & wait', files: ['plain.pid'] },
+  { name: 'a program\'s own child', command: `"${NODE}" parent.cjs`, files: ['plain.pid'] },
+  // win32 has no hangup to ignore
+  ...(process.platform === 'win32' ? [] : [{ name: 'a child that ignores the hangup', command: `${PLAIN} & ${NOHUP} wait`, files: ['plain.pid', 'nohup.pid'] }]),
+];
+const SCRIPT_MODE = 0o755;
+
+async function writeCommands(dir: string): Promise<void> {
+  await writeFile(join(dir, 'child.cjs'), CHILD);
+  await writeFile(join(dir, 'parent.cjs'), PARENT);
+  await writeFile(join(dir, 'shim'), `#!/bin/sh\nexec ${PLAIN}\n`, { mode: SCRIPT_MODE });
+  await writeFile(join(dir, 'outer'), '#!/bin/sh\n./shim & wait\n', { mode: SCRIPT_MODE });
+}
 
 async function pidIn(t: TestContext, path: string): Promise<number> {
   const deadline = Date.now() + WAIT_MS;
@@ -42,14 +60,14 @@ async function pidIn(t: TestContext, path: string): Promise<number> {
   }
 }
 
-test('stopping a command ends its background child and, off win32, its nohup one, and the run reads as done and stopped (#971)', { skip: NO_PTY, timeout: 60_000 }, async (t) => {
+for (const { name, command, files } of SHAPES) test(`stopping a command ends ${name}, and the run reads as done and stopped (#971)`, { skip: NO_PTY, timeout: 60_000 }, async (t) => {
   const dir = await tempDir(t, 'command-stop-');
-  await writeFile(join(dir, 'child.cjs'), CHILD);
+  await writeCommands(dir);
   const ptys = createPtyHost(nodePtySpawn);
   const ptyId = randomUUID();
   const errors: string[] = [];
   const handle = launchInternalPty(
-    { ptyId, slug: 'hive-971-stop', cwd: dir, port: CLOSED_PORT, terminal: true, run: { command: COMMAND, env: {}, endTree: true } },
+    { ptyId, slug: 'hive-971-stop', cwd: dir, port: CLOSED_PORT, terminal: true, run: { command, env: {}, endTree: true } },
     { onExit: () => undefined, onError: (message) => { errors.push(message); } },
     { ptys, secretFile: join(dir, 'hive.secret'), commandShims: join(dir, 'home', 'command-shims') },
   );
@@ -61,9 +79,9 @@ test('stopping a command ends its background child and, off win32, its nohup one
   feedConsole({ ptys, consoleStore: createConsoleStore(() => MAX_LINES) }, channel, ptyId, {
     label: '#1', onTimeout: () => undefined, onEnd: (code, isStopped) => runs.end(ptyId, code, isStopped),
   });
-  const pids = await Promise.all(PID_FILES.map((file) => pidIn(t, join(dir, file))));
+  const pids = await Promise.all(files.map((file) => pidIn(t, join(dir, file))));
   await handle.kill();
-  for (const [i, pid] of pids.entries()) assert.equal(await gone(pid), true, PID_FILES[i]);
+  for (const [i, pid] of pids.entries()) assert.equal(await gone(pid), true, files[i]);
   const [run] = runs.list();
   assert.deepEqual([run?.state, run?.exitCode, run?.stopped], ['done', 0, true]);
   assert.deepEqual(errors.filter((message) => message.startsWith('stop:')), []);

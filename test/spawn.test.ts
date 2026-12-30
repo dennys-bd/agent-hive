@@ -191,9 +191,6 @@ test('ptyCommand for a run command: its env exported and quoted, the command thr
     `cd '/wt' && export GREETING='it'\\''s $(whoami)' && ${echo} 'echo '\\''hi'\\'' && echo "$GREETING"' && "\${SHELL:-sh}" -c 'echo '\\''hi'\\'' && echo "$GREETING"'; ${closing}; ${trailer}; ${exit}`,
   );
   assert.equal(ptyCommand(shell), `cd '/wt' && ${TERMINAL_SHELL}; ${trailer}`);
-  const marked = { ...shell, run: { command: 'make', env: {}, endTree: true as const } };
-  assert.ok(ptyCommand(marked, 'win32').includes(`"\${SHELL:-sh}" -c 'make' '${LAUNCH.ptyId}'; `), 'the shell\'s $0 names its run (#971)');
-  assert.equal(ptyCommand(marked, 'darwin'), ptyCommand({ ...shell, run: { command: 'make', env: {} } }));
 });
 
 test('ptyCommand without promptPath starts claude with no prompt argument and still ends with the exit trailer; a manual session\'s argv has no model (#164)', () => {

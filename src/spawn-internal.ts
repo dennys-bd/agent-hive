@@ -1,14 +1,13 @@
-import { execFile } from 'node:child_process';
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
-import { promisify } from 'node:util';
 import { claudeEnvLine, commandShimsEnvFile } from './command-shim.js';
 import { stopTree } from './kill-tree.js';
 import { posixShell, posixShellEnv } from './posix-shell.js';
 import { pathsOf } from './machine.js';
-import { runTmpDir, ptyCommand, ptyEnv, shimsFirst, killStray } from './spawn.js';
-import type { Exec, SpawnOptions, PtyHandle, PtyHandlers, PtyLaunch } from './types.js';
+import { runTmpDir, ptyCommand, ptyEnv, shimsFirst } from './spawn.js';
+import type { SpawnOptions, PtyHandle, PtyHandlers, PtyLaunch } from './types.js';
+import { stopOnWindows } from './win-stop.js';
 
 const TMP_MODE = 0o700; // the run's temp files are this user's only (#428)
 const ENV_FILE_MODE = 0o600;
@@ -60,7 +59,7 @@ function startIn(options: SpawnOptions | undefined, launch: PtyLaunch, tmp: stri
     // #631: on win32 MSYS must not rewrite the trailer's /hooks/exit; a terminal's own env still wins (#696)
     const merged = { ...ptyEnv(process.env, launch.ptyId, launch.port, tmp, secretFile, process.platform, commandShims), ...posixShellEnv(process.platform), ...launch.env };
     const env = shimsFirst(merged, commandShims, process.platform); // a workspace's own PATH (#738) came in with launch.env
-    ptys.spawn(launch.ptyId, [posixShell().shell, '-c', ptyCommand(launch, process.platform)], launch.cwd, env, launch.terminal === undefined ? {} : launch.keep, launch.size); // #808: the page's grid
+    ptys.spawn(launch.ptyId, [posixShell().shell, '-c', ptyCommand(launch)], launch.cwd, env, launch.terminal === undefined ? {} : launch.keep, launch.size); // #808: the page's grid
   } catch (err) {
     dropTmp();
     return spawnFailed(err);
@@ -69,15 +68,8 @@ function startIn(options: SpawnOptions | undefined, launch: PtyLaunch, tmp: stri
   return Promise.resolve();
 }
 
-const execFileAsync = promisify(execFile);
-const hiddenExec: Exec = (file, args, opts) => execFileAsync(file, args, { windowsHide: true, ...opts });
-
-// #971: on win32 Git's sh.exe leaves a gap in the parent chain (taskkill /T from the pty's root left the child alive on the Windows lane),
-// so the run's processes are found by the pty id their lines hold
-const endTreeOf = (ptyId: string, platform: NodeJS.Platform) => async (pid: number | undefined): Promise<void> => {
-  if (platform === 'win32') await killStray(ptyId, hiddenExec, platform);
-  else await stopTree(pid, platform);
-};
+const endTreeOf = (ptyId: string, platform: NodeJS.Platform) => (pid: number | undefined): Promise<void> =>
+  (platform === 'win32' ? stopOnWindows(ptyId) : stopTree(pid, platform));
 
 /**
  * A worker in a pty of the Hive's own (#251). The pty's exit is the run's exit, reported once. The command keeps its `curl /hooks/exit`
