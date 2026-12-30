@@ -995,21 +995,23 @@ test('POST /tasks/:id/start is 409 for a show epic: it never runs (#31)', async 
   assert.equal(workers.length, 1, 'nothing spawned');
 });
 
-test('POST /tasks/:id/close takes a source task out of the listing, gone included: it kills and removes it; 404 unknown, 409 while it is still listed (#568)', async (t) => {
+test('POST /tasks/:id/close: 404 unknown, 409 while a run holds the task, listed or not; a gone task goes once it stopped (#568, #1392)', async (t) => {
   const { base, server, workers } = await start(t); // I1 running
   assert.equal((await postJson(`${base}/tasks/nope/close`)).status, 404);
-  const early = await postJson(`${base}/tasks/board:I1/close`);
-  assert.equal(early.status, 409);
-  assert.deepEqual(await early.json(), { error: 'tarefa ainda está na source' });
-  await server.dispatch({ type: 'poll', source: 'board', items: [] }); // started: kept, marked listing (no read in the event)
-  assert.equal(task0(server).outOfListing, 'listing');
+  const busy = async (): Promise<void> => {
+    const res = await postJson(`${base}/tasks/board:I1/close`);
+    assert.deepEqual([res.status, await res.json()], [409, { error: 'tarefa já está executando' }]);
+  };
+  await busy();
+  await server.dispatch({ type: 'poll', source: 'board', items: [], reads: [{ itemId: 'board:I1', read: { reason: 'gone' } }] });
+  assert.equal(task0(server).outOfListing, 'gone');
+  await busy();
+  assert.equal(workers[0].killed, 0);
+  await server.dispatch({ type: 'setSignal', signal: 'red' });
+  workers[0].handlers.onExit();
+  await waitFor(() => worker0(server).status === 'empty');
   assert.deepEqual(await json(postJson(`${base}/tasks/board:I1/close`)), { ok: true });
-  assert.deepEqual([workers[0].killed, server.getState()?.tasks, worker0(server).status], [1, [], 'empty']);
-  const again = await start(t);
-  await again.server.dispatch({ type: 'poll', source: 'board', items: [], reads: [{ itemId: 'board:I1', read: { reason: 'gone' } }] });
-  assert.equal(task0(again.server).outOfListing, 'gone');
-  assert.deepEqual(await json(postJson(`${again.base}/tasks/board:I1/close`)), { ok: true });
-  assert.deepEqual(again.server.getState()?.tasks, []);
+  assert.deepEqual(server.getState()?.tasks, []);
 });
 
 test('POST /tasks/:id/close answers 409 while the out-of-listing task\'s worktree is being removed, so the removal\'s answer still finds the task (#182, #568)', async (t) => {
@@ -1435,17 +1437,6 @@ test('POST /stages/:name/reset-order answers 404 for an unknown stage and puts t
   assert.deepEqual(server.getState()?.tasks.map((c) => c.pinned), [undefined, undefined, undefined], 'the reset frees the whole stage (#123)');
   const saved = JSON.parse(await readFile(join(home, 'state.json'), 'utf8')) as State;
   assert.deepEqual([saved.tasks.map((c) => c.item.id), saved.sourceOrder], [['2', '1', '3'], ['board:I2', 'board:I1', 'board:I3']], 'order and board order survive a restart');
-});
-
-test('POST /tasks/:id/close on a running missing task kills it and never touches git, whatever the body: the worktree stays (#182)', async (t) => {
-  const git = fakeGit();
-  const { base, server, workers } = await start(t, BODY, undefined, {}, { exec: git.exec });
-  git.clear(); // the worker is up: its worktree was created through this same exec
-  await server.dispatch({ type: 'poll', source: 'board', items: [] }); // the source no longer lists it
-  assert.deepEqual(await json(postJson(`${base}/tasks/board:I1/close`, { removeWorktree: true })), { ok: true });
-  assert.equal(workers[0].killed, 1);
-  assert.deepEqual(git.calls, [], 'removing the worktree is the details panel\'s own button');
-  assert.deepEqual(server.getState()?.tasks, []);
 });
 
 test('the first spawn refreshes the base and creates the worktree through deps.exec before the worker starts, and the line lands in hive.log (#119)', async (t) => {
@@ -2320,7 +2311,7 @@ test('POST /tasks/:id/close on a local task with a worktree removes the worktree
   git.refuse = 'remove';
   const refused = await postJson(path);
   assert.equal(refused.status, 409);
-  assert.deepEqual(await refused.json(), { error: 'Unexpected error' }); // #660: act toasts it; git's words are hive.log's
+  assert.deepEqual(await refused.json(), { error: 'Unexpected error', refused: { reason: 'unexpected' } }); // #660: act toasts it; git's words are hive.log's
   assert.equal(local()?.deleting, undefined, 'the mark goes with the answer');
   assert.equal(local()?.worktree, worktree, 'nothing was confirmed gone: the task stays with its worktree');
 

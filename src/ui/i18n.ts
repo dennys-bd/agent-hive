@@ -325,6 +325,8 @@ const en = {
   'detail.deleteActivityBlocked.running': 'a worker or session is running on this task',
   'detail.deleteActivityBlocked.deleting': 'the activity is already being deleted',
   'detail.deleteActivityBlocked.nothingToDelete': 'nothing to delete',
+  'detail.deleteActivityBlocked.leaving': 'an action on its source is under way', // #1392: delete task… only
+  'detail.deleteActivityBlocked.setup': 'its worktree is being set up',
   'detail.sessions': 'sessions',
   'detail.sessionHeld': 'opened',
   'detail.lastUsed': 'last used {time}',
@@ -1267,6 +1269,10 @@ const en = {
   'settings.deleteActivity.transcripts.hint': 'what the agent keeps on disk for each session',
   'settings.deleteActivity.nonAutoTasks': 'tasks without auto too', // #496
   'settings.deleteActivity.nonAutoTasks.hint': 'stages that delete activities also delete those of the tasks no worker picks up, ones already in such a stage included · git still refuses uncommitted or unmerged work',
+  'settings.deleteTask': 'delete task', // #1392
+  'settings.deleteTask.hint': 'only a source\'s tasks · the ones kept out are listed on its page, in flow › sources',
+  'settings.deleteTask.keepOut': 'keep deleted tasks out of the Hive',
+  'settings.deleteTask.keepOut.hint': 'how the option starts when you delete a task',
   'settings.cleanExperiment': 'clean up experiment', // #1110
   'settings.shutdownIdle': 'shut down idle worker after (min)',
   'settings.shutdownIdle.hint': 'only for tasks with "shut down" armed: closes the worker left idle, waiting for an answer.',
@@ -1726,6 +1732,14 @@ const en = {
   'settings.workspaceRules.ignoreCase': 'ignore case',
   'settings.workspaceRules.value': 'value',
   'settings.workspaceRules.remove': 'remove',
+  'settings.source.keptOut': 'tasks kept out', // #1392: a source's card
+  'settings.source.keptOut.hint': 'deleted from the Hive · polls leave them out',
+  'settings.source.keptOut.none': 'no task is kept out',
+  'settings.source.keptOut.all': 'show all · {n}',
+  'settings.source.keptOut.letIn': 'let back in',
+  'settings.source.keptOut.letIn.of': 'let {id} back in',
+  'settings.source.keptOut.said': '{id} comes back on the next poll, if its source still lists it',
+  'settings.source.keptOut.failed': 'could not let {id} back in',
   'settings.taskProps.title': 'task properties',
   'settings.taskProps.hint': 'what each task from this source gets when it comes in · rules replace the default when they match',
   'settings.taskProps.defaults': 'default',
@@ -2288,6 +2302,13 @@ const en = {
   'base.cancel': 'cancel',
   'base.close': 'close',
   'confirm.removeLocal': 'delete this task? It leaves the Hive for good, and its worktree and branch go with it.',
+  'confirm.deleteSourceTask': 'delete this task from the Hive? Its worktree, branch, sessions and history go with it. Nothing changes on its source.', // #1392
+  'confirm.deleteSourceTask.local': 'delete this task from the Hive? Its sessions and history go with it. Your checkout and its branch stay, and nothing changes on its source.',
+  'confirm.deleteTask.children': 'Its child tasks stay in the Hive and may lose the workspace they inherit from it.',
+  'confirm.deleteTask.keepOut': 'keep it out of the Hive',
+  'confirm.deleteTask.keepOut.where': 'to put it back:', // the link follows it
+  'confirm.deleteTask.keepOut.link': 'settings › sources › {source}',
+  'confirm.deleteTask.keepOut.hint': 'unchecked, it comes back as new on the next poll if its source still lists it',
   'settings.stages': 'stages',
   'settings.stages.name': 'stage name',
   'settings.stages.maxWorkers': 'max. workers',
@@ -4376,6 +4397,7 @@ const en = {
   'tasks.listing.project.tip': 'the item left the Project · keeps syncing by the issue',
   'tasks.listing.listing': 'out of the listing',
   'tasks.listing.listing.tip': 'the last read did not bring this item · keeps syncing by the item',
+  'tasks.listing.keptOut': 'kept out of the Hive', // #1392: a tree member the user deleted and kept out
   'tasks.listing.gone': 'source or item gone', // #879: the source was removed or the item deleted
   'tasks.listing.gone.tip': 'the source was removed or the item deleted · no longer syncs',
   'tasks.menu.leaveFlow': 'take out of the flow', // #576: the task menu's flow items (handoff menuFluxo / menuSem)
@@ -4398,7 +4420,7 @@ const en = {
   'tasks.needsYou.waiting': '{n} awaiting you', // #1128: a needs-you dot's tooltip, one per status
   'tasks.needsYou.approval': '{n} in review',
   'tasks.outside.started': 'started', // #578: the outside-the-flow grid's groups and their hints (handoff §7)
-  'tasks.outside.startedHint': 'started · stay until you remove them or take them to a flow',
+  'tasks.outside.startedHint': 'stay until you delete them or take them to a flow',
   'tasks.outside.new': 'new',
   'tasks.outside.newHint': 'no activity · they go if they leave the listing',
   'tasks.outside.empty': 'no task outside the flow',
@@ -4811,6 +4833,8 @@ const pt: Record<MessageKey, string> = {
   'detail.deleteActivityBlocked.running': 'um worker ou sessão está executando nessa tarefa',
   'detail.deleteActivityBlocked.deleting': 'a atividade já está sendo excluída',
   'detail.deleteActivityBlocked.nothingToDelete': 'nada para excluir',
+  'detail.deleteActivityBlocked.leaving': 'uma ação na source está em andamento',
+  'detail.deleteActivityBlocked.setup': 'a worktree dela está sendo preparada',
   'detail.sessions': 'sessões',
   'detail.sessionHeld': 'aberta',
   'detail.lastUsed': 'último uso {time}',
@@ -5745,6 +5769,10 @@ const pt: Record<MessageKey, string> = {
   'settings.deleteActivity.transcripts.hint': 'o que o agente guarda no disco de cada sessão',
   'settings.deleteActivity.nonAutoTasks': 'tarefas sem auto também', // #496
   'settings.deleteActivity.nonAutoTasks.hint': 'as etapas que excluem atividades também excluem as das tarefas que nenhum worker pega, inclusive as que já estão nelas · o git continua recusando trabalho sem commit ou sem merge',
+  'settings.deleteTask': 'excluir tarefa',
+  'settings.deleteTask.hint': 'só as de uma source · as mantidas fora ficam listadas na página dela, em fluxo › sources',
+  'settings.deleteTask.keepOut': 'manter fora do Hive as tarefas excluídas',
+  'settings.deleteTask.keepOut.hint': 'como a opção começa quando você exclui uma tarefa',
   'settings.cleanExperiment': 'limpar experimento', // #1110
   'settings.shutdownIdle': 'desligar worker parado após (min)',
   'settings.shutdownIdle.hint': 'só para tarefas com "desligar" armado: fecha o worker que ficou parado, esperando resposta.',
@@ -6204,6 +6232,14 @@ const pt: Record<MessageKey, string> = {
   'settings.workspaceRules.ignoreCase': 'ignorar case',
   'settings.workspaceRules.value': 'valor',
   'settings.workspaceRules.remove': 'remover',
+  'settings.source.keptOut': 'tarefas mantidas fora',
+  'settings.source.keptOut.hint': 'excluídas do Hive · os polls não as trazem',
+  'settings.source.keptOut.none': 'nenhuma tarefa mantida fora',
+  'settings.source.keptOut.all': 'mostrar todas · {n}',
+  'settings.source.keptOut.letIn': 'deixar voltar',
+  'settings.source.keptOut.letIn.of': 'deixar {id} voltar',
+  'settings.source.keptOut.said': '{id} volta no próximo poll, se a source ainda a listar',
+  'settings.source.keptOut.failed': 'não foi possível deixar {id} voltar',
   'settings.taskProps.title': 'propriedades da tarefa',
   'settings.taskProps.hint': 'o que cada tarefa desta source recebe ao entrar · as regras trocam o padrão quando casam',
   'settings.taskProps.defaults': 'padrão',
@@ -6761,6 +6797,13 @@ const pt: Record<MessageKey, string> = {
   'base.cancel': 'cancelar',
   'base.close': 'fechar',
   'confirm.removeLocal': 'excluir esta tarefa? Ela sai do Hive de vez, e a worktree e a branch dela vão junto.',
+  'confirm.deleteSourceTask': 'excluir esta tarefa do Hive? A worktree, a branch, as sessões e o histórico dela vão junto. Nada muda na source.',
+  'confirm.deleteSourceTask.local': 'excluir esta tarefa do Hive? As sessões e o histórico dela vão junto. O seu checkout e a branch dele ficam, e nada muda na source.',
+  'confirm.deleteTask.children': 'As tarefas filhas ficam no Hive e podem perder o workspace que herdam dela.',
+  'confirm.deleteTask.keepOut': 'manter fora do Hive',
+  'confirm.deleteTask.keepOut.where': 'para colocar de volta:',
+  'confirm.deleteTask.keepOut.link': 'configuração › sources › {source}',
+  'confirm.deleteTask.keepOut.hint': 'desmarcado, ela volta como nova no próximo poll se a source ainda a listar',
   'settings.stages': 'etapas',
   'settings.stages.name': 'nome da etapa',
   'settings.stages.maxWorkers': 'máx. de workers',
@@ -8845,6 +8888,7 @@ const pt: Record<MessageKey, string> = {
   'tasks.listing.project.tip': 'o item saiu do Project · segue sincronizando pelo issue',
   'tasks.listing.listing': 'fora da listagem',
   'tasks.listing.listing.tip': 'a última leitura não trouxe este item · segue sincronizando pelo item',
+  'tasks.listing.keptOut': 'mantida fora do Hive',
   'tasks.listing.gone': 'source ou item sumiu',
   'tasks.listing.gone.tip': 'a source foi removida ou o item apagado · não sincroniza mais',
   'tasks.menu.leaveFlow': 'tirar do fluxo',
@@ -8866,8 +8910,8 @@ const pt: Record<MessageKey, string> = {
   'tasks.list.more': '+{n} tarefas',
   'tasks.needsYou.waiting': '{n} aguardando você',
   'tasks.needsYou.approval': '{n} em review',
-  'tasks.outside.started': 'com atividade',
-  'tasks.outside.startedHint': 'iniciadas · ficam até você remover ou levar ao fluxo',
+  'tasks.outside.started': 'iniciadas', // #1392: they ran, and may have no activity left
+  'tasks.outside.startedHint': 'ficam até você excluir ou levar ao fluxo',
   'tasks.outside.new': 'novas',
   'tasks.outside.newHint': 'sem atividade · somem se saírem da listagem',
   'tasks.outside.empty': 'nenhuma tarefa fora do fluxo',

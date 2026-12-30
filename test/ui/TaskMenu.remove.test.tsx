@@ -25,12 +25,22 @@ const menu = (): HTMLElement => screen.getByRole('menu');
 const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } }));
 beforeEach(() => { setLanguage('pt'); vi.stubGlobal('fetch', fetchMock); fetchMock.mockClear(); });
 
-test('right-click › excluir tarefa…: absent on a board task; last on a Hive task, after excluir atividade…, in the destructive colour, disabled with the reason while a run holds it or a delete activity runs; stopped, it confirms that the worktree and branch go too and posts close with no body (#355, #542)', async () => {
+test('right-click › excluir tarefa…: on every task, a board one included (#1392), last, after excluir atividade…, in the destructive colour, disabled with the reason while a run holds it or a delete activity runs; stopped, it confirms that the worktree and branch go too and posts close with no body (#355, #542)', async () => {
   const user = userEvent.setup();
   const { rerender } = render(<Flow state={state(task())} flow={firstFlow(state(task()))} />);
   fireEvent.contextMenu(screen.getByText('#HIVE-1 Local').closest('li')!);
   expect(await screen.findByRole('menuitem', { name: 'abrir sessão livre…' })).toBeInTheDocument();
-  expect(within(menu()).queryByRole('menuitem', { name: /^excluir tarefa/ })).not.toBeInTheDocument();
+  expect(within(menu()).getByRole('menuitem', { name: 'excluir tarefa…' })).not.toHaveAttribute('data-disabled'); // #1392: a board task's too
+  for (const [extra, reason] of [
+    [{ leaving: true }, 'uma ação na source está em andamento'],
+    [{ setup: { consoleId: 'C1', rows: [] } }, 'a worktree dela está sendo preparada'],
+  ] as const) {
+    const held = state(task({ ...extra } as Partial<WithWork>));
+    rerender(<Flow state={held} flow={firstFlow(held)} />);
+    const item = within(menu()).getByRole('menuitem', { name: /^excluir tarefa…/ });
+    expect(item).toHaveAttribute('data-disabled');
+    expect(within(item).getByText(reason)).toHaveClass('text-muted-foreground', 'text-xs');
+  }
 
   rerender(<Flow state={state(task({ created: true, workerId: 's1' }), [RUNNING])} flow={firstFlow(state(task({ created: true, workerId: 's1' }), [RUNNING]))} />);
   const running = within(menu()).getByRole('menuitem', { name: /^excluir tarefa…/ });
@@ -41,7 +51,7 @@ test('right-click › excluir tarefa…: absent on a board task; last on a Hive 
   const blocked = within(menu()).getByRole('menuitem', { name: /^excluir tarefa…/ });
   expect(within(blocked).getByText('a atividade já está sendo excluída')).toHaveClass('text-xs');
   expect(blocked).toHaveAttribute('data-disabled');
-  expect(blocked).toHaveClass('text-destructive');
+  expect(blocked).toHaveClass('text-muted-foreground');
 
   rerender(<Flow state={state(task({ created: true }))} flow={firstFlow(state(task({ created: true })))} />);
   const remove = within(menu()).getByRole('menuitem', { name: 'excluir tarefa…' });

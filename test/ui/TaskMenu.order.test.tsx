@@ -30,7 +30,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async () => new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json' } })));
 });
 
-test('the task menu is 236px, in the handoff\'s order: the runs, the diffs, começar sozinho and the moves, excluir atividade…; aprovar and enviar feedback… first while awaiting approval, excluir tarefa… last on a Hive task (#542)', async () => {
+test('the task menu is 236px, in the handoff\'s order: the runs, the diffs, começar sozinho and the moves, excluir atividade…; aprovar and enviar feedback… first while awaiting approval, excluir tarefa… last on every task (#542, #1392)', async () => {
   const { rerender } = render(<Flow state={state(task())} flow={firstFlow(state(task()))} />);
   fireEvent.contextMenu(screen.getByText('#1 Task 1').closest('li')!);
   await screen.findByRole('menuitem', { name: 'abrir sessão livre…' });
@@ -39,7 +39,7 @@ test('the task menu is 236px, in the handoff\'s order: the runs, the diffs, come
     'executar etapas…', 'abrir sessão livre…', 'reiniciar etapa…', 'executar', 'dormir',
     'diff da etapa', 'diff da worktree', 'mostrar PR',
     'começar sozinho', 'priorizar', 'despriorizar', 'mover para', 'trocar workspaceexclua a atividade antes',
-    `excluir atividade…${RUNNING}`,
+    `excluir atividade…${RUNNING}`, `excluir tarefa…${RUNNING}`,
   ]);
   const blocked = within(menu()).getByRole('menuitem', { name: /^excluir atividade…/ });
   expect(within(blocked).getByText(RUNNING)).toHaveClass('text-muted-foreground', 'text-xs'); // #576 decision 15: the reason's own line

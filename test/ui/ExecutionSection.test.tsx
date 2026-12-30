@@ -18,15 +18,27 @@ test('the agents card hint ends in a link that opens the Flow tab (#527)', () =>
   expect(onOpenFlow).toHaveBeenCalledTimes(1);
 });
 
-test('execução stacks its six cards full width, in order: agents, accounts, sessions and waiting, branches, delete activity, clean up experiment (#778, #964, #1110)', () => {
+test('execução stacks its seven cards full width, in order: agents, accounts, sessions and waiting, branches, delete activity, delete task, clean up experiment (#778, #964, #1110, #1392)', () => {
   render(<ExecutionSection draft={draftFrom(undefined)} agents={FOUND} onChange={vi.fn()} onOpenFlow={vi.fn()} />);
-  const titles = [t('settings.agents'), t('settings.accounts'), t('settings.group.waiting'), t('settings.group.branches'), t('settings.deleteActivity'), t('settings.cleanExperiment')];
+  const titles = [t('settings.agents'), t('settings.accounts'), t('settings.group.waiting'), t('settings.group.branches'), t('settings.deleteActivity'), t('settings.deleteTask'), t('settings.cleanExperiment')];
   expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(titles);
   const [agent, accounts, sessions, branches] = titles.slice(0, 4).map((name) => screen.getByRole('region', { name }));
   expect(agent.parentElement).toBe(branches.parentElement);
   expect(accounts.parentElement).toBe(branches.parentElement);
   expect(sessions.parentElement).toBe(branches.parentElement);
   expect(document.querySelector('.md\\:grid-cols-2')).toBeNull();
+});
+
+test('the delete task card has one switch, on in a new form, and says where the kept-out tasks are listed (#1392)', () => {
+  const onChange = vi.fn();
+  render(<ExecutionSection draft={draftFrom(undefined)} agents={FOUND} onChange={onChange} onOpenFlow={vi.fn()} />);
+  const card = screen.getByRole('region', { name: 'excluir tarefa' });
+  expect(within(card).getByText('só as de uma source · as mantidas fora ficam listadas na página dela, em fluxo › sources')).toBeInTheDocument();
+  expect(within(card).getByText('como a opção começa quando você exclui uma tarefa')).toBeInTheDocument();
+  const keep = within(card).getByRole('switch', { name: 'manter fora do Hive as tarefas excluídas' });
+  expect(keep).toBeChecked();
+  fireEvent.click(keep);
+  expect(onChange).toHaveBeenCalledWith({ keepDeletedOut: false });
 });
 
 function renderSection(): void {
