@@ -5,11 +5,12 @@ import { createInProblem } from '../../create-in.js';
 import { branchProblem, COMB_PREFIX, HIVE_SOURCE, DEFAULT_PREFIX, WORKSPACE_NAME, workspaceNameFor, isReservedSource } from '../../tasks.js';
 import { shortcutDef } from '../../shortcut-registry.js';
 import { collisions } from '../../shortcuts.js';
-import { type AgentId, type BenchmarkPrIn, BENCHMARK_PR_IN_NEW, LOCAL_MACHINE, type MachineId, MEMORY_CAP_DEFAULT, APPROVAL_HOLD_MAX_MIN, APPROVAL_MINUTES_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, CLOSE_TAB_DEFAULTS, CONSOLE_LINES_DEFAULT, CONSOLE_LINES_MAX, CONSOLE_LINES_MIN, DEFAULT_AGENT, FILE_ICONS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, RATE_LIMIT_WAIT_MAX, SHUTDOWN_IDLE_DEFAULT, SHUTDOWN_IDLE_MAX, SIDEBARS_PER_VIEW_DEFAULTS, SIGNALS_DEFAULTS, SLEEP_NOTICE_DEFAULTS, VIEWER_DEFAULTS, type SourceConfig, type DeleteActivityScope, type CleanExperimentScope, type CloseTabAction, type EpicFollows, type EpicsMode, NEW_SOURCE_EPICS, type FileIcons, type FilterRule, type GithubAuth, type Language, type LogLevel, type NotificationSettings, type OnClose, type Workspace, type WorkspaceFork, type SettingsBody, type SettingsInfo, type SettingsWorkspace, type OperationId, type Shortcuts, type SidebarsPerView, type SignalSettings, type Theme } from '../../types.js';
+import { type AgentId, type BenchmarkPrIn, BENCHMARK_PR_IN_NEW, LOCAL_MACHINE, type MachineId, MEMORY_CAP_DEFAULT, APPROVAL_HOLD_MAX_MIN, APPROVAL_MINUTES_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, CLOSE_TAB_DEFAULTS, CONSOLE_LINES_DEFAULT, CONSOLE_LINES_MAX, CONSOLE_LINES_MIN, DEFAULT_AGENT, FILE_ICONS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, RATE_LIMIT_WAIT_MAX, SHUTDOWN_IDLE_DEFAULT, SHUTDOWN_IDLE_MAX, SIDEBARS_PER_VIEW_DEFAULTS, SIGNALS_DEFAULTS, SLEEP_NOTICE_DEFAULTS, VIEWER_DEFAULTS, type SourceConfig, type DeleteActivityScope, type CleanExperimentScope, type CloseTabAction, type EpicFollows, type EpicsMode, type FlowEnd, NEW_SOURCE_EPICS, type FileIcons, type FilterRule, type GithubAuth, type Language, type LogLevel, type NotificationSettings, type OnClose, type Workspace, type WorkspaceFork, type SettingsBody, type SettingsInfo, type SettingsWorkspace, type OperationId, type Shortcuts, type SidebarsPerView, type SignalSettings, type Theme } from '../../types.js';
 import { timeoutMs } from '../../timeout.js';
 import { type MessageKey, t } from '../i18n.js';
 import { type ClickupDraft, clickupDraft, clickupProblem, EMPTY_CLICKUP, nestedProblem } from './settings-clickup.js';
 import { EMPTY_JIRA, type JiraDraft, jiraDraft, jiraProblem } from './settings-jira.js';
+import { endDraft, endFrom } from './settings-end.js';
 import { type EditorDraft, editorDraft, editorFrom, editorProblem } from './settings-format.js';
 import { type NestedRepoDraft, nestedPaths } from './settings-nested.js';
 import { nextWorkspaceColor } from './workspace-color.js';
@@ -57,6 +58,7 @@ export interface SourceDraft {
 }
 export interface SettingsDraft {
   hiveSource: boolean; createIn: string; // #846: createIn is HIVE_SOURCE or a source row's id, as a stage's from is keyed, so a rename carries it
+  end: FlowEnd; // #1393: the end's actions by source row id, and its deletion
   prefix: string; workspaces: WorkspaceDraft[]; sources: SourceDraft[]; auth: GithubAuth;
   editor: EditorDraft; // #780: the one editor config, by language
   commands: CommandDraft[]; // the Comb's run commands (#511), edited on workspaces
@@ -134,6 +136,7 @@ export function draftFrom(info?: SettingsInfo): SettingsDraft {
   return {
     hiveSource: config?.comb.hiveSource ?? true, // the new form's default; the parser still requires the key (#846)
     createIn: createInRow(config?.comb.createIn, sources),
+    end: endDraft(config?.comb.end, sources),
     prefix: config?.comb.prefix ?? DEFAULT_PREFIX,
     workspaces,
     editor: editorDraft(config?.editor),
@@ -336,6 +339,7 @@ export function toSettingsBody(draft: SettingsDraft): SettingsBody {
   const stageRenames = stageRenamesFrom(draft.stages); // #861: the server carries the renamed stages' tasks over
   return {
     hiveSource: draft.hiveSource, createIn: createInName(draft), // always sent (#846)
+    end: endFrom(draft.end, draft.sources), // always sent (#1393)
     prefix: draft.prefix.trim(),
     workspaces: draft.workspaces.map(workspaceFrom),
     commands: draft.commands.map((c) => commandFrom(c, draft.workspaces, draft.commandSemaphores)), // always sent (#511), [] included

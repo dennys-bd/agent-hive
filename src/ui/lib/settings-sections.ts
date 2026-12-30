@@ -20,7 +20,7 @@ export const languageView = (language: LanguageId, machine: MachineId = LOCAL_MA
 // A Record over every draft key: a new SettingsDraft field fails tsc until it is given a section.
 export const SECTION_OF: Record<keyof SettingsDraft, FormSection> = {
   workspaces: 'workspaces', commands: 'workspaces', commandSemaphores: 'rules', // #803: the card lives in rules
-  prefix: 'flow', hiveSource: 'flow', createIn: 'flow', sources: 'flow', auth: 'flow', flows: 'flow', stages: 'flow', transitions: 'flow', gitlabHosts: 'flow', // #1044: the card under the connections
+  prefix: 'flow', hiveSource: 'flow', createIn: 'flow', sources: 'flow', auth: 'flow', flows: 'flow', stages: 'flow', transitions: 'flow', end: 'flow', gitlabHosts: 'flow', // #1044: the card under the connections
   defaultAgent: 'execution', agentArgs: 'execution', agentModels: 'execution', agentTiers: 'execution', agentEnabled: 'execution',branch: 'execution', baseBranch: 'execution', approvalMinutes: 'execution', rateLimitWaitMinutes: 'execution', shutdownIdleMinutes: 'execution', deleteActivity: 'execution', cleanExperiment: 'execution',
   claudePlanSidebar: 'execution', // #1261
   closeSessionTab: 'execution', closeStageTab: 'execution', closeSessionTabNotice: 'execution', closeStageTabNotice: 'execution', // #614
