@@ -2,6 +2,7 @@ import { renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { useFileOpener } from '@/hooks/use-file-opener';
 import type { LocalActivity, TaskActivity } from '@/lib/activities';
+import * as folds from '@/lib/preview-folds';
 import type { Task } from '../../src/types';
 import { jsonResponse } from '../fakes';
 import { localPairOf, taskPairOf } from '../fixtures/work';
@@ -63,4 +64,12 @@ test('with focusOut a file whose tab is out raises its window and opens no tab, 
   result.current('I1', '/w/hive-1/src/b.ts', undefined, { preview: true });
   await waitFor(() => expect(open).toHaveBeenCalledWith('I1', 'src/b.ts', 'preview'));
   expect([focusTab.mock.calls, open.mock.calls.length]).toEqual([[['I1', 'file:src/a.ts'], ['I1', 'preview:src/b.ts']], 1]);
+});
+
+test('a deleted activity\'s preview folds go, a listed one\'s stay', () => {
+  folds.toggle(tasked.activity.id, 'a.md', 'x');
+  folds.toggle('a-gone', 'a.md', 'x');
+  renderHook(() => useFileOpener([tasked], vi.fn()));
+  expect([folds.foldsOf(tasked.activity.id, 'a.md').size, folds.foldsOf('a-gone', 'a.md').size]).toEqual([1, 0]);
+  folds.forgetExcept(new Set());
 });

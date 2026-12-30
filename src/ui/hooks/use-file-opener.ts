@@ -11,6 +11,7 @@ import * as models from '@/lib/editor-models';
 import { treeRootOf } from '@/lib/tree-place';
 import type { FileAt } from '@/lib/editor-models';
 import * as fileBase from '@/lib/file-base';
+import * as previewFolds from '@/lib/preview-folds';
 
 // The browser asks before the page goes while a buffer holds unsaved edits; inside the viewer, main answers with its own dialog (main.ts)
 function askBeforeUnload(event: BeforeUnloadEvent): void {
@@ -39,6 +40,7 @@ export function useFileOpener(activities: Activity[], open: (key: string, path: 
   useEffect(() => {
     models.closeExcept(new Set(ids.split('\n'))); // a deleted activity has no tab left to close its models, and a dirty one would hold the unload
     fileBase.closeExcept(new Set(ids.split('\n'))); // nor its files' bases (#668)
+    previewFolds.forgetExcept(new Set(ids.split('\n'))); // nor its previews' folds
   }, [ids]);
   useEffect(() => {
     window.addEventListener('beforeunload', askBeforeUnload);

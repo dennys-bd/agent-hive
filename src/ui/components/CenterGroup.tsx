@@ -32,6 +32,7 @@ import { type CenterTabRef, type ConsoleRef, consoleRef, type Edge, refKey, runs
 import { bufferPath } from '@/lib/center-files';
 import * as models from '@/lib/editor-models';
 import * as fileBase from '@/lib/file-base';
+import * as previewFolds from '@/lib/preview-folds';
 import { STATUS_DOT } from '@/lib/status';
 import { baseName } from '../../base-name';
 import { fullIdentity } from '../../session-name';
@@ -142,8 +143,10 @@ function closeRun(ptyId: string, activity: Activity, settings: CloseTabSettings,
   if (noticeOn(run, settings)) showCloseTabNotice(noticeInput(run, activity, settings, () => sleepUntabbed(run, activity, settings, openRun), openRun));
 }
 
-/** A file tab's buffer and its base go with the last tab that shows them (#717, #668): a close, or a dock to the main window (#553). */
+/** A file tab's buffer and its base go with the last tab that shows them (#717, #668): a close, or a dock to the main window (#553). A
+ * preview has no buffer; its folds go with its tab. */
 export function dropBuffer(item: CenterTabRef, activityId: string, isShared: boolean): void {
+  if (item.kind === 'preview') previewFolds.forget(activityId, item.path);
   const buffer = bufferPath(item);
   if (buffer === undefined || isShared) return;
   models.close(activityId, buffer);
