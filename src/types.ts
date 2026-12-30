@@ -812,9 +812,14 @@ export interface Task {
   autoByHand?: true; // #688: the user switched auto; the task properties never set it again
   auto: boolean; // a worker may pick it up on its own (#164, #573: was manual?: true, inverted); off, the fill never starts it and a delete-activity stage takes it only under nonAutoTasks (#496); every run by hand works on it as on any task
   workspace?: string; // a Comb workspace's name: chosen by hand, or frozen when the worktree was created (#179)
+  priority?: number; // #1394: a non-zero integer; > 0 goes ahead of every other task, < 0 after them; the higher the earlier. Absent = the normal order
   blockersReadAt?: string; // #1256: ISO time of the last start read (or its failed attempt) on a read-before-start source; the fill starts the task only while this is FRESH_READ_MS old or less
   columnWrite?: ColumnWrite; // set with every setColumn effect, cleared by the poll that confirms, overrides or outlives it (#889)
 }
+
+/** Where the user puts a task in the automation's whole order (#1394): ahead of every other, after them, or back where its stage and position put it. */
+export const PRIORITY_MOVES = ['first', 'last', 'normal'] as const;
+export type PriorityMove = (typeof PRIORITY_MOVES)[number];
 
 /** Where an activity's worktree and runs are (#158): `'local'`, the host itself, or `'wsl:<distro>'` (#931); a paired machine's id stays #171's. */
 export type MachineId = string;
@@ -2143,6 +2148,7 @@ export type HiveEvent =
   | { type: 'deletingTask'; taskId: string } // excluir task… is about to remove a local task's worktree (#542): the task is marked deleting, whatever the delete-activity scope
   | { type: 'taskDeleted'; taskId: string } // git removed it: the marked local task leaves the Hive in the same reduction (#542); a failure answers worktreeKept
   | { type: 'setAuto'; taskId: string; auto: boolean } // the auto switch (#164, #573): into (true) or out of (false) the orchestrator's hands
+  | { type: 'setPriority'; taskId: string; to: PriorityMove } // prioritize, deprioritize or back to the normal order (#1394)
   | { type: 'copySession'; from: SessionRef; to: SessionTarget; name?: string; notice?: string; copied?: string } // #587; name: the dialog's, as the route cleaned it; copied: the transcript dir the route put a temporary <from>.jsonl in
   | { type: 'openLocalSession'; activityId: string; sessionId: string } // continue a local session (#587)
   | { type: 'clearLocalSession'; activityId: string; sessionId: string } // its limpar (#587)

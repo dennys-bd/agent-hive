@@ -250,6 +250,7 @@ export function describeEvent(event: HiveEvent): string {
     case 'resetOrder': return `resetOrder stage=${event.stage}`;
     case 'createTask': return `createTask stage=${event.stage ?? 'none'} prefix=${event.prefix}${event.pr === undefined ? '' : ' pr=yes'}`; // the title is the user's text and the link a third party's: never logged
     case 'setAuto': return `setAuto #${event.taskId} ${event.auto}`;
+    case 'setPriority': return `setPriority #${event.taskId} ${event.to}`;
     case 'openSession': return `openSession ${act(event.activityId)}${event.continueId === undefined ? '' : ` continue=${shortId(event.continueId)}`}`;
     case 'openTerminal': return `openTerminal ${act(event.activityId)}`; // the command's name reaches only the spawn's line (#300)
     case 'copySession': { // never the name nor the notice: the user's words; never the dir: it holds the home path

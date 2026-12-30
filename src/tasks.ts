@@ -171,7 +171,7 @@ export const canRunIn = (stage: Pick<Stage, 'action' | 'prompt' | 'skill'>, acti
 export const enter = ({ pinned: _pinned, ...task }: Task, stage: Stage): Task => ({ ...task, stage: stage.name, enteredAt: new Date().toISOString() });
 
 /** The reducer's half of leaveFlow (#566): what only means something inside a stage goes with it; the activity's own fields are leaveFlow's. */
-export const leave = ({ stage: _stage, enteredAt: _enteredAt, pinned: _pinned, ...task }: Task): Task => task;
+export const leave = ({ stage: _stage, enteredAt: _enteredAt, pinned: _pinned, priority: _priority, ...task }: Task): Task => task; // #1394: a priority is an order inside the flow
 
 /** A stage action in flight on the activity (#755, #834, #877, #1181): a commands stage running, an evaluation or a wait, whose CI read (#1183) is part of it. It holds
  * the task as a worker does: not due again, not moved, no workspace change, no start. One rule, so they never drift. */
@@ -365,7 +365,7 @@ export function isQueued(task: Task, stages: Stage[], state: WorkersState): bool
 /** Tasks a free worker may take, best first: stopped, present on the source, unblocked, without a failure, with auto on,
  * held by no worker at all (a free session may run on any task, #164, #283), in a stage with a prompt, in a wait stage with its handoff queued (#1191), or a
  * commands stage, which holds a worker like a prompt stage (#727), and due (`after`
- * passed); a later stage wins, ties keep the Hive's order (#316). A task with `error` waits for a manual start: retrying would fail the same way. With a workspace to run in (#179). */
+ * passed); a priority wins over any stage (#1394), then a later stage, ties keep the Hive's order (#316). A task with `error` waits for a manual start: retrying would fail the same way. With a workspace to run in (#179). */
 export function candidates(state: Pick<State, 'tasks' | 'stages'> & WorkersState & WorkspaceNames, now: number): Task[] {
   const { stages } = state;
   const position = (task: Task): number => stages.findIndex((s) => s.name === task.stage); // the array order is the pipeline order
@@ -373,7 +373,7 @@ export function candidates(state: Pick<State, 'tasks' | 'stages'> & WorkersState
     const stage = stageOf(stages, c.stage);
     return stage !== undefined && isQueued(c, stages, state) && isDue(c, stage, now) && resolveWorkspace(c, state.workspaces, state.sourceWorkspaces, state.tasks) !== undefined;
   });
-  return [...runnable].sort((a, b) => position(b) - position(a)); // sort is stable: tasks in the same stage keep the Hive's order
+  return [...runnable].sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0) || position(b) - position(a)); // sort is stable: tasks in the same stage keep the Hive's order
 }
 
 /** The task before `before` (same stage), or at the end of its stage when `before` is absent, pinned there: unknown ids, a `before` in
