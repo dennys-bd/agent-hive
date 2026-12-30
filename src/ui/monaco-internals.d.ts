@@ -9,3 +9,9 @@ declare module 'monaco-editor/esm/vs/editor/common/diff/defaultLinesDiffComputer
     computeDiff(originalLines: string[], modifiedLines: string[], options: LinesDiffOptions): LinesDiff;
   }
 }
+
+// Monaco's own indentation and region folding, declared only as far as monaco-markdown.ts uses it. Lines are 1-based and inclusive.
+declare module 'monaco-editor/esm/vs/editor/contrib/folding/browser/indentRangeProvider.js' {
+  export interface IndentRegions { readonly length: number; getStartLineNumber(index: number): number; getEndLineNumber(index: number): number }
+  export function computeRanges(model: import('monaco-editor').editor.ITextModel, offSide: boolean, markers?: { start: RegExp; end: RegExp }): IndentRegions;
+}

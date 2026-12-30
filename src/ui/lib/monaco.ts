@@ -11,6 +11,7 @@ import { isMac } from '@/lib/shortcut-bindings';
 import { followEditorTheme } from '@/lib/monaco-themes';
 import { applySyntax } from '@/lib/monaco-textmate';
 import { registerJson } from '@/lib/monaco-json';
+import { attachMarkdownFolding, registerMarkdownFolding } from '@/lib/monaco-markdown';
 import { extensionOf, LANGUAGES, languageDef, languageOf } from '../../languages';
 
 // Monaco reads its worker from the global it declares; assigned rather than declared, so its typing never matters
@@ -29,6 +30,7 @@ function registerCatalogLanguages(): void {
 }
 registerJson(monaco.languages); // first: once Monaco knows .json and .jsonc, the catalog loop no longer puts them under `web`
 registerCatalogLanguages();
+registerMarkdownFolding(monaco.languages);
 
 /** Paints the model with its language's syntax package when one is installed (#780); Monarch stays otherwise. */
 export function applySyntaxFor(model: monaco.editor.ITextModel, path: string): void {
@@ -55,15 +57,18 @@ function addSaveActions(editor: monaco.editor.IStandaloneCodeEditor, { onSave, o
   editor.addAction({ id: 'hive.saveUnformatted', label: 'Save without formatting', keybindings: [unformatted], run: onSaveUnformatted });
 }
 
-/** An editor over `model` in `host` (#717): the Hive's keys passed by, ⌘S saving. Its dispose leaves the model to editor-models.ts. */
+/** An editor over `model` in `host` (#717): the Hive's keys passed by, ⌘S saving, a markdown one folding by heading. Its dispose leaves the
+ * model to editor-models.ts. */
 export function createEditor(host: HTMLElement, model: monaco.editor.ITextModel, { fontFamily, onSave, onSaveUnformatted }: EditorOptions): OpenEditor {
   const stopKeys = passHiveKeys(host);
   const editor = monaco.editor.create(host, { model, fontFamily, automaticLayout: true, scrollBeyondLastLine: false });
   addSaveActions(editor, { onSave, onSaveUnformatted });
+  const stopFolding = attachMarkdownFolding(editor, host);
   return {
     editor,
     dispose: () => {
       stopKeys();
+      stopFolding();
       editor.dispose();
     },
   };

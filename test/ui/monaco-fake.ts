@@ -148,13 +148,17 @@ export class FakeEditor {
   revealRangeInCenter({ startLineNumber }: { startLineNumber: number }): void { this.centred = startLineNumber; }
   ran: string[] = []; // #1233: the actions run, by id
   getAction(id: string): { run(): Promise<void> } { return { run: async () => { this.ran = [...this.ran, id]; } }; }
+  actions: { id: string; label: string; precondition?: string; contextMenuGroupId?: string }[] = [];
+  addAction(action: { id: string; label: string; precondition?: string; contextMenuGroupId?: string }): void { this.actions = [...this.actions, action]; }
+  showFoldingControls?: string;
   revealPositionInCenter(_position: Position): void {}
   focus(): void {}
   glyphMargin = false; // #1233: the real one gives the column no width until it is asked for
-  updateOptions({ fontFamily, readOnly, glyphMargin }: { fontFamily?: string; readOnly?: boolean; glyphMargin?: boolean }): void {
+  updateOptions({ fontFamily, readOnly, glyphMargin, showFoldingControls }: { fontFamily?: string; readOnly?: boolean; glyphMargin?: boolean; showFoldingControls?: string }): void {
     if (fontFamily !== undefined) this.fontFamily = fontFamily;
     if (readOnly !== undefined) this.readOnly = readOnly;
     if (glyphMargin !== undefined) this.glyphMargin = glyphMargin;
+    if (showFoldingControls !== undefined) this.showFoldingControls = showFoldingControls;
   }
   setHiddenAreas(ranges: { startLineNumber: number; endLineNumber: number }[]): void { this.hiddenAreas = ranges.map(({ startLineNumber, endLineNumber }) => ({ startLineNumber, endLineNumber })); }
   revealLineInCenter(_line: number): void {}
