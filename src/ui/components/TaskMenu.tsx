@@ -11,6 +11,7 @@ import { Confirm } from '@/components/Confirm';
 import { AutoStartItem, deleteActivityMessage } from '@/components/DetailMenu';
 import { CONTEXT_KIT, type MenuKit } from '@/components/menu-kit';
 import { MoveItems } from '@/components/MoveItems';
+import { PriorityItems } from '@/components/PriorityItems';
 import { DeleteActivity, deletionBlocker, taskDeletionUrl } from '@/components/DeleteActivity';
 import { RestartDialog } from '@/components/RestartDialog';
 import { useCommandStop } from '@/components/RunCommands';
@@ -193,6 +194,7 @@ function FlowItems({ task, state, onTakeToFlow }: { task: Task; state: State; on
   return (
     <>
       <AutoStartItem task={task} kit={CONTEXT_KIT} />
+      <PriorityItems task={task} state={state} kit={CONTEXT_KIT} />
       <MoveSub task={task} state={state} />
     </>
   );

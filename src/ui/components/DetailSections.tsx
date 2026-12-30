@@ -26,6 +26,7 @@ import { statusText, t } from '@/i18n';
 import { postJson } from '@/lib/api';
 import { sessionPath } from '@/lib/copy-targets';
 import { isMarkdownPath } from '@/lib/doc-links';
+import { byYou } from '@/lib/picks';
 import { stageStopPath } from '@/lib/stage-stop';
 import { stateWord } from '@/lib/state-word';
 import { answerableActivity, backoffUntil, isPrOpen, type TaskStateInput, taskState } from '@/lib/task-state';
@@ -272,6 +273,13 @@ function ParentValue({ parent, onOpenTask }: { parent: Task; onOpenTask(itemId: 
   );
 }
 
+// Who starts the task; with its auto on and a priority, who put it first or last (#1394)
+function startText(task: Task): string {
+  if (!task.auto) return t('detail.start.byYou');
+  const who = byYou(task);
+  return who === undefined ? t('detail.start.auto') : `${t('flow.auto')} · ${who}`;
+}
+
 // hasPrs (#65): false on an issue page, whose block lists the task's PRs under the this issue box
 interface MetaGridProps { task: Task; state: Work & Pick<State, 'tasks'>; isActivity: boolean; onOpenTask?(itemId: string): void; hasPrs?: boolean }
 
@@ -283,7 +291,7 @@ export function MetaGrid({ task, state, isActivity, onOpenTask, hasPrs = true }:
   const parent = parentOf(state.tasks, task.item.itemId);
   return (
     <dl className={`grid ${columns} gap-x-2 gap-y-1.5 text-xs`}>
-      <Row label={t('detail.start')}>{task.auto ? t('detail.start.auto') : t('detail.start.byYou')}</Row>
+      <Row label={t('detail.start')}>{startText(task)}</Row>
       {hasPrs && <Row label={t('detail.prs')}><PrValue task={task} state={state} /></Row>}
       {!task.created && <Row label={t('detail.issue')}><IssueValue task={task} /></Row>}
       {parent && onOpenTask && <Row label={t('detail.parent')}><ParentValue parent={parent} onOpenTask={onOpenTask} /></Row>}
