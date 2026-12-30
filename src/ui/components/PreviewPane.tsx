@@ -2,6 +2,7 @@ import { type RefObject, useEffect, useRef, useState, useSyncExternalStore } fro
 import { DocMarkdown } from '@/components/DocMarkdown';
 import { useOpenFile } from '@/components/terminal-tabs';
 import { useFileVersion } from '@/hooks/use-file-version';
+import { usePreviewFolds } from '@/hooks/use-preview-folds';
 import { t } from '@/i18n';
 import { type Activity, activityKey } from '@/lib/activities';
 import { fileRefPath } from '@/lib/center-layout';
@@ -114,6 +115,7 @@ export function PreviewPane({ activity, path, label, active }: PreviewPaneProps)
   const activityId = activity.activity.id;
   const scroller = useRef<HTMLDivElement>(null);
   const read = usePreviewText(activityId, path, active);
+  const { folded, toggle } = usePreviewFolds(activityId, path);
   const onLink = useLinks(activity, path, scroller);
   usePendingAnchor(activityId, path, active && read.status === 'ready', read.status === 'error', scroller);
   return (
@@ -125,7 +127,7 @@ export function PreviewPane({ activity, path, label, active }: PreviewPaneProps)
       {read.status === 'error' && <p role="alert" className="p-3 text-destructive text-xs">{read.message}</p>}
       {read.status === 'ready' && (
         <div ref={scroller} className="min-h-0 flex-1 overflow-auto px-6 py-4">
-          <DocMarkdown text={read.text} repository={repositoryOf(activity)} onLink={onLink} />
+          <DocMarkdown text={read.text} repository={repositoryOf(activity)} folded={folded} onLink={onLink} onToggleFold={toggle} />
         </div>
       )}
     </section>
