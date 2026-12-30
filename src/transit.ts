@@ -1,15 +1,17 @@
-import { activityOf, resultOf, withActivity } from './activities.js';
+import { activityOf, resultOf, slugOf, withActivity } from './activities.js';
 import { liveDefaultAgent, stageAgentIn, stageModelFor } from './agents.js';
+import { deletedAtEnd, endActions } from './end.js';
 import { withoutControls } from './pty-paste.js';
 import { forgetSession } from './record-kit.js';
 import { ensureActivity, type Reduced, settleEntries, sourceWrites, stoppedWork, withTask } from './reducer-kit.js';
 import { renderPrompt, verdictsLine } from './spawn.js';
 import { stageSession } from './task-runs.js';
-import { canDismissError, canMoveToStage, enter, inFlow, onSource, sessionsOf, sourceOf, stageOf, taskId } from './tasks.js';
+import { forgetTerminals } from './terminal-runs.js';
+import { canDismissError, canMoveToStage, enter, inFlow, onSource, sessionsOf, sourceOf, stageOf, taskId, workersOf } from './tasks.js';
 import { hasFixedVerdicts, hiveAction, runsAgent } from './stage-agent.js';
-import { exitName, exitOf, isAutomatic, needsHandover, resolveSession, retryTransition, takeTry, transitionKey, transitionPrompt, verdictsOf, verdictText } from './transitions.js';
+import { exitName, exitOf, isAutomatic, needsHandover, resolveSession, retryTransition, takeTry, transitionByKey, transitionKey, transitionPrompt, verdictsOf, verdictText } from './transitions.js';
 import {
-  END, FEEDBACK_MAX, NO_TRANSITION, STAGE_GONE, TRIES_OUT, type Activity, type Effect, type Handover, type Stage, type State, type Task, type Transition, type Trigger, type TryRecord,
+  END, END_DEFAULTS, FEEDBACK_MAX, NO_TRANSITION, SESSION_RUNNING, STAGE_GONE, TRIES_OUT, type Activity, type Effect, type Handover, type Stage, type State, type Task, type Transition, type Trigger, type TryRecord,
 } from './types.js';
 
 // A stage end taking its transition (#134): the source writes, the move, the arrow the task came through. Out of reducer-kit.ts, which this
@@ -59,7 +61,6 @@ function routed(state: State, task: Task, transition: Transition, tries: Record<
 // Into `to` with a fresh entry, or out on end. A loop to its own stage is no new entry: `after`, the pin and the entry stay. No end: an epic's
 // move (#213), which hands over nothing, since no run of its own would read it
 function moveOn(state: State, task: Task, transition: Transition, end: EndOf | undefined, effects: Effect[]): Advanced {
-  if (transition.to === END) return { ...left(state, task, effects), transition };
   const next = stageOf(state.stages, transition.to);
   if (next === undefined) return { ...held(state, task, effects), transition };
   // #670: a transition conducted the task, so its source's entry never pulls it back, even with no activity (a stage action on a new task)
@@ -161,7 +162,7 @@ interface Cleared { state: State; effects: Effect[] }
 // (a free session's end may leave an earlier stage's id there, #812) and no stage run still holds the task (a free session's end leaves a live
 // stage run running). A loop stays in the stage; a destination the state lacks holds the task. The transcript goes only under
 // deleteActivity.transcripts, as the panel's clear does (#304). The record's usage is never touched, so the totals stay
-function clearedRun(state: State, task: Task, transition: Transition): Cleared {
+export function clearedRun(state: State, task: Task, transition: Transition): Cleared {
   const live = activityOf(state, taskId(task));
   const leaves = transition.to === END || (transition.to !== transition.from && stageOf(state.stages, transition.to) !== undefined);
   const id = live?.workerId === undefined ? live?.sessionId : undefined;
@@ -173,11 +174,50 @@ function clearedRun(state: State, task: Task, transition: Transition): Cleared {
   return { state: forgetSession(state, task, session.id), effects };
 }
 
+/** A task at the end (#1393): `key` names the transition it came through, '' for a finish outside the flow; one that is gone adds nothing. Its
+ * source actions hold it, leaving, until the last one's ok closes it (closeTask); with none to wait for it leaves now. */
+export function atEnd(state: State, task: Task, key: string): Advanced {
+  const arrow = transitionByKey(state.transitions, key);
+  const source = sourceOf(task);
+  const { ending: _ending, leaving: _leaving, ...fresh } = task;
+  const actions = endActions(onSource(arrow?.sources, source), onSource((state.end ?? END_DEFAULTS).sources, source));
+  const { task: written, effects } = sourceWrites(fresh, actions);
+  const last = effects.reduce((found, e, i) => (e.type === 'sourceAction' ? i : found), -1);
+  if (last === -1) {
+    const cleared = arrow === undefined ? { state, effects: [] } : clearedRun(state, written, arrow);
+    return left(cleared.state, written, [...effects, ...cleared.effects]);
+  }
+  const marked = effects.map((e, i): Effect => (e.type === 'sourceAction' ? { ...e, end: i === last ? 'last' : 'step' } : e));
+  return held(state, { ...written, leaving: true, ending: key }, marked);
+}
+
+// #1393: the end's deletion comes before its source writes, so a refusal by git writes nothing. The task waits in its stage, stopped so no
+// fill takes it; activityDeleted goes on with atEnd. A free session still open would lose its folder under it: the task stops instead
+function deletion(state: State, task: Task, live: Activity, key: string): Advanced {
+  const ending: Task = { ...task, ending: key };
+  if (workersOf(state, task).some((w) => w.freeSession && w.runId !== undefined)) {
+    const stopped = halted(state, ending, SESSION_RUNNING);
+    return { ...stopped, state: withTask(stopped.state, ending) };
+  }
+  const slug = slugOf(state, taskId(task));
+  const closed = forgetTerminals(state, state.terminals.filter((t) => t.activityId === live.id), () => slug); // #573: never git under one
+  const { error: _error, ...clean } = activityOf(closed.state, taskId(task)) ?? live;
+  const marked: Activity = { ...stoppedWork(clean), deleting: true };
+  return held(withActivity(closed.state, marked), ending, [...closed.effects, { type: 'deleteActivity', activity: marked, task: ending, scope: state.deleteActivity }]);
+}
+
 // A transition past its count (#915: take's and a retry's): its sources written in order, as onFinish was (#286, #515), a leaving action
 // holding the task until the source answers; then the arrow and the tries on the activity, and the move. No end: an epic's (#213). A stage
 // with clearSession forgets its run's session on the way out (#494)
 function pass(state: State, task: Task, transition: Transition, end: EndOf | undefined, tries: Record<string, number>): Advanced {
-  const { task: written, effects } = sourceWrites(task, onSource(transition.sources, sourceOf(task)));
+  const { ending: _ending, ...fresh } = task; // #1393: this passage replaces an end that failed
+  if (transition.to === END) {
+    const key = transitionKey(transition);
+    const marked = routed(state, fresh, transition, tries);
+    const live = deletedAtEnd(fresh, marked);
+    return { ...(live === undefined ? atEnd(marked, fresh, key) : deletion(marked, fresh, live, key)), transition };
+  }
+  const { task: written, effects } = sourceWrites(fresh, onSource(transition.sources, sourceOf(fresh)));
   const marked = routed(state, written, transition, tries);
   if (written.leaving) return { ...held(marked, written, effects), transition };
   const cleared = clearedRun(marked, written, transition); // #494: before the move; by the config rule no destination resumes it

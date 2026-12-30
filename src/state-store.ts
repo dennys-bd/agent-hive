@@ -140,8 +140,8 @@ const loadedItem = (item: Item): Item => ({ title: '', body: '', url: '', ...(it
 // A task from before #570 carries slotId: dropped, not read as workerId (no migration).
 function normalizeTask(task: Task): Task {
   const saved = task as unknown as Record<string, unknown>;
-  const { enteredAt, workspace, priority, created: _created, auto: _auto, manual: _manual, viewing: _viewing, slotId: _slotId, ...rest } = task as Task & { manual?: unknown; prUrl?: unknown; viewing?: unknown; slotId?: unknown };
-  const strings = Object.fromEntries(Object.entries({ enteredAt, workspace }).filter(([, v]) => typeof v === 'string'));
+  const { enteredAt, workspace, ending, priority, created: _created, auto: _auto, manual: _manual, viewing: _viewing, slotId: _slotId, ...rest } = task as Task & { manual?: unknown; prUrl?: unknown; viewing?: unknown; slotId?: unknown };
+  const strings = Object.fromEntries(Object.entries({ enteredAt, workspace, ending }).filter(([, v]) => typeof v === 'string'));
   const unmoved = Object.fromEntries(Object.entries(rest).filter(([key]) => !MOVED_TASK_KEYS.includes(key))) as typeof rest; // #629: the activity's and the record's now
   const ordered = Number.isSafeInteger(priority) && priority !== 0 ? { priority } : {}; // #1394: anything else would break the sort
   return { ...unmoved, item: loadedItem(unmoved.item), ...strings, ...ordered, auto: autoOf(saved), ...placeOf(saved) }; // #573

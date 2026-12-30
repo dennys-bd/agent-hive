@@ -1,5 +1,6 @@
 import { type ComponentProps, useEffect, useState } from 'react';
 import { ConnectionsGroup } from '@/components/settings/ConnectionsGroup';
+import { EndCard } from '@/components/settings/EndCard';
 import { FlowRow } from '@/components/settings/FlowRow';
 import { FlowTemplateDialog } from '@/components/settings/FlowTemplateDialog';
 import { GitlabHostsGroup } from '@/components/settings/GitlabHostsGroup';
@@ -39,6 +40,8 @@ export function CombTab({ draft, options, githubProjects, github, agents, launch
   // #755: the Comb's commands as a commands stage reads them, each with its lines per workspace; a row with no name yet is no command
   const commands: Command[] = draft.commands.filter((c) => c.name.trim() !== '').map((c) => commandFrom(c, draft.workspaces, draft.commandSemaphores));
 
+  const actionSources = stageSources(draft.sources, options, draft.hiveSource);
+
   return (
     <>
       <SourcesGroup
@@ -56,9 +59,10 @@ export function CombTab({ draft, options, githubProjects, github, agents, launch
       {/* (#515, #134, #887, #565) the stages card, over the open flow: StageEditor owns it, since its header's + etapa and + transição act on its selection */}
       <FlowStages
         draft={draft} options={options} newFlow={newFlow} flowTasks={flowTasks} savedFlow={savedFlow} tasks={tasks} stage={stage} focus={focus} isSaveRefused={isSaveRefused} onChange={onChange}
-        sources={stageSources(draft.sources, options, draft.hiveSource)}
+        sources={actionSources}
         commands={commands} workspaces={workspaceNames} agents={agents} launchOptions={launchOptions}
       />
+      <EndCard end={draft.end} sources={actionSources} onChange={(end) => onChange({ end })} />
     </>
   );
 }

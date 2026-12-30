@@ -35,6 +35,8 @@ test('outside the flow, levar ao fluxo… stands where começar sozinho and move
   for (const absent of ['começar sozinho', 'mover para', 'tirar do fluxo']) expect(names).not.toContain(absent);
   expect(names.slice(0, 2)).toEqual(['executar etapas…', 'abrir sessão livre…']);
   expect(names.indexOf('levar ao fluxo…')).toBe(names.findIndex((n) => n.startsWith('trocar workspace')) - 1);
+  expect(names.indexOf('concluir…')).toBe(names.findIndex((n) => n.startsWith('excluir atividade')) - 1); // #1393
+  expect(screen.getByRole('menuitem', { name: 'concluir…' })).not.toHaveClass('text-destructive');
   await user.click(take);
   expect(await screen.findByRole('alertdialog', { name: 'Levar ao fluxo' })).toHaveTextContent('#1 Task 1');
 });

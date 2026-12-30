@@ -2,7 +2,7 @@ import { ArrowLeftIcon } from 'lucide-react';
 import { useId } from 'react';
 import { isAutomatic } from '../../../transitions';
 import { END, type Trigger } from '../../../types';
-import { SourceActions } from '@/components/settings/SourceActions';
+import { SourceActionsTable } from '@/components/settings/SourceActionsTable';
 import { Field } from '@/components/settings/StageBlocks';
 import type { StageSource } from '@/components/settings/StageEditor';
 import { Badge } from '@/components/ui/badge';
@@ -13,7 +13,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { t } from '@/i18n';
 import { verdictLabel } from '@/lib/flow-labels';
 import type { FlowsDraft } from '@/lib/settings-flows';
-import { isAgentDraft, type StageDraft, withEntry } from '@/lib/settings-stages';
+import { isAgentDraft, type StageDraft } from '@/lib/settings-stages';
 import { draftTitle, draftVerdicts, flowName, flowOfStage, isCrossFlow, retargetPatch, stageNameIn, type TransitionDraft, triggersOf } from '@/lib/settings-transitions';
 
 interface TransitionEditorProps { transition: TransitionDraft; stages: StageDraft[]; comb: FlowsDraft /* #691: every flow's stages, for para's groups and another flow's names */; sources: StageSource[]; backTo?: string; onUpdate(patch: Partial<TransitionDraft>): void; onRemove(): void; onBack?(): void }
@@ -147,27 +147,10 @@ export function TransitionEditor({ transition, stages, comb, sources, backTo, on
       <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2"><Tries id={id} transition={transition} onUpdate={onUpdate} /></div>
       <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]"><Handover id={id} transition={transition} comb={comb} onUpdate={onUpdate} /></div>
       {sources.length > 0 && (
-        <table aria-label={t('settings.transitions.sources')} className="w-full rounded-md border text-sm">
-          <thead>
-            <tr className="border-b text-left text-muted-foreground text-xs">
-              <th className="px-3 py-2 font-medium">{t('settings.stages.exit.source')}</th>
-              <th className="px-3 py-2 font-medium">{t('settings.transitions.sources.pass')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {sources.map((b) => (
-              <tr key={b.id} className="border-b last:border-b-0">
-                <td className="w-40 px-3 py-2">{b.name}</td>
-                <td className="px-3 py-2">
-                  <SourceActions
-                    list={transition.sources[b.id] ?? []} source={b} onStart={false} when={t('settings.transitions.sources.pass')}
-                    onChange={(next) => onUpdate({ sources: withEntry(transition.sources, b.id, next.length > 0 ? next : undefined) })}
-                  />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <SourceActionsTable
+          label={t('settings.transitions.sources')} column={t('settings.transitions.sources.pass')} value={transition.sources} sources={sources}
+          onChange={(next) => onUpdate({ sources: next })}
+        />
       )}
     </section>
   );

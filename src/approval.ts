@@ -7,7 +7,7 @@ import { createsPending } from './on-approve.js';
 import { runsAgent } from './stage-agent.js';
 import { activityOf, slugOf, taskOfWorker, withActivity } from './activities.js';
 import { continueInPlace, dropWorker, releaseWorker, none, patchedWorker, type Reduced, releaseRun, withTask } from './reducer-kit.js';
-import { APPROVAL_HOLD_MAX_MIN, END, type Activity, type HiveEvent, type Task, type TaskApproval, type Stage, type Transition, type Worker, type State } from './types.js';
+import { APPROVAL_HOLD_MAX_MIN, END, type Activity, type Effect, type HiveEvent, type Task, type TaskApproval, type Stage, type Transition, type Worker, type State } from './types.js';
 
 // A stage that ended in an approval stage (#268): the task waits for the user's approve or feedback. Pure and immutable, like the reducer
 // that calls these; the server holds the Stop's HTTP answer (hold / release) and runs the rest.
@@ -28,11 +28,12 @@ export function withoutHold(state: State, task: Task): State {
 
 interface Awaiting { task: Task; activity: Activity & Required<Pick<Activity, 'approval'>> }
 
-// The task awaiting the user, and its activity, which carries the approval (#629)
+// The task awaiting the user, and its activity, which carries the approval (#629). None while git deletes it (#1393): an answer would move the
+// task, or start the end's own deletion of the same worktree
 function awaiting(state: State, id: string): Awaiting | undefined {
   const task = state.tasks.find((c) => taskId(c) === id);
   const activity = task && activityOf(state, id);
-  return task && activity?.approval ? { task, activity: { ...activity, approval: activity.approval } } : undefined;
+  return task && activity?.approval && !activity.deleting ? { task, activity: { ...activity, approval: activity.approval } } : undefined;
 }
 
 // The activity with its approval answered
@@ -130,7 +131,8 @@ export function answer(state: State, id: string, end: EndOf, canContinue: CanCon
     return continueInPlace(freed, worker, worker.runId, moved, next, effects, handover?.prompt, next.name === task.stage);
   }
   const ended = endRun(advanced, worker, worker.runId, slugOf(state, taskId(task))); // endRun frees the worker itself
-  return { state: ended.state, effects: [...effects, ...ended.effects] };
+  const isDeletion = (e: Effect): boolean => e.type === 'deleteActivity'; // #1393: the end's, after the kill: git never runs under a session
+  return { state: ended.state, effects: [...effects.filter((e) => !isDeletion(e)), ...ended.effects, ...effects.filter(isDeletion)] };
 }
 
 /** Aprovar (#268): the transition the approval's verdict fires, else the approved one (#134, #693). Tries count as for any verdict end. */

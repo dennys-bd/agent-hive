@@ -3,11 +3,11 @@ import { createContext, type MouseEvent, useContext, useRef, useState } from 're
 import { activityOf, prsOf, workIdOf } from '../../activities';
 import { isApprovalMerging, isMergeUnderway } from '../../on-approve';
 import { prGroups, repoName } from '../../pull-requests';
-import { liveRuns, startMode } from '../../task-runs';
+import { liveRuns, resumableSession, startMode } from '../../task-runs';
 import { taskLabel, removalBlocker, resolveWorkspace, workersOf, stageOf, inAction, canDismissError, canOpenSession, inFlow, isBlocked } from '../../tasks';
 import { parentOf } from '../../task-tree';
 import type { Task, State } from '../../types';
-import { act, actThen, focusRun } from '@/components/actions';
+import { act, actThen, continueTaskSession, focusRun } from '@/components/actions';
 import { taskAutoBadge } from '@/lib/auto-badge';
 import { type TaskDragHandlers, dragHint } from '@/components/task-drag';
 import { ApproveButton } from '@/components/ApproveButton';
@@ -37,15 +37,21 @@ import { WorkspaceSquare } from '@/components/WorkspaceSquare';
 import { CutTitle } from '@/lib/cut-title';
 import { shownSize } from '@/lib/xterm-setup';
 
-/** abrir (#542) and the O key (#585): the task's activity, on its agent session; undefined while no agent session runs. The issue page's abrir atividade too (#757). */
-export function useOpenActivity(task: Task, state: State): (() => void) | undefined {
+/** abrir (#542) and the O key (#585): the task's activity, on its agent session; outside the flow (#1393) its asleep session, else the details
+ * through `onOpen`, as the button does. Undefined while there is nothing to open. */
+export function useOpenActivity(task: Task, state: State, onOpen?: (taskId: string) => void): (() => void) | undefined {
   const openRun = useOpenRun();
   const run = liveRuns(task, state, { commands: false }).find((r) => r.kind !== 'terminal');
-  return run === undefined ? undefined : () => focusRun(runTab(task, run), openRun);
+  if (run !== undefined) return () => focusRun(runTab(task, run), openRun);
+  const action = inFlow(task) ? undefined : taskAction(task, state);
+  const live = activityOf(state, task.item.itemId);
+  const asleep = resumableSession(task, state);
+  if (action === 'resume' && live && asleep) return () => continueTaskSession(task, { activityId: live.id, sessionId: asleep.id }, openRun);
+  return action === 'details' && onOpen ? () => onOpen(task.item.itemId) : undefined;
 }
 
 /** The task's one button (#542). */
-export type TaskAction = 'details' | 'approve' | 'open' | 'continue' | 'delete' | 'start' | 'retry';
+export type TaskAction = 'details' | 'approve' | 'open' | 'resume' | 'continue' | 'delete' | 'start' | 'retry';
 
 /** Whether the effective signal's row runs workerless stages (#727): a wait starts on its own only then (#304). Dashboard provides it
  * from the effective limits the server sends; true, green's fixed row, where nothing provides it. */
@@ -66,8 +72,8 @@ function workerlessAction(task: Task, state: ActionState, workerless: boolean): 
 /** Which button the task shows (#542), by priority: out of tries → abrir, to its details (#913); an approval no live session holds back → aprovar (#829), none while its merge runs (#1289), abrir to its details while that waits for checks (#1240); a live session (aguardando você
  * among them, an approval pending or not) → abrir; the stage already ran and stopped → continuar; a delete-activity stage → excluir, while
  * removalBlocker lets it run (#228); a wait in flight with no worker → abrir, to its details (#1189); a wait stage holding no wait → none while the wait will start by itself, else tentar de novo (#304), and iniciar while the handoff its end asked for is queued (#1191); it can start →
- * iniciar. Outside the flow (#577, #578): none while canOpenSession refuses or on a show epic, abrir to the details with an activity (no stage to
- * continue), else iniciar. None for a blocked one and one with nothing to run. */
+ * iniciar. Outside the flow (#577, #578): none while canOpenSession refuses or on a show epic; with an activity, abrir on its asleep session (#1393),
+ * to the details with none (no stage to continue), else iniciar. None for a blocked one and one with nothing to run. */
 export function taskAction(task: Task, state: ActionState, workerless = true): TaskAction | undefined {
   if (isExhausted(task, state)) return 'details';
   const answerable = answerableActivity(task, state);
@@ -77,12 +83,13 @@ export function taskAction(task: Task, state: ActionState, workerless = true): T
   }
   if (workersOf(state, task).length > 0) return 'open';
   if (activityOf(state, task.item.itemId)?.wait !== undefined) return 'details'; // #1189: a wait in flight has nothing to start; abrir shows its details
-  // #577, #578: startMode has no stage to read outside the flow. /continue refuses a stageless task, so one with an activity opens its details;
-  // iniciar opens the Start dialog, whose destination block (#580) asks where it goes. A show epic never runs
+  // #577, #578: startMode has no stage to read outside the flow. /continue refuses a stageless task, so one with an activity opens its asleep
+  // session (#1393), or its details with none; iniciar opens the Start dialog, whose destination block (#580) asks where it goes. A show epic never runs
   if (!inFlow(task)) {
     const activity = activityOf(state, task.item.itemId);
     if (task.item.epic !== undefined || !canOpenSession(task, activity)) return undefined;
-    return activity ? 'details' : 'start';
+    if (activity === undefined) return 'start';
+    return resumableSession(task, state) === undefined ? 'details' : 'resume'; // #1393
   }
   const mode = startMode(task, state);
   if (typeof mode === 'object' && mode.continue) return 'continue';
@@ -95,7 +102,7 @@ export function taskAction(task: Task, state: ActionState, workerless = true): T
 
 // details and open both read abrir on purpose (#913): the first opens the details panel, where continuar stays, the second the session
 const ACTION_LABEL: Record<Exclude<TaskAction, 'approve'>, MessageKey> = { // approve says its own (ApproveButton, #1240)
-  details: 'task.open', open: 'task.open', continue: 'task.continue', delete: 'activity.delete.button', start: 'task.start',
+  details: 'task.open', open: 'task.open', resume: 'task.open', continue: 'task.continue', delete: 'activity.delete.button', start: 'task.start',
   retry: 'task.retry',
 };
 
@@ -251,6 +258,7 @@ export function TaskButton({ task, state, onOpen, variant = 'default' }: TaskBut
   const press: Record<Exclude<TaskAction, 'approve'>, () => void> = {
     details: () => onOpen?.(task.item.itemId),
     open: () => openActivity?.(),
+    resume: () => openActivity?.(),
     continue: () => void actThen(`${work}/continue`, started, { size: shownSize() }),
     delete: () => void act(`/tasks/${id}/start`), // the stage's own git: no run to show
     start: () => setIsStarting(true),

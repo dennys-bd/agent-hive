@@ -1079,7 +1079,7 @@ test('POST /settings answers once the config is written and the new stages are r
   assert.deepEqual(applied, ['I1 archive']);
 });
 
-test('a refused close ahead of an archive leaves the task leaving, and the archive\'s success closes it (#515)', async (t) => {
+test('a refused close ahead of an archive at the end keeps the task, and the archive never goes out (#515, #1393)', async (t) => {
   const applied: string[] = [];
   const factory = (): Source => ({
     item: goneItem,
@@ -1100,8 +1100,9 @@ test('a refused close ahead of an archive leaves the task leaving, and the archi
   // A delete activity stage with nothing to delete advances at once into its onFinish: close (refused), then archive.
   const stages: LegacyStage[] = [{ name: 'fila', from: { board: ['Ready'] }, action: 'deleteActivity', onFinish: { board: [{ type: 'close' }, { type: 'archive' }] } }];
   assert.equal((await postJson(`${base}/settings`, onOwnStages({ ...BODY, flows: bodyFlows(stages) }))).status, 200);
-  await waitFor(() => server.getState()?.tasks.length === 0);
-  assert.deepEqual(applied, ['I1 archive']);
+  await waitFor(() => server.getState()?.tasks[0] !== undefined && work0(server)?.error !== undefined);
+  await server.poll(); // whatever effect was left has run
+  assert.deepEqual([applied, task0(server).leaving, work0(server)?.error], [[], undefined, 'source action failed: close · drafts cannot be closed']);
 });
 
 test('a save\'s sourceAction effects stay pinned to that save\'s own runtime even once a concurrent second save renames the source (#476)', async (t) => {
@@ -1152,6 +1153,41 @@ test('a save\'s sourceAction effects stay pinned to that save\'s own runtime eve
   // test means to show.
   for (let i = 0; i < 200 && applied.length < 2; i += 1) await sleep(5);
   assert.deepEqual(applied, ['I1 archive', 'I2 archive'], 'I2\'s effect was not dropped as "no board" by save #2\'s runtime');
+});
+
+test('a source renamed while an end is in flight: a refusal still stops the list and an ok still takes the task out (#476, #1393)', async (t) => {
+  const applied: string[] = [];
+  let release: (() => void) | undefined;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const issue = (n: number) => ({ item: { itemId: `I${n}`, id: `${n}`, title: `Task ${n}`, body: '', url: `https://github.com/acme/r/issues/${n}` }, column: 'Ready' });
+  const factory = (): Source => ({
+    item: goneItem,
+    async resolveFields() {},
+    async listItems() {
+      return [issue(1), issue(2)];
+    },
+    async setColumn() {},
+    async apply(itemId, action) {
+      applied.push(`${itemId} ${action.type}`);
+      if (itemId !== 'I1') return;
+      await held;
+      throw new Error('drafts cannot be closed');
+    },
+    async settingsOptions() {
+      return OPTIONS;
+    },
+  });
+  const { base, server } = await start(t, idle(), undefined, {}, { sourceFactory: factory });
+  const stages: LegacyStage[] = [{ name: 'fila', from: { board: ['Ready'] }, action: 'deleteActivity', onFinish: { board: [{ type: 'close' }, { type: 'archive' }] } }];
+  assert.equal((await postJson(`${base}/settings`, onOwnStages({ ...BODY, flows: bodyFlows(stages) }))).status, 200);
+  await waitFor(() => applied.length === 1);
+  const renamed: LegacyStage[] = [{ name: 'fila', from: { board2: ['Ready'] }, prompt: 'x' }];
+  const save2 = await postJson(`${base}/settings`, { ...BODY, flows: bodyFlows(renamed), sources: [{ ...GITHUB_ENTRY, name: 'board2' }], renames: { board: 'board2' } });
+  assert.equal(save2.status, 200, await save2.clone().text());
+  release!();
+  await waitFor(() => applied.includes('I2 archive') && server.getState()?.tasks.length === 1);
+  assert.deepEqual(applied, ['I1 close', 'I2 close', 'I2 archive']);
+  assert.deepEqual([task0(server).item.itemId, task0(server).leaving, work0(server)?.error], ['board2:I1', undefined, 'source action failed: close · drafts cannot be closed']);
 });
 
 test('GET / serves the built index.html and its hashed asset through express.static; the old /ui/*.js routes are gone', async (t) => {
@@ -2949,6 +2985,25 @@ test('a leaving sourceAction (#286): the source applies it and the task leaves t
   const kept = task0(other.server);
   assert.deepEqual([kept.stage, kept.leaving, work0(other.server)?.error], ['fila', undefined, 'source action failed: archive · must have admin rights']);
   assert.equal(other.server.getState()?.error, 'source.apply(archive) task=1 task_id=board:I1: must have admin rights');});
+
+test('at the end, a refused close never lets the archive after it go out: the task stays; accepted, both go and the task leaves (#1393)', async (t) => {
+  const leaving: LegacyStage = { ...STAGES[0], onFinish: { board: [{ type: 'archive' }] } };
+  const body: Omit<SettingsBody, 'workspaces'> = { ...BODY, flows: bodyFlows([leaving]), end: { sources: { board: [{ type: 'close' }] }, deleteActivity: false } };
+  const finishRun = async (source: ReturnType<typeof fakeSourceFactory>): Promise<HiveServer> => {
+    const { base, server } = await start(t, body, undefined, {}, { sourceFactory: source.factory, sourceActionSleep: sleeper().sleep });
+    const ptyId = worker0(server).runId!;
+    await markDone(server, ptyId);
+    await hookEvent(base, ptyId, { hook_event_name: 'Stop' });
+    return server;
+  };
+  const refusing = fakeSourceFactory(0, undefined, 'must have admin rights');
+  const kept = await finishRun(refusing);
+  assert.deepEqual(refusing.applied, ['I1 close'], 'the archive was skipped');
+  assert.deepEqual([task0(kept).leaving, work0(kept)?.error], [undefined, 'source action failed: close · must have admin rights']);
+  const accepting = fakeSourceFactory();
+  const left = await finishRun(accepting);
+  assert.deepEqual([accepting.applied, left.getState()?.tasks], [['I1 close', 'I1 archive'], []]);
+});
 
 // GitHub's own words for a request that failed on its side (#1075)
 const GITHUB_GENERIC = 'Something went wrong while executing your query on 2026-11-25T14:02:11Z. Please include `C3F2:1A2B:3C4D` when reporting this issue.';

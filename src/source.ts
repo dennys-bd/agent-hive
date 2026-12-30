@@ -45,12 +45,12 @@ export interface SourceDeps {
 }
 
 /** What the server hands createSource for one entry (#180): that source (its epics keys included, #30) next to the Comb's stages and the transport. */
-export const sourceSpec = ({ auth, comb }: Config, source: SourceConfig): SourceSpec => ({ auth, source, ...flatten(comb.flows) });
+export const sourceSpec = ({ auth, comb }: Config, source: SourceConfig): SourceSpec => ({ auth, source, ...flatten(comb.flows), end: comb.end });
 
 /** One adapter for one source (#180): it reads only its own source's entries of the stages' and transitions' maps. */
 export function createSource(spec: SourceSpec, deps: SourceDeps): Source {
-  const { auth, source, stages, transitions } = spec;
-  const cited = citedColumns(stages, transitions, source.name);
+  const { auth, source, stages, transitions, end } = spec;
+  const cited = citedColumns(stages, transitions, source.name, end);
   switch (source.type) {
     case 'github': {
       // The log wraps whichever runner is in play, the configured transport or an injected one, so a test sees the same debug lines.
@@ -191,7 +191,7 @@ export function namespaced(entry: SourceConfig, adapter: Source, grammar: RefGra
 // What an adapter bakes in at creation, per entry: the entry (its epics keys included, #30), its cited columns and the transport. A change of
 // any needs a new instance.
 const bakedIn = (config: Config, name: string): unknown[] => [
-  config.comb.sources.find((b) => b.name === name), citedColumns(flatten(config.comb.flows).stages, flatten(config.comb.flows).transitions, name), config.auth,
+  config.comb.sources.find((b) => b.name === name), citedColumns(flatten(config.comb.flows).stages, flatten(config.comb.flows).transitions, name, config.comb.end), config.auth,
 ];
 
 /** One namespaced source per comb.sources entry, in order, keyed by name (#180). With `reuse` (the live config and sources) an entry whose

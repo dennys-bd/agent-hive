@@ -92,7 +92,7 @@ function registerBranchesRoute(app: Express, { machineFor, requireLive }: Worktr
   });
 }
 
-type WorktreeState = { itemId: string; changed: number; ahead: number };
+type WorktreeState = { itemId: string; changed: number; ahead: number; nested?: WorktreeRow['nested'] };
 
 const WORKTREE_READS = 4; // tasks read at once: each runs three git processes, and a Stop re-reads them all
 
@@ -127,18 +127,31 @@ async function worktreeState({ task, activity }: Work, config: Pick<Config, 'com
   return { itemId: task.item.itemId, changed: status.split('\n').filter((line) => line !== '').length, ahead: Number(ahead.trim()) };
 }
 
+// #1393: the finish confirm's row: what a deletion would lose in the nested repos too
+async function withNested(row: WorktreeState | undefined, { task, activity }: Work, config: Pick<Config, 'comb'>, machine: Machine): Promise<WorktreeState | undefined> {
+  const workspace = row && taskWorkspace(config, task);
+  return row && workspace ? { ...row, nested: await nestedStatus(machine, workspace, taskDir(machine.paths, workspace.path, activity)) } : row;
+}
+
 // Each activity's worktree line (#586): files changed and commits ahead, for every task with a worktree on disk or on the checkout (#444).
 // Read from git on demand like the branches, never kept; a task git cannot read answers no row rather than failing the whole list.
 function registerActivityWorktreesRoute(app: Express, { machineFor, requireLive }: WorktreeRouteDeps): void {
-  app.get('/activities/worktrees', async (_req: Request, res: Response) => {
+  app.get('/activities/worktrees', async (req: Request, res: Response) => {
     const current = requireLive(res);
     if (!current) return;
     const { config } = current.runtime;
-    const tasks = current.state.tasks.flatMap((task): Work[] => {
+    const only = typeof req.query.task === 'string' ? req.query.task : undefined; // #1393: one task's row, read as its confirm opens
+    const asked = only === undefined ? current.state.tasks : current.state.tasks.filter((task) => task.item.itemId === only);
+    const tasks = asked.flatMap((task): Work[] => {
       const activity = activityOf(current.state, task.item.itemId);
       return activity && (activity.local || canDiff(task, activity, 'worktree')) ? [{ task, activity }] : [];
     });
-    const rows = await mapLimited(tasks, WORKTREE_READS, (work) => worktreeState(work, config, machineFor(work.activity)).catch(() => undefined));
+    const read = async (work: Work): Promise<WorktreeState | undefined> => {
+      const machine = machineFor(work.activity);
+      const row = await worktreeState(work, config, machine);
+      return only === undefined ? row : withNested(row, work, config, machine);
+    };
+    const rows = await mapLimited(tasks, WORKTREE_READS, (work) => read(work).catch(() => undefined));
     res.json(rows.filter((row) => row !== undefined));
   });
 }

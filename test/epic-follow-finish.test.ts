@@ -83,7 +83,7 @@ const DONE_FLOW: Stage[] = FLOW.map((s) => (s.name === 'done' ? { ...s, action: 
 const DONE_END: Transition = { from: 'done', to: END, when: 'done', sources: { board: [{ type: 'archive' }] } };
 const delivery = (tasks: Task[], stages: Stage[] = DONE_FLOW): State => ({ ...at(tasks), ...flowed(stages, [TO_DONE, DONE_END]) });
 const aged = (s: State): State => withTasks(s, s.tasks.map((t) => (t.item.itemId === 'board:E' ? { ...t, enteredAt: PAST_AFTER() } : t)));
-const ARCHIVE = { type: 'sourceAction', itemId: 'board:E', taskId: 'board:E', action: { type: 'archive' } };
+const ARCHIVE = { type: 'sourceAction', itemId: 'board:E', taskId: 'board:E', action: { type: 'archive' }, end: 'last' };
 const archives = (effects: readonly unknown[]) => effects.filter((e) => (e as { action?: { type: string } }).action?.type === 'archive');
 const deletes = (effects: readonly unknown[]) => effects.filter((e) => (e as { type: string }).type === 'deleteActivity');
 const tick = (s: State) => reduce(s, { type: 'tick' });

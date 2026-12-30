@@ -118,7 +118,7 @@ test('draftFrom fills every field as strings from a github config, and defaults 
   assert.notEqual(github.rules[1].id, github.rules[2].id, 'each split row too');
   const empty = draftFrom(info(undefined, false));
   assert.deepEqual({ ...empty, flows: empty.flows.map(withoutId), workspaces: empty.workspaces.map(withoutId), sources: empty.sources.map(withoutId) }, {
-    hiveSource: true, createIn: 'hive',
+    hiveSource: true, createIn: 'hive', end: { sources: {}, deleteActivity: false },
     prefix: 'HIVE', workspaces: [{ name: '', savedName: '', path: '', env: [], ...NO_SETUP }], commands: [], commandSemaphores: [], editor: EDITOR_DEFAULTS, sources: [{ ...GH_ROW, name: '', savedName: '', owner: '@me', number: '', epics: 'show', epicFollows: 'aheadThenBehind', taskProps: { defaults: { workspace: '', auto: true, entry: { flowId: empty.flows[0].id } }, rules: [] } }],
     flows: [{ name: 'main' }], stages: [], transitions: [], language: 'en', branch: '', baseBranch: '', budgetHour: '', budgetDay: '', rules: [], auth: 'cli', onClose: 'menuBar',
     deleteActivity: DELETE_ACTIVITY_DEFAULTS, cleanExperiment: CLEAN_EXPERIMENT_DEFAULTS, shutdownIdleMinutes: String(SHUTDOWN_IDLE_DEFAULT), approvalMinutes: String(APPROVAL_MINUTES_DEFAULT), rateLimitWaitMinutes: String(RATE_LIMIT_WAIT_DEFAULT), showGithubQuota: false, closeSessionTab: 'keep', closeStageTab: 'keep', closeSessionTabNotice: true, closeStageTabNotice: true, sleepNotice: true, sleepAutoNotice: true, sleepIdleNotice: true, sleepAllNotice: true, closeTerminalTab: 'sleep', closeTerminalTabNotice: true, theme: 'system', terminalFont: '', trustedDomains: [], gitlabHosts: [], consoleLines: String(CONSOLE_LINES_DEFAULT), logLevel: 'info', shortcuts: {},
@@ -182,7 +182,7 @@ test('validateSettings answers the tab and message of the first problem, in the 
 test('toSettingsBody emits only filled keys, keeps stage and rule order, and reads each source from its row', () => {
   const body = toSettingsBody(draftFrom(info(CONFIG)));
   assert.deepEqual(body, {
-    hiveSource: true, createIn: 'hive',
+    hiveSource: true, createIn: 'hive', end: { sources: {}, deleteActivity: false },
     prefix: 'HIVE',
     workspaces: [{ name: 'hive', path: '/repo', env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' }],
     commands: [FRONT],

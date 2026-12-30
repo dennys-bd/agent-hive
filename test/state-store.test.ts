@@ -236,9 +236,9 @@ test('loadState drops a non-string enteredAt from a task (a null enteredAt would
   const item = { itemId: 'I1', id: '1', title: 'T', body: '', url: 'https://github.com/o/r/issues/1' };
   const task = { item, stage: 'done', boardColumn: 'Done', auto: true };
   const strings = { enteredAt: '2026-09-16T12:00:00.000Z', worktree: '/repo/.claude/worktrees/hive-1-t', branch: 'worktree-hive-1-t' };
-  const tasks = [{ ...task, ...strings }, { ...task, enteredAt: null, worktree: 7, branch: ['x'] }, { ...task, pinned: true }];
+  const tasks = [{ ...task, ...strings }, { ...task, enteredAt: null, worktree: 7, branch: ['x'], ending: 7 }, { ...task, pinned: true, ending: '' }]; // #1393: '' is a finish outside the flow
   await writeFile(join(dir, 'state.json'), JSON.stringify({ ...initialState(1), tasks }));
-  assert.deepEqual((await loadState(dir)).tasks, [{ ...task, enteredAt: strings.enteredAt }, task, { ...task, pinned: true }], 'pinned survives a restart: normalizeTask passes unknown fields through (#123)');
+  assert.deepEqual((await loadState(dir)).tasks, [{ ...task, enteredAt: strings.enteredAt }, task, { ...task, pinned: true, ending: '' }], 'pinned survives a restart: normalizeTask passes unknown fields through (#123)');
 });
 
 test('loadState empties a worker whose runId randomUUID could not have produced: that id becomes the pkill pattern boot kills strays with', async (t) => {

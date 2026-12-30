@@ -9,20 +9,19 @@ import { DETAIL_OUTLINE } from '@/components/ApprovalActions';
 import { DROPDOWN_KIT, type MenuKit } from '@/components/menu-kit';
 import { PriorityItems } from '@/components/PriorityItems';
 import { DeleteActivity, deletionBlocker, taskDeletionUrl } from '@/components/DeleteActivity';
+import { useFinishTask } from '@/components/FinishTask';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Switch } from '@/components/ui/switch';
 import { t } from '@/i18n';
-
-const SCOPE_PARTS = ['session', 'transcripts'] as const;
+import { deletionParts } from '@/lib/deletion-parts';
 
 // The confirm of delete activity (#236, #573): the worktree, its branch and its terminals always go, then what the scope adds. A task with none
 // of it (the item is enabled then only in a delete-activity stage) just moves on, and the confirm says so.
 export function deleteActivityMessage(task: Task, state: Pick<State, 'deleteActivity' | 'activities' | 'activityRecords'>): string {
   const scope = state.deleteActivity;
   if (nothingToDelete(state, task, scope)) return t('confirm.deleteActivity.nothing');
-  const parts = ['worktree', 'branch', 'terminals', ...SCOPE_PARTS.filter((part) => scope[part])] as const;
-  return [t('confirm.deleteActivity.lead'), ...parts.map((part) => `• ${t(`confirm.deleteActivity.${part}`)}`)].join('\n');
+  return [t('confirm.deleteActivity.lead'), ...deletionParts(scope)].join('\n');
 }
 
 // The source the issue lives in, by its host: the name the user knows it by
@@ -64,6 +63,7 @@ export function DetailMenu({ task, state }: { task: Task; state: State }) {
   const live = activityOf(state, task.item.itemId); // the worktree fields are the live activity's (#629)
   const branch = live?.branch;
   const remove = t('detail.menu.deleteActivity');
+  const finish = useFinishTask(task, state, DROPDOWN_KIT);
   return (
     <>
       <DropdownMenu>
@@ -77,6 +77,8 @@ export function DetailMenu({ task, state }: { task: Task; state: State }) {
           <DropdownMenuSeparator />
           <AutoStartItem task={task} />
           <PriorityItems task={task} state={state} />
+          {finish.item && <DropdownMenuSeparator />}
+          {finish.item}
           {!live?.local && (
             <>
               <DropdownMenuSeparator />
@@ -87,6 +89,7 @@ export function DetailMenu({ task, state }: { task: Task; state: State }) {
           )}
         </DropdownMenuContent>
       </DropdownMenu>
+      {finish.dialog}
       <DeleteActivity
         url={taskDeletionUrl(task, state)} message={deleteActivityMessage(task, state)} available
         confirm={{ open: isRemoving, onOpenChange: setIsRemoving }}

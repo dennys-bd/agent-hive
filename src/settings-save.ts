@@ -4,10 +4,10 @@ import { flatten, flowOf } from './flows.js';
 import { destinationOf } from './stage-delete.js';
 import { DEFAULT_CONFIG, taskWorkspace, loadConfigIfPresent, parseConfig } from './config.js';
 import type { Refusal } from './server-tasks.js';
-import { inFlow } from './tasks.js';
+import { HIVE_SOURCE, inFlow } from './tasks.js';
 import { parseSetup } from './setup-script.js';
 import { nestedProblemText, nestedRepoProblem } from './nested-check.js';
-import { CLEAN_EXPERIMENT_DEFAULTS, type CombConfig, type Config, type Flow, type Language, type Workspace, type SettingsBody, type SourceConfig, type Stage, type State, type UsageRule } from './types.js';
+import { CLEAN_EXPERIMENT_DEFAULTS, type CombConfig, type Config, type Flow, type FlowEnd, type Language, type Workspace, type SettingsBody, type SourceConfig, type Stage, type State, type UsageRule } from './types.js';
 import type { MachineFor } from './machine.js';
 import { machineRefusal, waitRefusal } from './machines.js';
 import { workspacePathProblem } from './worktree.js';
@@ -24,6 +24,15 @@ const renamedCreateIn = (createIn: string | undefined, renames: unknown): string
   (createIn !== undefined && isNameMap(renames) && Object.hasOwn(renames, createIn) ? renames[createIn] : createIn);
 
 export const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+// #1393: an omitted end keeps the saved one, its entries under their sources' new names; a source the body no longer lists takes its entry along
+function savedEnd(end: FlowEnd | undefined, renames: unknown, sources: unknown): FlowEnd | undefined {
+  if (end === undefined) return undefined;
+  const names = isNameMap(renames) ? renames : {};
+  const kept = Array.isArray(sources) ? new Set<unknown>([HIVE_SOURCE, ...sources.map((s: unknown) => (isRecord(s) ? s.name : undefined))]) : undefined;
+  const entries = Object.entries(end.sources).map(([name, list]) => [Object.hasOwn(names, name) ? names[name] : name, list] as const);
+  return { ...end, sources: Object.fromEntries(entries.filter(([name]) => kept === undefined || kept.has(name))) };
+}
 
 // #134 per flow (#565): a flow sent without transitions gets them from its stages, and onFinish leaves them; a value that is not a list of flows is the parser's to name
 const migratedFlows = (flows: unknown): unknown =>
@@ -56,6 +65,7 @@ export async function configFrom(home: string, body: Partial<SettingsBody>): Pro
       commands: body.commands ?? current?.comb.commands, // the form always sends it (#511), [] included
       hiveSource: body.hiveSource ?? current?.comb.hiveSource, // #846
       createIn: body.createIn ?? renamedCreateIn(current?.comb.createIn, body.renames),
+      end: body.end ?? savedEnd(current?.comb.end, body.renames, body.sources), // #1393
     },
     commandSemaphores: body.commandSemaphores ?? current?.commandSemaphores, // #796: the form always sends it, [] included; an API caller that omits it keeps the saved list
     auth: body.auth ?? current?.auth, // the form sends it with a GitHub source; an API caller that omits it keeps the saved transport

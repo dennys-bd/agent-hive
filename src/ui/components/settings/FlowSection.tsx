@@ -63,6 +63,7 @@ export function searchEntries(draft: SettingsDraft): SettingEntry[] {
     settingEntry('settings.connections', 'flow'),
     settingEntry('settings.gitlabHosts', 'flow'), // #1044
     settingEntry('settings.stages', 'flow'),
+    ...cardEntries('flow', 'settings.end', ['settings.end.deleteActivity']), // #1393
     ...draft.sources.flatMap(sourceEntries),
     ...draft.stages.flatMap(stageEntries),
   ];

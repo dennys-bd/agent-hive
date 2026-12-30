@@ -49,7 +49,7 @@ const BACK: Transition = { from: 'review', to: 'dev', when: 'feedback', sources:
 const TO_DONE: Transition = { from: 'review', to: 'done', when: 'done', sources: { board: [move('Done')] } };
 const ARCHIVE: Transition = { from: 'done', to: END, when: 'done', sources: { board: [{ type: 'archive' }] } };
 const ISSUE: Transition[] = [TO_DEV, TO_REVIEW, BACK, TO_DONE, ARCHIVE];
-const ARCHIVED = { type: 'sourceAction', itemId: 'board:E', taskId: 'board:E', action: { type: 'archive' } };
+const ARCHIVED = { type: 'sourceAction', itemId: 'board:E', taskId: 'board:E', action: { type: 'archive' }, end: 'last' };
 // #843: an epic moving into its last stage closes its issue, after the move's writes
 const CLOSED = { type: 'sourceAction', itemId: 'board:E', taskId: 'board:E', action: { type: 'close' } };
 // The task as if it entered its stage `ms` ago: what isDue counts `after` from

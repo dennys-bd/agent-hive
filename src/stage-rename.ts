@@ -23,9 +23,9 @@ function rekeyed(key: string, rename: Rename): string {
 const keysRenamed = <T>(map: Record<string, T>, rename: Rename): Record<string, T> =>
   Object.fromEntries(Object.entries(map).map(([key, value]) => [rename(key), value]));
 
-function renamedTask(task: Task, stage: Rename): Task {
+function renamedTask(task: Task, stage: Rename, key: Rename): Task {
   const { epic } = task.item;
-  return { ...task, ...(inFlow(task) ? { stage: stage(task.stage) } : {}), ...(epic === undefined ? {} : { item: { ...task.item, epic: { ...epic, switchAt: stage(epic.switchAt) } } }) };
+  return { ...task, ...(inFlow(task) ? { stage: stage(task.stage) } : {}), ...(epic === undefined ? {} : { item: { ...task.item, epic: { ...epic, switchAt: stage(epic.switchAt) } } }), ...(task.ending === undefined ? {} : { ending: key(task.ending) }) }; // #1393
 }
 
 function renamedActivity(a: Activity, stage: Rename, key: Rename): Activity {
@@ -73,7 +73,7 @@ export function renameStages(state: State, renames: Record<string, string>): Sta
     flows: state.flows.map((f) => ({ ...f, stages: f.stages.map(renamedStage), transitions: f.transitions.map(renamedTransition) })), // #564: never an old name in a flow
     stages: state.stages.map(renamedStage),
     transitions: state.transitions.map(renamedTransition),
-    tasks: state.tasks.map((t) => renamedTask(t, stage)),
+    tasks: state.tasks.map((t) => renamedTask(t, stage, key)),
     activities: state.activities.map((a) => renamedActivity(a, stage, key)),
     activityRecords: state.activityRecords.map((r) => renamedRecord(r, stage)),
     workers: state.workers.map((w) => (w.stage === undefined ? w : { ...w, stage: stage(w.stage) })), // #617: a running worker's next fold lands on the renamed part

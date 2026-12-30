@@ -3,7 +3,7 @@ import { activityOf, resultOf } from '../../activities';
 import { stageChannel } from '../../console';
 import { type SpawnFailureCode, spawnFailureCode } from '../../spawn-failure';
 import { stageOf } from '../../tasks';
-import { CHECKS_FAILED, CI_FAILED, EVALUATION_FAILED, EVALUATION_REJECTED, type ItemAction, NO_TRANSITION, SOURCE_ACTION_FAILED, SPAWN_FAILED, STAGE_GONE, TRIES_OUT, type State, type Task } from '../../types';
+import { CHECKS_FAILED, CI_FAILED, EVALUATION_FAILED, EVALUATION_REJECTED, type ItemAction, NO_TRANSITION, SESSION_RUNNING, SOURCE_ACTION_FAILED, SPAWN_FAILED, STAGE_GONE, TRIES_OUT, type State, type Task } from '../../types';
 import { Button } from '@/components/ui/button';
 import { useOpenStageOutput } from '@/hooks/use-console';
 import { type MessageKey, t, tPlural } from '@/i18n';
@@ -91,6 +91,7 @@ export function taskError(error: string): string {
   if (error.startsWith(STAGE_GONE)) return t('stage.error.stageGone', { stage: error.slice(STAGE_GONE.length) }); // #861
   if (error.startsWith(NO_TRANSITION)) return t('stage.error.noTransition', { trigger: exitLabel(error.slice(NO_TRANSITION.length)) });
   if (error.startsWith(SOURCE_ACTION_FAILED)) return sourceActionText(error); // #1075: not in FAILURES, a source's refusal is no stage's commands failing
+  if (error === SESSION_RUNNING) return t('stage.error.sessionRunning'); // #1393
   if (!error.startsWith(TRIES_OUT)) return error;
   const [name, max] = error.slice(TRIES_OUT.length).split(' · ');
   return t('stage.error.triesOut', { trigger: exitLabel(name), n: max ?? '' });

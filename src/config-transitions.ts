@@ -2,7 +2,7 @@ import { agentOf } from './agents.js';
 import { hiveActionRaw, runsAgentRaw } from './config-stage-agent.js';
 import { hasFixedVerdicts, runsAgent } from './stage-agent.js';
 import { isAutomatic, transitionKey, verdictsOf } from './transitions.js';
-import { END, TRIGGERS, type AgentId, type Flow, type SourceAction, type Stage, type Transition, type TransitionSession, type Trigger } from './types.js';
+import { END, TRIGGERS, type AgentId, type Flow, type FlowEnd, type SourceAction, type Stage, type Transition, type TransitionSession, type Trigger } from './types.js';
 import { failField } from './reason.js';
 
 // A flow's transitions and a stage's verdicts in hive.config.json (#134), out of config.ts, which is over 400 lines. The source maps are config.ts's
@@ -12,6 +12,14 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 
 /** config.ts's source map of action lists, as onStart is read: a source the Comb has, a leaving action only last. */
 export type SourcesParser = (raw: unknown, field: string) => Record<string, SourceAction[]>;
+
+/** The end's configuration (#1393): its action lists read as a transition's sources are, and whether it deletes the activity. */
+export function parseEnd(raw: unknown, field: string, sources: SourcesParser): FlowEnd {
+  if (!isRecord(raw)) return failField(field, 'object');
+  const actions = sources(raw.sources, `${field}.sources`);
+  if (typeof raw.deleteActivity !== 'boolean') return failField(`${field}.deleteActivity`, 'boolean');
+  return { sources: actions, deleteActivity: raw.deleteActivity };
+}
 
 /** A stage's own verdicts (#134): prompt stages only, a non-empty list of distinct trimmed names. A stage with an action has fixed ones; a stage
  * with nothing to run gives none. */

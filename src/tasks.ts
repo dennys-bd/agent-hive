@@ -6,7 +6,7 @@ import { outOfRead } from './out-of-listing.js';
 import { flatten, flowOf } from './flows.js';
 import { autoFollowed, entryFor, placed, placesAgain } from './task-entry.js';
 import { hiveAction, holdsWorker, runsAgent } from './stage-agent.js';
-import type { Activity, Flow, SourceAction, SourceItem, SourceItemRead, SourceTree, Task, Session, TaskUsage, DeleteActivityScope, Stage, Config, Effect, Terminal, Transition, Worker, State, Item, WorktreeRow } from './types.js';
+import type { Activity, Flow, FlowEnd, SourceAction, SourceItem, SourceItemRead, SourceTree, Task, Session, TaskUsage, DeleteActivityScope, Stage, Config, Effect, Terminal, Transition, Worker, State, Item, WorktreeRow } from './types.js';
 
 /** What a task's workers are read from (#629): the workers point at the activity, the activity's record lists the task. */
 export type WorkersState = Pick<State, 'workers' | 'activities' | 'activityRecords'>;
@@ -67,14 +67,15 @@ export interface Citation {
 }
 
 /** Every source column the config cites for `source` (#180: that source's entries of the maps only), once each, first citation wins: each
- * stage's from and onStart moves, then every transition's source moves (#134). What its adapter validates and lists. */
-export function citedColumns(stages: Stage[], transitions: readonly Transition[], source: string): Citation[] {
+ * stage's from and onStart moves, then every transition's source moves (#134), then the end's (#1393). What its adapter validates and lists. */
+export function citedColumns(stages: Stage[], transitions: readonly Transition[], source: string, end?: FlowEnd): Citation[] {
   const mentions: Citation[] = [
     ...stages.flatMap((c) => [
       ...(onSource(c.from, source) ?? []).map((column) => ({ column, by: `${c.name}.from` })),
       ...movesOf(onSource(c.onStart, source)).map((column) => ({ column, by: `${c.name}.onStart` })),
     ]),
     ...transitions.flatMap((t) => movesOf(onSource(t.sources, source)).map((column) => ({ column, by: `${t.from} → ${t.to}.sources` }))),
+    ...movesOf(onSource(end?.sources, source)).map((column) => ({ column, by: 'end.sources' })),
   ];
   return mentions.filter((m, i) => mentions.findIndex((n) => n.column === m.column) === i);
 }
@@ -166,12 +167,19 @@ export function isDue(task: Task, stage: Stage, now: number): boolean {
 export const canRunIn = (stage: Pick<Stage, 'action' | 'prompt' | 'skill'>, activity?: Pick<Activity, 'handover' | 'handoffPending'>): boolean =>
   runsAgent(stage) || (stage.action === 'wait' && activity?.handover !== undefined && activity.handoffPending !== undefined);
 
+/** The task without an end that failed (#1393): a move, leave-flow and a new run replace it. The same object when there is none. */
+export function withoutEnding(task: Task): Task {
+  if (task.ending === undefined) return task;
+  const { ending: _ending, ...rest } = task;
+  return rest;
+}
+
 /** The only way a task changes stage: `after` counts from this moment, and the pin goes with the old stage (a new queue is a new claim). What
  * the stage left behind on the work (a stopped mark, an awaited approval, queued feedback) is settleEntries' (#629). */
-export const enter = ({ pinned: _pinned, ...task }: Task, stage: Stage): Task => ({ ...task, stage: stage.name, enteredAt: new Date().toISOString() });
+export const enter = ({ pinned: _pinned, ending: _ending, ...task }: Task, stage: Stage): Task => ({ ...task, stage: stage.name, enteredAt: new Date().toISOString() });
 
 /** The reducer's half of leaveFlow (#566): what only means something inside a stage goes with it; the activity's own fields are leaveFlow's. */
-export const leave = ({ stage: _stage, enteredAt: _enteredAt, pinned: _pinned, priority: _priority, ...task }: Task): Task => task; // #1394: a priority is an order inside the flow
+export const leave = ({ stage: _stage, enteredAt: _enteredAt, pinned: _pinned, priority: _priority, ending: _ending, ...task }: Task): Task => task; // #1394: a priority is an order inside the flow
 
 /** A stage action in flight on the activity (#755, #834, #877, #1181): a commands stage running, an evaluation or a wait, whose CI read (#1183) is part of it. It holds
  * the task as a worker does: not due again, not moved, no workspace change, no start. One rule, so they never drift. */
@@ -246,7 +254,7 @@ export function seenAgain(task: Task, seen: SourceItem, flows: readonly Flow[], 
   const refreshed: Task = { ...rest, item: seen.item, boardColumn: seen.column };
   if (placesAgain(task, runs)) return placed(autoFollowed(refreshed), entryFor(flows, seen)); // #670, #688: a new task follows its entry and its auto until it starts or is placed by hand
   const held = activityOf(runs, taskId(task)); // #755, #834: a stage action in flight holds its stage as a worker does
-  const entry = inFlow(task) && seen.column !== task.boardColumn && held?.workerId === undefined && !inAction(held) ? entryStage(flatten(flows).stages, seen.item.source, seen.column) : undefined; // #670: a new task is placed by its source's entry instead (task-entry.ts)
+  const entry = inFlow(task) && seen.column !== task.boardColumn && held?.workerId === undefined && !held?.deleting && !inAction(held) ? entryStage(flatten(flows).stages, seen.item.source, seen.column) : undefined; // #670: a new task is placed by its source's entry instead (task-entry.ts)
   return entry && entry.name !== task.stage ? enter(refreshed, entry) : refreshed; // same stage through another door: the clock keeps running
 }
 
@@ -325,6 +333,7 @@ export function renameSources(state: State, renames: Record<string, string>): St
     activityRecords: state.activityRecords.map((r) => (r.taskIds.some((id) => renamedId(id, renames) !== id) ? { ...r, taskIds: r.taskIds.map((id) => renamedId(id, renames)) } : r)),
     syncs: Object.fromEntries(keyed(state.syncs)),
     trees: Object.fromEntries(keyed(state.trees).map(([name, tree]) => [name, renamedTree(tree, renames)])),
+    ...(state.end && { end: { ...state.end, sources: Object.fromEntries(keyed(state.end.sources)) } }), // #1393: setWorkspaces brings the save's own later
     ...(state.keptOut === undefined ? {} : { keptOut: Object.fromEntries(keyed(state.keptOut).map(([name, list]) => [name, list.map((k) => ({ ...k, itemId: renamedId(k.itemId, renames) }))])) }), // #1392
   };
 }
@@ -648,10 +657,10 @@ export const canDismissError = (task: Task, state: WorkersState): boolean =>
   && !workersOf(state, task).some((s) => !s.freeSession);
 
 /** A task the user may move to another stage (#164, #366, #708), by right-click → move to or by a drag, auto on or off: still on the
- * source, not leaving it, and held by no stage run. A free session or a terminal on it holds nothing: the session is the user's own and
+ * source, not leaving it, its activity not being deleted (#1393), and held by no stage run. A free session or a terminal on it holds nothing: the session is the user's own and
  * has no stage (#283). The reducer, the route, the menu and the drag share it. */
 export const canMoveToStage = (task: Task, state: WorkersState): boolean =>
-  task.item.epic === undefined && canDismissError(task, state); // #31: its children decide its stage; the rule would move it back at the next reduction
+  task.item.epic === undefined && !activityOf(state, taskId(task))?.deleting && canDismissError(task, state); // #31: its children decide its stage; the rule would move it back at the next reduction
 
 /** What a workspace's shell (#292) is named by in place of a task's slug: its launch's slug, which the kill effect and the log name. */
 export const LOCAL_SLUG = 'workspace';

@@ -43,7 +43,7 @@ interface OutsideCardProps { task: Task; state: State; isSelected: boolean; onOp
 export function OutsideCard({ task, state, isSelected, onOpen }: OutsideCardProps) {
   const [isTaking, setIsTaking] = useState(false);
   const isNew = taskState(task, state) === 'new';
-  const openActivity = useOpenActivity(task, state);
+  const openActivity = useOpenActivity(task, state, onOpen);
   const onKeyDown = useTaskNavKeys(task, state, onOpen, openActivity);
   const frame = `${task.outOfListing === undefined ? '' : ' border-dashed'}${isSelected ? ' ring-2 ring-ring/35' : ''}`;
   const item = (

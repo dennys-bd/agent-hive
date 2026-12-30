@@ -79,6 +79,18 @@ test('GET /activities/worktrees answers a task with a worktree on disk with its 
   ], 'argv, no shell; nothing for tasks 2 and 3');
 });
 
+test('GET /activities/worktrees?task= answers that task alone, with the uncommitted files of each nested repo; an unknown task answers none (#1393)', async (t) => {
+  const f = await startRows(t, (repo) => [task(1, { worktree: worktreePath(HOST_PATHS, repo, 'hive-1-task') }), task(2, { worktree: worktreePath(HOST_PATHS, repo, 'hive-2-task') })]);
+  await mkdir(join(f.repo, 'docs'), { recursive: true });
+  await mkdir(join(worktreePath(HOST_PATHS, f.repo, 'hive-1-task'), 'docs', '.git'), { recursive: true });
+  const workspaces = workspacesAt(f.repo).map((w) => ({ ...w, nestedRepos: ['docs'] }));
+  const saved = await postJson(`${f.base}/settings`, { ...settingsBody(f.repo), workspaces });
+  assert.equal(saved.status, 200, await saved.text());
+  const one = (id: string): Promise<Response> => hiveFetch(`${f.base}/activities/worktrees?task=${encodeURIComponent(id)}`, { headers: { 'x-hive-ui': '1' } });
+  assert.deepEqual(await (await one('local:1')).json(), [{ itemId: 'local:1', changed: 3, ahead: 2, nested: [{ path: 'docs', uncommitted: 3 }] }]);
+  assert.deepEqual(await (await one('local:9')).json(), []);
+});
+
 test('GET /activities/worktrees leaves out a task git cannot read and still answers the others (#586)', async (t) => {
   const f = await startRows(t, (repo) => [
     task(1, { worktree: worktreePath(HOST_PATHS, repo, 'hive-1-task') }),

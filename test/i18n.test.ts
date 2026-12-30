@@ -112,7 +112,7 @@ test('the flow and stage keys exist in both languages', () => {
   assert.match(MESSAGES.en['settings.stages.exit.actionsHint'], /delete deletes the issue for good/); // #823: the hint shows for a Jira source too
   assert.match(MESSAGES.pt['settings.stages.exit.actionsHint'], /apagar apaga a issue, sem volta/);
   for (const language of ['en', 'pt'] as const) assert.doesNotMatch(MESSAGES[language]['settings.stages.exit.actionsHint'], /GitHub/, language);
-  assert.deepEqual(['archive', 'remove', 'close', 'delete'].map((a) => MESSAGES.pt[`settings.stages.finish.${a}` as keyof typeof MESSAGES.pt]), ['arquivar', 'remover da source', 'concluir', 'apagar'], 'the sai block\'s words (#515)');
+  assert.deepEqual(['archive', 'remove', 'close', 'delete'].map((a) => MESSAGES.pt[`settings.stages.finish.${a}` as keyof typeof MESSAGES.pt]), ['arquivar', 'remover da source', 'fechar', 'apagar'], 'the sai block\'s words (#515)');
 });
 
 test('no copy says board in either language, and no key keeps the board prefix (#703)', () => {

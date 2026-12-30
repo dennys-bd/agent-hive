@@ -1,5 +1,6 @@
 import { withActivity } from './activities.js';
-import { ensureActivity, type Reduced, sourceWrites, withTask } from './reducer-kit.js';
+import { keepRecord } from './record-kit.js';
+import { dropActivity, ensureActivity, keptMarks, type Reduced, sourceWrites, withTask } from './reducer-kit.js';
 import { closeTerminals } from './runs.js';
 import { nothingToDelete, onSource, sourceOf, stageOf } from './tasks.js';
 import { advance } from './transit.js';
@@ -29,3 +30,7 @@ export function startDeleteActivity(given: State, task: Task): Reduced {
     effects: [...closed.effects, ...written.effects, { type: 'deleteActivity', activity: marked, task: started, scope: state.deleteActivity }],
   };
 }
+
+// Delete activity on the state (#629): the records' sessions move to the main repo (or go, under scope.session), then the activity goes and
+// what it kept for the task lands on a fresh one, as main's forget kept it on the task
+export const deleteWork = (state: State, task: Task, activity: Activity): State => keptMarks(dropActivity(keepRecord(state, task, state.deleteActivity), task), task, activity);
