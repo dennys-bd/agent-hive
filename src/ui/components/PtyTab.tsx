@@ -14,9 +14,10 @@ import { followTheme, linkFiles, linkTaskRefs, loadSearch, openRefUrl, terminalK
 
 // activityId: the activity the run is in (#629), what its task references post open-ref for. active: its tab is shown. focused: of a split tab's
 // panes (#641), the one that takes the keyboard; a tab alone always does. isAsleep (#672): the run ended with its session kept; its tail shows
-// dimmed and read-only, and onWake continues it
+// dimmed and read-only, and onWake continues it; without onWake nothing on the pane does (#964). onExit: hasOutput, whether the stream carried any
 interface PtyTabProps {
-  tab: RunTab; activityId?: string; label: string; active: boolean; focused?: boolean; fileLinks: boolean; fontFamily: string; onExit(ptyId: string): void;
+  tab: RunTab; activityId?: string; label: string; active: boolean; focused?: boolean; fileLinks: boolean; fontFamily: string;
+  onExit(ptyId: string, hasOutput: boolean): void;
   isAsleep?: boolean; onWake?(): void;
 }
 interface OpenTerminal { xterm: Terminal; fit: FitAddon; host: HTMLElement; postSize(): void }
@@ -109,7 +110,7 @@ export function PtyTab({ tab, activityId, label, active, focused = true, fileLin
     xterm.open(element);
     setFindTarget({ term: xterm, search });
     terminalPaste(xterm, () => window.hive?.clipboardFiles() ?? Promise.resolve([])); // #843: after open, which gives it its element; outside the viewer, the text
-    const { disconnect, postSize } = connectPty(xterm, ptyId, () => onExit(ptyId)); // before the first fit, so its grid reaches the pty
+    const { disconnect, postSize } = connectPty(xterm, ptyId, (hasOutput) => onExit(ptyId, hasOutput)); // before the first fit, so its grid reaches the pty
     const terminal = { xterm, fit, host: element, postSize };
     open.current = terminal;
     const untrack = trackTerminal(ptyId, xterm);
@@ -167,7 +168,7 @@ export function PtyTab({ tab, activityId, label, active, focused = true, fileLin
       <div ref={host} className="h-full w-full" />
       {find.target && <TerminalFind {...find.target} isOpen={find.isOpen} request={find.request} onClose={find.close} />}
       {/* #672: a click anywhere in a sleeping pane continues its session, a terminal's wakes it (#696); a button, so the keyboard reaches it too */}
-      {isAsleep && <button type="button" aria-label={t(tab.kind === 'terminal' ? 'terminal.wake' : 'session.continue')} className="absolute inset-0 cursor-pointer" onClick={onWake} />}
+      {isAsleep && onWake && <button type="button" aria-label={t(tab.kind === 'terminal' ? 'terminal.wake' : 'session.continue')} className="absolute inset-0 cursor-pointer" onClick={onWake} />}
       <LinkConfirm url={pendingUrl} onClose={() => setPendingUrl(undefined)} />
     </section>
   );
