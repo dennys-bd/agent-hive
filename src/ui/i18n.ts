@@ -369,6 +369,10 @@ const en = {
   'priority.normal.title': 'back to the place its stage and its position in the stage give it',
   'priority.byYou.first': 'prioritized by you',
   'priority.byYou.last': 'deprioritized by you',
+  'pick.next': 'next', // #1394: a task the automation starts as soon as a worker frees; its place follows
+  'pick.title': 'the {nth} the automation starts',
+  'pick.title.drag': 'drag the card within its stage to change it',
+  'pick.title.moves': 'it also changes if another task moves on first',
   'detail.menu.deleteActivity': 'delete activity',
   'detail.copied': 'copied',
   'detail.description': 'description', // #958: the description's heading row
@@ -4823,6 +4827,10 @@ const pt: Record<MessageKey, string> = {
   'priority.normal.title': 'volta ao lugar que a etapa e a posição dela na etapa dão',
   'priority.byYou.first': 'priorizada por você',
   'priority.byYou.last': 'despriorizada por você',
+  'pick.next': 'próxima', // #1394
+  'pick.title': 'a {nth} que a automação começa',
+  'pick.title.drag': 'arraste o card na etapa para mudar',
+  'pick.title.moves': 'muda também se outra tarefa avançar de etapa antes',
   'detail.menu.deleteActivity': 'excluir atividade',
   'detail.copied': 'copiado',
   'detail.description': 'descrição',

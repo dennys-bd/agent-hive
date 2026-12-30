@@ -43,7 +43,7 @@ function isSettingsRequest(value: unknown): boolean {
 
 export function App() {
   const { info, error: settingsError, reload } = useSettingsInfo();
-  const { state, effective, connected, tick } = useHiveState();
+  const { state, effective, picks, connected, tick } = useHiveState();
   // Settings is a full page over the dashboard once configured (#294, #510); the first-run form has no state of its own here.
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsView, setSettingsView] = useState<SettingsView>(); // the footer's editar regras opens Settings on rules, a source's configurar on its detail page
@@ -147,7 +147,7 @@ export function App() {
           <OpenSettingsContext.Provider value={openSettings}>
           <ReviewerContext.Provider value={reviewer}>
             <SignalsContext.Provider value={signalsSettings}>
-              <Dashboard state={state} effective={effective} selected={selected} locale={LOCALE[setup.language]} tick={tick} hasSource={(info.config?.comb.sources.length ?? 0) > 0} fileLinks fontFamily={terminalFontStack(info.config?.terminalFont ?? '')} sources={sources} onSelect={setSelected} onEditRules={() => openSettings({ section: 'rules' })} onAddWorkspace={() => openSettings({ section: 'workspaces' })} onOpenSettings={() => setSettingsOpen(true)} openShortcuts={() => openSettings({ section: 'shortcuts' })} onOpenFlowSettings={() => openSettings({ section: 'flow' })} onNewFlow={() => openSettings({ section: 'flow', newFlow: true })} sidebarsPerView={info.config?.sidebarsPerView} />
+              <Dashboard state={state} effective={effective} picks={picks} selected={selected} locale={LOCALE[setup.language]} tick={tick} hasSource={(info.config?.comb.sources.length ?? 0) > 0} fileLinks fontFamily={terminalFontStack(info.config?.terminalFont ?? '')} sources={sources} onSelect={setSelected} onEditRules={() => openSettings({ section: 'rules' })} onAddWorkspace={() => openSettings({ section: 'workspaces' })} onOpenSettings={() => setSettingsOpen(true)} openShortcuts={() => openSettings({ section: 'shortcuts' })} onOpenFlowSettings={() => openSettings({ section: 'flow' })} onNewFlow={() => openSettings({ section: 'flow', newFlow: true })} sidebarsPerView={info.config?.sidebarsPerView} />
             </SignalsContext.Provider>
           </ReviewerContext.Provider>
           </OpenSettingsContext.Provider>

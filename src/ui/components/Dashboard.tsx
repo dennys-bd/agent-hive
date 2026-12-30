@@ -1,9 +1,10 @@
 import { type ReactNode, useState } from 'react';
-import type { RepoSummary, SidebarsPerView, SourceConfig, SourceSync, EffectiveLimits, State } from '../../types';
+import type { RepoSummary, SidebarsPerView, SourceConfig, SourceSync, EffectiveLimits, NextPicks, State } from '../../types';
 import { repoKey } from '../../repo-host';
 import { behaviourOf } from '../../signals';
 import { HIVE_SOURCE } from '../../tasks';
 import { CreateTargetsContext, createTargetsOf } from '@/lib/create-targets';
+import { PicksContext } from '@/lib/picks';
 import { WorkspaceColorsContext } from '@/lib/workspace-color';
 import { ActivityBar } from '@/components/ActivityBar';
 import { ActivityMenu } from '@/components/ActivityMenu';
@@ -47,7 +48,7 @@ import { FONT_FAMILY } from '@/lib/xterm-setup';
 
 // tick is not read: its only job is to change every RERENDER_MS so elapsed()/relative readings redraw between events.
 export interface DashboardProps {
-  state: State | undefined; effective?: EffectiveLimits; selected?: Selection; locale: string; tick: number; hasSource?: boolean; fileLinks?: boolean; fontFamily?: string; sources?: SourcesNav; onSelect(selection?: Selection): void; onEditRules?(): void; onAddWorkspace?(): void; onOpenSettings?(): void; openShortcuts?(): void; onOpenFlowSettings?(): void; onNewFlow?(): void; // #536: the benchmark base dialog's link to Settings > fluxo; #565: onNewFlow is the tasks sidebar's +, landing on a new flow
+  state: State | undefined; effective?: EffectiveLimits; picks?: NextPicks; selected?: Selection; locale: string; tick: number; hasSource?: boolean; fileLinks?: boolean; fontFamily?: string; sources?: SourcesNav; onSelect(selection?: Selection): void; onEditRules?(): void; onAddWorkspace?(): void; onOpenSettings?(): void; openShortcuts?(): void; onOpenFlowSettings?(): void; onNewFlow?(): void; // #536: the benchmark base dialog's link to Settings > fluxo; #565: onNewFlow is the tasks sidebar's +, landing on a new flow
   sidebarsPerView?: SidebarsPerView; // #821: what each view keeps of its sidebars; absent (the tests' harness): every side shared
 }
 
@@ -55,6 +56,7 @@ export interface DashboardProps {
 const manualSignal = (state: State): EffectiveLimits => ({ signal: state.signal, floor: { signal: 'green' }, signalRules: [], capRules: [], disabledRules: [], stageCaps: {}, stageCapRules: {} });
 
 const NO_SOURCES: SourcesNav = { sources: [], auth: 'cli' }; // no config handed (the tests' harness): only hive
+const NO_PICKS: NextPicks = { places: {}, holds: {} }; // #1394: before the first payload, and in the tests' harness
 
 // A source whose last poll failed says so above the flow (#180, #533), and one in rate-limit backoff says until when, after its error line
 // (#812 decision 11): read against now on every render, and the Dashboard redraws every tick, so a passed wait leaves by itself.
@@ -142,7 +144,7 @@ export function Dashboard(props: DashboardProps) {
   return <CreateTargetsContext.Provider value={createTargetsOf(props.sources ?? NO_SOURCES)}><WorkspaceColorsContext.Provider value={props.state?.workspaceColors ?? NO_COLORS}><TreeHoverHost><DetailSlotProvider><HeaderSlotProvider><DashboardView {...props} /></HeaderSlotProvider></DetailSlotProvider></TreeHoverHost></WorkspaceColorsContext.Provider></CreateTargetsContext.Provider>;
 }
 
-function DashboardView({ state, effective, selected, locale, hasSource, fileLinks, fontFamily, sources, onSelect, onEditRules, onAddWorkspace, onOpenSettings, openShortcuts, onOpenFlowSettings, onNewFlow, sidebarsPerView }: DashboardProps) {
+function DashboardView({ state, effective, picks = NO_PICKS, selected, locale, hasSource, fileLinks, fontFamily, sources, onSelect, onEditRules, onAddWorkspace, onOpenSettings, openShortcuts, onOpenFlowSettings, onNewFlow, sidebarsPerView }: DashboardProps) {
   const repositories = useRepositories();
   const centerNav = useTasksCenter(state, sources, repositories, onSelect); // #571
   const display = useDisplayOptions(); // #574 decision 13, #572 decision 17: one owner for the center and the sidebar's mostrar só esta
@@ -159,36 +161,38 @@ function DashboardView({ state, effective, selected, locale, hasSource, fileLink
           the task's detail (#341) each docked as a tab on the left or the right (a run's terminal is a tab of its activity, redesign 07); the console (#353) a drawer over the center, opened by its chip in the footer (redesign 05). Detalhes is always a tab (#452): App drops a selection whose task went, a render late, and the detail
           shows its empty state meanwhile */}
       {/* #304: the cards hide a CI stage's button while the wait starts on its own, by the reducer's own rule (gateOf's workerless row) */}
-      <WorkerlessContext.Provider value={behaviourOf(limits.signal, state.signals).workerless}>
-        <MainDock
-          showTask={centerNav.goTo}
-          sidebarsPerView={sidebarsPerView}
-          fileLinks={fileLinks ?? false} fontFamily={fontFamily ?? FONT_FAMILY} workspaces={state.workspaces} sourceWorkspaces={state.sourceWorkspaces} liveActivities={state.activities} activityRecords={state.activityRecords} slept={state.slept} stages={state.stages} flows={state.flows} experiments={state.benchmark.experiments} rateLimits={state.rateLimits} onAddWorkspace={onAddWorkspace} openPr={centerNav.openPrUrl} openIssue={centerNav.openIssueUrl} openFlowSettings={onOpenFlowSettings}
-          tasks={state.tasks} workers={state.workers} terminals={state.terminals} selected={selected} onSelect={onSelect} consoleChannels={consoleChannels} pageKey={centerNav.page?.url}
-          // redesign 02 and #225: the signal, the workers, the rules, the shown activity's checkers and problems, the console and shut down; the manual
-          // signal and the worker cap stay in the flow sidebar (redesign 09)
-          footer={(shown, file) => (
-            <Footer
-              state={state} effective={limits} locale={locale} onEditRules={onEditRules} console={<ConsoleChip console={consoleChannels} />}
-              checkers={<Checkers activityId={shown} path={file} />} problems={<ProblemsButton activityId={shown} console={consoleChannels} />}
-            />
-          )}
-          header={(shell) => <><Header shell={shell} state={state} effective={limits} /><RunBand /></>} // #469: the run's band under the header
-          automation={() => <AutomationPanel state={state} effective={effective} sources={sources ?? NO_SOURCES} nav={centerNav} display={display} onNewFlow={onNewFlow} />}
-          search={{ state, effective: limits, openSettings: onOpenSettings, openShortcuts }}
-          newActivity={(dialog) => <StartDialog state={state} {...dialog} />}
-          activityMenu={(task, showFlow, row) => <ActivityMenu task={task} state={state} onShowFlow={showFlow}>{row}</ActivityMenu>}
-          activityBar={(activity, focusedRun, showFlow) => <ActivityBar activity={activity} state={state} focusedRun={focusedRun} onShowFlow={showFlow} />}
-          paneContext={(activity) => activityPane(activity, state)}
-          copySession={(shown, children) => <CopySessionHost state={state} shown={shown}>{children}</CopySessionHost>}
-          detail={(view) => <DetailPanel state={state} selected={selected} locale={locale} isShown={view.isShown} onClose={view.onClose} nav={view.nav} onOpenTask={(taskId) => onSelect({ taskId })} page={view.nav.center === 'automation' ? centerNav.page : undefined} onOpenIssue={centerNav.openIssueUrl} />}
-        >
-          <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-            {hasSource && <SyncErrors syncs={state.syncs} />}
-            <Center state={state} selected={selected} nav={centerNav} repositories={repositories} onSelect={onSelect} stageCaps={limits.stageCaps} sources={sources ?? NO_SOURCES} display={display} />
-          </main>
-        </MainDock>
-      </WorkerlessContext.Provider>
+      <PicksContext.Provider value={{ picks, limits }}>
+        <WorkerlessContext.Provider value={behaviourOf(limits.signal, state.signals).workerless}>
+          <MainDock
+            showTask={centerNav.goTo}
+            sidebarsPerView={sidebarsPerView}
+            fileLinks={fileLinks ?? false} fontFamily={fontFamily ?? FONT_FAMILY} workspaces={state.workspaces} sourceWorkspaces={state.sourceWorkspaces} liveActivities={state.activities} activityRecords={state.activityRecords} slept={state.slept} stages={state.stages} flows={state.flows} experiments={state.benchmark.experiments} rateLimits={state.rateLimits} onAddWorkspace={onAddWorkspace} openPr={centerNav.openPrUrl} openIssue={centerNav.openIssueUrl} openFlowSettings={onOpenFlowSettings}
+            tasks={state.tasks} workers={state.workers} terminals={state.terminals} selected={selected} onSelect={onSelect} consoleChannels={consoleChannels} pageKey={centerNav.page?.url}
+            // redesign 02 and #225: the signal, the workers, the rules, the shown activity's checkers and problems, the console and shut down; the manual
+            // signal and the worker cap stay in the flow sidebar (redesign 09)
+            footer={(shown, file) => (
+              <Footer
+                state={state} effective={limits} locale={locale} onEditRules={onEditRules} console={<ConsoleChip console={consoleChannels} />}
+                checkers={<Checkers activityId={shown} path={file} />} problems={<ProblemsButton activityId={shown} console={consoleChannels} />}
+              />
+            )}
+            header={(shell) => <><Header shell={shell} state={state} effective={limits} /><RunBand /></>} // #469: the run's band under the header
+            automation={() => <AutomationPanel state={state} effective={effective} sources={sources ?? NO_SOURCES} nav={centerNav} display={display} onNewFlow={onNewFlow} />}
+            search={{ state, effective: limits, openSettings: onOpenSettings, openShortcuts }}
+            newActivity={(dialog) => <StartDialog state={state} {...dialog} />}
+            activityMenu={(task, showFlow, row) => <ActivityMenu task={task} state={state} onShowFlow={showFlow}>{row}</ActivityMenu>}
+            activityBar={(activity, focusedRun, showFlow) => <ActivityBar activity={activity} state={state} focusedRun={focusedRun} onShowFlow={showFlow} />}
+            paneContext={(activity) => activityPane(activity, state)}
+            copySession={(shown, children) => <CopySessionHost state={state} shown={shown}>{children}</CopySessionHost>}
+            detail={(view) => <DetailPanel state={state} selected={selected} locale={locale} isShown={view.isShown} onClose={view.onClose} nav={view.nav} onOpenTask={(taskId) => onSelect({ taskId })} page={view.nav.center === 'automation' ? centerNav.page : undefined} onOpenIssue={centerNav.openIssueUrl} />}
+          >
+            <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+              {hasSource && <SyncErrors syncs={state.syncs} />}
+              <Center state={state} selected={selected} nav={centerNav} repositories={repositories} onSelect={onSelect} stageCaps={limits.stageCaps} sources={sources ?? NO_SOURCES} display={display} />
+            </main>
+          </MainDock>
+        </WorkerlessContext.Provider>
+      </PicksContext.Provider>
       <CrashDialog state={state} onSelect={(taskId) => onSelect({ taskId })} />
       <RunModeHost />
     </div>

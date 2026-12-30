@@ -4,7 +4,7 @@ import { emitEditorInstall } from '@/lib/editor-install-events';
 import { emitMachineInstall, emitMachines } from '@/lib/machine-events';
 import { emitPrReviewEvent, emitReadModelEvent, emitReviewEvent, localReview, taskReview } from '@/lib/review-events';
 import { emitTreeEvent } from '@/lib/tree-events';
-import type { EditorInstallEvent, EffectiveLimits, EventsPayload, MachineInstallEvent, MachinesEvent, State } from '../../types.js';
+import type { EditorInstallEvent, EffectiveLimits, EventsPayload, MachineInstallEvent, MachinesEvent, NextPicks, State } from '../../types.js';
 
 const RERENDER_MS = 30_000;
 const isStrings = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === 'string');
@@ -23,9 +23,10 @@ function hearMachines(source: EventSource): void {
 }
 
 /** Owns the EventSource: one State per event, rendered whole. `tick` moves the elapsed() readings between events. */
-export function useHiveState(): { state: State | undefined; effective: EffectiveLimits | undefined; connected: boolean; tick: number } {
+export function useHiveState(): { state: State | undefined; effective: EffectiveLimits | undefined; picks: NextPicks | undefined; connected: boolean; tick: number } {
   const [state, setState] = useState<State>();
   const [effective, setEffective] = useState<EffectiveLimits>();
+  const [picks, setPicks] = useState<NextPicks>(); // #1394
   const [connected, setConnected] = useState(true);
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -36,6 +37,7 @@ export function useHiveState(): { state: State | undefined; effective: Effective
       if ('workers' in payload) { // setup mode sends { configured: false }: nothing to show yet
         setState(payload);
         setEffective(payload.effective);
+        setPicks(payload.picks);
       }
     };
     source.addEventListener('review', (event) => { // a task's review file changed (#591), or a workspace's local one (#344): the panes showing it read it again
@@ -67,5 +69,5 @@ export function useHiveState(): { state: State | undefined; effective: Effective
     const timer = setInterval(() => setTick((n) => n + 1), RERENDER_MS);
     return () => { source.close(); clearInterval(timer); };
   }, []);
-  return { state, effective, connected, tick };
+  return { state, effective, picks, connected, tick };
 }
