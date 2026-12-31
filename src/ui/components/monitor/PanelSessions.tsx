@@ -20,10 +20,20 @@ function colourOf(isShown: boolean, isOnly: boolean): string {
   return isOnly ? 'text-foreground [&_.font-mono]:text-muted-foreground' : 'bg-accent text-foreground [&_.font-mono]:text-soft';
 }
 
+// Not scrollIntoView: it would scroll the monitor's grid as well, to whichever panel's chip changed last
+function bringIntoRow(chip: HTMLElement): void {
+  const row = chip.parentElement;
+  if (row === null) return;
+  const { left, right } = chip.getBoundingClientRect();
+  const edges = row.getBoundingClientRect();
+  if (left < edges.left) row.scrollLeft += left - edges.left;
+  else if (right > edges.right) row.scrollLeft += right - edges.right;
+}
+
 function Chip({ chip, isShown, isOnly, onPick }: ChipProps) {
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (isShown) button.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    if (isShown && button.current !== null) bringIntoRow(button.current);
   }, [isShown]);
   return (
     <button ref={button} type="button" aria-pressed={isShown} onClick={() => onPick(chip)} className={`${CHIP} ${colourOf(isShown, isOnly)}`}>

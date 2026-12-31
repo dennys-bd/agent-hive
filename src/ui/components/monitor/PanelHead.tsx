@@ -14,10 +14,10 @@ interface PanelHeadProps { activity: Activity; workers: Worker[] }
 // The sidebar's own word for a task that waits (#1313), then dormindo, then the status. A wait after an API error says how long is left (#805)
 function wordOf(activity: Activity, workers: Worker[]): StateWord {
   if (activity.kind === 'task' && activity.word !== undefined) return activity.word;
+  if (activity.sleeping) return { text: t('session.sleeping'), className: STATUS_TEXT.empty, dot: STATUS_DOT.empty }; // a commands stage may work meanwhile
   const status = panelStatus(activity);
-  const text = activity.sleeping ? t('session.sleeping') : statusText(status);
   const until = workersIn(workers, activity.activity.id).find((worker) => worker.status === 'backoff')?.backoff?.until;
-  return { text, className: STATUS_TEXT[status], dot: STATUS_DOT[status], ...(status === 'backoff' ? { title: backoffLabel(until, Date.now()) } : {}) };
+  return { text: statusText(status), className: STATUS_TEXT[status], dot: STATUS_DOT[status], ...(status === 'backoff' ? { title: backoffLabel(until, Date.now()) } : {}) };
 }
 
 /** A panel's title row (#964): its workspace, its activity and its status. In a narrow panel the word goes and its dot stays. */

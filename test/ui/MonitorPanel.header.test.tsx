@@ -10,11 +10,8 @@ import { type PanelChip, panelChips } from '@/lib/monitor-panel';
 import { asleepTask, liveTask, localOf, runOf, S1, S2, sessionOf, taskOf, terminalOf } from './monitor-panel-harness';
 
 // A monitor's panel's title row and sessions row (#964)
-const scrolled = vi.fn();
 beforeEach(() => {
   setLanguage('pt');
-  scrolled.mockClear();
-  vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(scrolled);
   vi.stubGlobal('fetch', vi.fn(async () => new Response('[{"name":"hive","branch":"main"}]', { status: 200, headers: { 'content-type': 'application/json' } })));
 });
 afterEach(() => {
@@ -39,6 +36,8 @@ test('the title row: the workspace, the title whole in its tooltip, the status a
 test('a sleeping activity reads dormindo, one with its own word that word, a local activity local (#964)', () => {
   const { rerender } = render(<PanelHead activity={asleepTask('I1', S1)} workers={[]} />);
   expect(screen.getByText('dormindo')).toBeInTheDocument();
+  rerender(<PanelHead activity={{ ...asleepTask('I1', S1), status: 'working' }} workers={[]} />); // a commands stage: the task works, its session sleeps
+  expect(screen.getByTitle('dormindo')).toHaveClass('text-muted-foreground');
   rerender(<PanelHead activity={taskOf('I1', { status: 'external', word: { text: 'aguarda CI', title: '2 checks', className: 'text-external', dot: 'bg-external' } })} workers={[]} />);
   expect(screen.getByTitle('2 checks')).toHaveTextContent('aguarda CI');
   rerender(<PanelHead activity={localOf({ sleeping: true })} workers={[]} />);
@@ -60,10 +59,10 @@ test('below 270px the word leaves the sight and stays for a screen reader; a wor
   expect(screen.getByText('PR aberto')).not.toHaveClass('@max-[270px]:sr-only');
 });
 
-test('the sessions row: a button per chip, the shown one pressed, filled and scrolled into view; a click picks (#964)', async () => {
+test('the sessions row: a button per chip, the shown one pressed and filled; a click picks (#964)', async () => {
   const user = userEvent.setup();
   const onPick = vi.fn();
-  const { rerender } = render(sessions(two, S1, onPick));
+  render(sessions(two, S1, onPick));
   const group = within(screen.getByRole('group', { name: 'sessão exibida' }));
   const [first, second, terminal] = group.getAllByRole('button');
   expect([first, second, terminal].map((chip) => chip.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false']);
@@ -71,11 +70,26 @@ test('the sessions row: a button per chip, the shown one pressed, filled and scr
   expect(terminal).toHaveTextContent('terminal');
   expect(first).toHaveClass('bg-accent');
   expect(second).not.toHaveClass('bg-accent');
-  expect(scrolled.mock.contexts).toEqual([first]);
   await user.click(second);
   expect(onPick.mock.calls.map(([chip]) => (chip as PanelChip).key)).toEqual([S2]);
-  rerender(sessions(two, S2, onPick));
-  expect(scrolled.mock.contexts).toEqual([first, second]);
+});
+
+test('the shown chip is brought into its row by the row\'s own scroll, which moves no ancestor: the monitor\'s grid scrolls too (#964)', () => {
+  const intoView = vi.spyOn(Element.prototype, 'scrollIntoView');
+  // a row 100 wide over three chips of 80, laid out from its scroll
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    if (this.tagName !== 'BUTTON') return new DOMRect(0, 0, 100, 28);
+    const row = this.parentElement!;
+    return new DOMRect([...row.children].indexOf(this) * 80 - row.scrollLeft, 0, 80, 28);
+  });
+  const { rerender } = render(sessions(two, S1));
+  const row = screen.getByRole('group');
+  expect(row.scrollLeft).toBe(0);
+  rerender(sessions(two, 'T1'));
+  expect(row.scrollLeft).toBe(140);
+  rerender(sessions(two, S2));
+  expect(row.scrollLeft).toBe(80);
+  expect(intoView).not.toHaveBeenCalled();
 });
 
 test('a single chip takes no fill, and no chip leaves no group (#964)', () => {
