@@ -9,6 +9,7 @@ import { wordsOf } from './worktree-base.js';
 
 const CALL_LIMIT_MS = 60_000;
 const HTTP_NOT_FOUND = 404;
+const HTTP_SERVER_ERROR = 500; // from here up nothing says whether the host did it: the answer is as good as lost
 const STATUS = /\bHTTP (\d{3})\b/;
 const NO_PERMISSION = new Set([401, 403, HTTP_NOT_FOUND]); // a host hides with 404 what the account may not see
 const UNREACHABLE = /Could not resolve host|Failed to connect|Couldn't connect|Connection (?:timed out|refused|reset)|Operation timed out/i;
@@ -43,7 +44,8 @@ function failureOf(call: RemoteCall, err: unknown): RemoteFailure {
   if (isUnavailable(err)) throw err; // the machine's own refusal, not the host's
   const status = statusOf(err);
   if (status !== undefined && NO_PERMISSION.has(status)) return { code: 'permission' };
-  return status === undefined && !isMissingTool(err) ? { code: 'silent' } : { code: 'refused', words: shown(call, err) };
+  const isLost = status === undefined ? !isMissingTool(err) : status >= HTTP_SERVER_ERROR;
+  return isLost ? { code: 'silent' } : { code: 'refused', words: shown(call, err) };
 }
 
 /** The account itself, then what it can create in. */

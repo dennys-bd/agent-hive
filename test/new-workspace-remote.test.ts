@@ -87,6 +87,8 @@ test('each failure of the creation has its code (#1400)', async () => {
   assert.deepEqual(await codeOf(http(404), lost()), { failure: { code: 'silent' } });
   assert.deepEqual(await codeOf([http(404), { id: 1 }], lost(), empty), done, 'created by the request that lost its answer');
   assert.deepEqual(await codeOf([http(404), { id: 1 }], lost(), full), { failure: { code: 'silent' } });
+  assert.deepEqual(await codeOf([http(404), { id: 1 }], http(502), empty), done, 'a gateway that failed after the host created it');
+  assert.deepEqual(await codeOf(http(404), http(503)), { failure: { code: 'silent' } });
   assert.deepEqual(await codeOf({ id: 1 }, {}, empty, true), done);
   assert.deepEqual(await codeOf({ id: 1 }, {}, full, true), { failure: { code: 'taken' } });
   assert.deepEqual(await codeOf(lost(), {}), { failure: { code: 'silent' } });
