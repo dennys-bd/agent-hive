@@ -154,7 +154,7 @@ function activitiesPanel({ activities, selection, layouts, nav, openRun, ...rest
 const shownIdOf = (selection: ActivitySelection): string | undefined => (selection.center === 'activities' ? selection.current?.activity.id : undefined);
 
 interface CenterArgs {
-  activities: Activity[]; selection: ActivitySelection; layouts: CenterLayouts; fileLinks: boolean; fontFamily: string; flow: ReactNode; home: ReactNode; console?: ConsoleChannels; pane?: PaneContext;
+  activities: Activity[]; selection: ActivitySelection; layouts: CenterLayouts; fileLinks: boolean; fontFamily: string; flow: ReactNode; home: ReactNode; onNewActivity(workspace: string): void; console?: ConsoleChannels; pane?: PaneContext;
   openProblem?(activityId: string, path: string, at: FileAt): void; // #225: a problem of the drawer's list, opened in its activity
   views?: ReactNode; // #313, #461, #963: the plugins, benchmark and monitor views' centres; the first two null under the others, the monitor's mounted and empty
 }
@@ -169,7 +169,7 @@ export const useIsFlowShown = (): boolean => useContext(FlowShownContext);
 // What the center shows (#458): the flow always, hidden and inert under Atividades so it keeps its stages' pages, scroll and search
 // (#596); beside it, under Atividades, the picked activity's layout or Home with none picked. Keyed by task, so another activity starts
 // with fresh drag state and its own terminals. The wrapper swaps `hidden` for `flex` because Tailwind's display class beats [hidden].
-function centerView({ selection, layouts, fileLinks, fontFamily, flow, home, pane, views }: CenterArgs): ReactNode {
+function centerView({ selection, layouts, fileLinks, fontFamily, flow, home, onNewActivity, pane, views }: CenterArgs): ReactNode {
   const { current } = selection;
   const isFlow = selection.center === 'automation';
   const flowView = (
@@ -180,7 +180,7 @@ function centerView({ selection, layouts, fileLinks, fontFamily, flow, home, pan
   // one fragment in every view: the flow keeps its place in the tree, so switching does not remount it
   const activityView = selection.center !== 'activities' ? null : current === undefined
     ? home
-    : <ActivityCenter key={activityKey(current)} activity={current} layout={layouts.layout} ops={layouts} fileLinks={fileLinks} fontFamily={fontFamily} pane={pane} onMove={windowMove(layouts)} onOpenRun={(ptyId) => selection.openRun(activityKey(current), ptyId)} />;
+    : <ActivityCenter key={activityKey(current)} activity={current} layout={layouts.layout} ops={layouts} fileLinks={fileLinks} fontFamily={fontFamily} pane={pane} onMove={windowMove(layouts)} onOpenRun={(ptyId) => selection.openRun(activityKey(current), ptyId)} onNewActivity={onNewActivity} />;
   return <>{flowView}{activityView}{views}</>;
 }
 
@@ -360,7 +360,7 @@ export function MainDock(props: MainDockProps) {
     id: 'automation', title: t('dock.automation'), ownHeader: true, body: <FlowShownContext.Provider value={isFlow}>{automation(open)}</FlowShownContext.Provider>,
   }];
   const benchmark = useBenchmarkDock({ isShown: selection.center === 'benchmark', experiments: props.experiments ?? NO_EXPERIMENTS, workspaces, activate, rateLimits: props.rateLimits, slots: { openFlowSettings: props.openFlowSettings } }); // #461: the fifth view
-  const monitor = useMonitorDock({ isShown: selection.center === 'monitor', activities, sideTab }); // #963: the third view
+  const monitor = useMonitorDock({ isShown: selection.center === 'monitor', activities, sideTab, workers, fontFamily, fileLinks, showTask: showFlow }); // #963: the third view
   const viewRight = selection.center === 'monitor' ? monitor.right : selection.center === 'plugins' ? plugins.right : selection.center === 'benchmark' ? benchmark.right : undefined;
   const panels: DockPanel[] = [
     // First in the list, as in PANELS: the tab a shared side opens on (#457, #746)
@@ -379,7 +379,7 @@ export function MainDock(props: MainDockProps) {
       <DockBody rail={hasHeader ? { center: selection.center, onView: activateTab, hasWaiting, onOpenShortcuts: () => runShortcut('shortcutMap'), onOpenSettings: search?.openSettings } : undefined}>
         <DockFrame layout={frameLayout} shown={shown} panels={panels} onActivate={activateTab} onResize={dock.resize} onClose={close}>
           <ConsoleChannelsContext.Provider value={consoleChannels}>
-            <CenterWithConsole activities={activities} selection={selection} layouts={layouts} fileLinks={fileLinks} fontFamily={fontFamily} flow={children} home={home} console={consoleChannels} pane={pane} openProblem={openFileOf} views={<>{monitor.center}{plugins.center}{benchmark.center}</>} />
+            <CenterWithConsole activities={activities} selection={selection} layouts={layouts} fileLinks={fileLinks} fontFamily={fontFamily} flow={children} home={home} onNewActivity={openNewActivity} console={consoleChannels} pane={pane} openProblem={openFileOf} views={<>{monitor.center}{plugins.center}{benchmark.center}</>} />
           </ConsoleChannelsContext.Provider>
         </DockFrame>
       </DockBody>

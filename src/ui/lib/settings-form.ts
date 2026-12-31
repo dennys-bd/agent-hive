@@ -13,9 +13,9 @@ import { EMPTY_JIRA, type JiraDraft, jiraDraft, jiraProblem } from './settings-j
 import { endDraft, endFrom } from './settings-end.js';
 import { type EditorDraft, editorDraft, editorFrom, editorProblem } from './settings-format.js';
 import { type NestedRepoDraft, nestedPaths } from './settings-nested.js';
-import { nextWorkspaceColor } from './workspace-color.js';
+import { nextWorkspaceColor } from '../../workspace-color.js';
 import { switchAtId, switchAtName } from './settings-epics.js';
-import type { SettingsSection } from './settings-sections.js';
+import type { SettingsSection, SettingsView } from './settings-sections.js';
 import { isMac } from './shortcut-bindings.js';
 import { type FlowScope, type SourceTaskPropsDraft, emptyTaskProps, sourceTaskPropsProblem, taskPropsDraft, taskPropsFrom } from './setup-source-task-props.js';
 import { type CommandDraft, commandDraft, commandFrom, commandsProblem, type EnvRowDraft, envFrom, envRows } from './settings-commands.js';
@@ -92,12 +92,15 @@ export interface SettingsProblem { section: SettingsSection; message: string; tr
 
 const DEFAULT_OWNER = '@me';
 export const emptyWorkspace = (rows: readonly { color: string }[] = []): WorkspaceDraft => ({ id: crypto.randomUUID(), name: '', savedName: '', path: '', env: [], setup: '', setupTimeout: '', teardown: '', teardownTimeout: '', fork: null, baseBranch: '', maxWorkers: '', memoryCap: String(MEMORY_CAP_DEFAULT), color: nextWorkspaceColor(rows), nestedRepos: [], notNestedRepos: [], benchmarkPrIn: BENCHMARK_PR_IN_NEW, machine: LOCAL_MACHINE });
-const workspaceDraft = (p: Workspace): WorkspaceDraft => ({
+export const workspaceDraft = (p: Workspace): WorkspaceDraft => ({
   ...emptyWorkspace(), name: p.name, savedName: p.name, path: p.path, env: envRows(p.env),
   setup: p.setup ?? '', setupTimeout: p.setupTimeout ?? '', teardown: p.teardown ?? '', teardownTimeout: p.teardownTimeout ?? '',
   fork: p.fork, baseBranch: p.baseBranch ?? '', maxWorkers: p.maxWorkers === undefined ? '' : String(p.maxWorkers), memoryCap: String(p.memoryCap), color: p.color, benchmarkPrIn: p.benchmarkPrIn, machine: p.machine,
   nestedRepos: p.nestedRepos.map((path) => ({ id: crypto.randomUUID(), path })), notNestedRepos: p.notNestedRepos,
 });
+/** #1400: the draft with a folder the user asked to add as it is: a row like the ones "add folder" makes, not saved yet. */
+export const withFolder = (draft: SettingsDraft, folder: SettingsView['folder']): SettingsDraft =>
+  (folder === undefined ? draft : { ...draft, workspaces: [...draft.workspaces, { ...emptyWorkspace(draft.workspaces), ...folder }] });
 // A first setup's one row: the folder the Hive started in, named after it (#202, #179), else empty. As if typed (#1327): a proposed WSL UNC
 // folder is one to place, not a switch turned off.
 const proposedRow = (path?: string): WorkspaceDraft => (path === undefined ? emptyWorkspace() : edited({ ...emptyWorkspace(), name: workspaceNameFor(path) }, path));
@@ -330,12 +333,10 @@ const workspaceFrom = (p: WorkspaceDraft): SettingsWorkspace => ({
   color: p.color, // #78: always sent; the parser requires it
   benchmarkPrIn: p.benchmarkPrIn, // #477: always sent; the parser requires it
   ...(p.machine === undefined ? {} : { machine: p.machine }), // #931; #1327: absent, the server places the folder
-  ...(p.baseBranch.trim() === '' ? {} : { baseBranch: p.baseBranch.trim() }),
-  ...(p.maxWorkers.trim() === '' ? {} : { maxWorkers: Number(p.maxWorkers.trim()) }), // #1401: no key clears the limit; 0 is one
+  ...(p.baseBranch.trim() === '' ? {} : { baseBranch: p.baseBranch.trim() }), ...(p.maxWorkers.trim() === '' ? {} : { maxWorkers: Number(p.maxWorkers.trim()) }), // #1401: no key clears the limit; 0 is one
   ...(p.setup.trim() === '' ? {} : { setup: p.setup }),
   ...(p.setupTimeout.trim() === '' ? {} : { setupTimeout: p.setupTimeout.trim() }),
-  ...(p.teardown.trim() === '' ? {} : { teardown: p.teardown }),
-  ...(p.teardownTimeout.trim() === '' ? {} : { teardownTimeout: p.teardownTimeout.trim() }),
+  ...(p.teardown.trim() === '' ? {} : { teardown: p.teardown }), ...(p.teardownTimeout.trim() === '' ? {} : { teardownTimeout: p.teardownTimeout.trim() }),
 });
 
 export function toSettingsBody(draft: SettingsDraft): SettingsBody {

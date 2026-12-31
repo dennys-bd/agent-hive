@@ -15,6 +15,7 @@ import type { Protocol } from '@/hooks/use-protocol';
 import type { VariableForms } from '@/hooks/use-variable-forms';
 import type { Variables } from '@/hooks/use-variables';
 import { LOCALE, t } from '@/i18n';
+import { openNewWorkspace } from '@/lib/new-workspace';
 import { AgentModelsContext, offeredAgents } from '@/lib/agent-settings';
 import { agentModelsFrom } from '@/lib/settings-agents';
 import type { SettingEntry } from '@/lib/settings-search';
@@ -69,11 +70,16 @@ export function SectionContent({ section, error, source, ...props }: SectionCont
   );
 }
 
-// + workspace lives on the heading row, as in the design, not under the last card.
-function headingAction(section: SettingsSection, { draft, onChange, variables, forms }: Pick<SectionContentProps, 'draft' | 'onChange' | 'variables' | 'forms'>): ReactNode {
+// The two ways to a workspace live on the heading row, as in the design, not under the last card.
+function headingAction(section: SettingsSection, { draft, info, onChange, variables, forms }: Pick<SectionContentProps, 'draft' | 'info' | 'onChange' | 'variables' | 'forms'>): ReactNode {
   if (section === 'variables') return <Button type="button" id={ADD_VARIABLE} variant="outline" size="sm" disabled={variables.read === undefined} onClick={() => forms.show('')}>{t('variables.add')}</Button>;
   if (section !== 'workspaces') return undefined;
-  return <Button type="button" variant="outline" size="sm" onClick={() => onChange({ workspaces: [...draft.workspaces, emptyWorkspace(draft.workspaces)] })}>{t('settings.workspaces.add')}</Button>;
+  return (
+    <div className="flex shrink-0 gap-2">
+      <Button type="button" variant="outline" size="sm" onClick={() => onChange({ workspaces: [...draft.workspaces, emptyWorkspace(draft.workspaces)] })}>{t('settings.workspaces.addFolder')}</Button>
+      {info.configured && <Button type="button" variant="outline" size="sm" onClick={openNewWorkspace}>{t('workspace.newEmpty')}</Button>}
+    </div>
+  );
 }
 
 // One component per section (#510); #511–#516 swap these one by one. flow carries what only the flow section needs (#514).

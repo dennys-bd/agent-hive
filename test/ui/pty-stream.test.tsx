@@ -61,6 +61,27 @@ test('a close the page did not ask for (the pty exited, a refused or dropped soc
   expect([torn.socket.closed, torn.onExit.mock.calls.length]).toEqual([true, 0]);
 });
 
+test('a close says whether output came: not with no frame nor with an empty replay, yes after a frame that was not empty (#964)', () => {
+  const silent = connect();
+  silent.socket.open();
+  silent.socket.end();
+  expect(silent.onExit).toHaveBeenCalledWith(false);
+  resetFakes();
+  const empty = connect();
+  empty.socket.open();
+  empty.socket.receive('');
+  empty.socket.end();
+  expect(empty.onExit).toHaveBeenCalledWith(false);
+  resetFakes();
+  const loud = connect();
+  loud.socket.open();
+  loud.socket.receive('');
+  loud.socket.receive('hi');
+  loud.socket.receive('');
+  loud.socket.end();
+  expect(loud.onExit).toHaveBeenCalledWith(true);
+});
+
 test('a single resize is not sent before it settles, and is sent once RESIZE_SETTLE_MS has passed (#451)', () => {
   const { term, socket } = connect();
   socket.open();

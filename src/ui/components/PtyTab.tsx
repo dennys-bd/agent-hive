@@ -12,12 +12,17 @@ import { connectPty } from '@/lib/pty-stream';
 import { linkHandler, openLink } from '@/lib/trusted-links';
 import { followTheme, linkFiles, linkTaskRefs, loadSearch, openRefUrl, terminalKeys, terminalPaste, trackTerminal } from '@/lib/xterm-setup';
 
+/** The keyboard of a terminal in a monitor's panel (#964). request grows each time the user asks for a panel; takeKeys grants it once. Without
+ * a grant the terminal never takes the DOM focus: a key typed as the panels move by themselves must not reach another session. */
+export interface PanelKeys { isFocused: boolean; request: number; takeKeys(): boolean }
+
 // activityId: the activity the run is in (#629), what its task references post open-ref for. active: its tab is shown. focused: of a split tab's
 // panes (#641), the one that takes the keyboard; a tab alone always does. isAsleep (#672): the run ended with its session kept; its tail shows
-// dimmed and read-only, and onWake continues it
+// dimmed and read-only, and onWake continues it; without onWake nothing on the pane does (#964). onExit: hasOutput, whether the stream carried any
 interface PtyTabProps {
-  tab: RunTab; activityId?: string; label: string; active: boolean; focused?: boolean; fileLinks: boolean; fontFamily: string; onExit(ptyId: string): void;
-  isAsleep?: boolean; onWake?(): void;
+  tab: RunTab; activityId?: string; label: string; active: boolean; focused?: boolean; fileLinks: boolean; fontFamily: string;
+  onExit(ptyId: string, hasOutput: boolean): void;
+  isAsleep?: boolean; onWake?(): void; panel?: PanelKeys;
 }
 interface OpenTerminal { xterm: Terminal; fit: FitAddon; host: HTMLElement; postSize(): void }
 type FitView = Pick<OpenTerminal, 'fit' | 'host'>;
@@ -46,6 +51,32 @@ export function fitOnResize(view: FitView, postSize: () => void): ResizeObserver
 
 // A sleeping run's pane (#672), as the user's design draws it: the transcript at .45, its colours grey too
 const SLEEPING_OPACITY = 0.45;
+
+// xterm draws no cursor until its first DOM focus or a change of screen buffer, so a panel never focused would have none (#964). Leaving the
+// alternate screen a new terminal is not in changes nothing else
+const INIT_CURSOR = '\x1b[?47l';
+
+// The cursor without the DOM focus: none on a run that ended (#672), solid in the monitor's focused panel, whose keyboard may be in a sidebar (#964)
+type IdleCursor = 'none' | 'block' | 'outline';
+function idleCursor(isAsleep: boolean, panel: PanelKeys | undefined): IdleCursor {
+  if (isAsleep) return 'none';
+  return panel?.isFocused ? 'block' : 'outline';
+}
+
+// A panel's live terminal takes the DOM focus on a request it is granted, one pending as it mounts included, and gives it up when the panel
+// loses the focus, or the keys would go on reaching the panel left behind (#964). Outside a panel it does nothing
+function usePanelKeys(open: RefObject<OpenTerminal | undefined>, panel: PanelKeys | undefined, isAsleep: boolean): void {
+  const isFocused = panel?.isFocused;
+  const request = panel?.request;
+  const takeKeys = panel?.takeKeys;
+  useEffect(() => {
+    if (request === undefined || takeKeys === undefined || !isFocused || isAsleep || open.current === undefined) return;
+    if (takeKeys()) open.current.xterm.focus();
+  }, [open, request, takeKeys, isFocused, isAsleep]);
+  useEffect(() => {
+    if (isFocused === false) open.current?.xterm.blur();
+  }, [open, isFocused]);
+}
 
 /** What a tab's task references need from the flow (#588): the prefixes a PREFIX-N may use, and what opens a task's panel. */
 export interface TaskRefs { prefixes: readonly string[]; openTask(taskId: string): void }
@@ -80,11 +111,14 @@ const atOf = (line?: number, col?: number): FileAt | undefined => (line === unde
  * mounted and hidden while another tab shows, so its stream and screen survive a switch. The stream's exit, or a route that no longer knows
  * the run, closes the tab. A link to an untrusted host waits in LinkConfirm (#404).
  * The find binding opens the tab's own find bar (#12), which keeps its query while the tab is hidden. */
-export function PtyTab({ tab, activityId, label, active, focused = true, fileLinks, fontFamily, onExit, isAsleep = false, onWake }: PtyTabProps) {
+export function PtyTab({ tab, activityId, label, active, focused = true, fileLinks, fontFamily, onExit, isAsleep = false, onWake, panel }: PtyTabProps) {
   const host = useRef<HTMLDivElement>(null);
   const open = useRef<OpenTerminal | undefined>(undefined);
   const font = useRef(fontFamily); // the latest font (#376), read when the terminal is created: a font change alone never recreates it
   const asleep = useRef(isAsleep); // read when the terminal is created, as the font is (#672)
+  const isInPanel = panel !== undefined;
+  const cursor = idleCursor(isAsleep, panel);
+  const latestCursor = useRef(cursor); // read when the terminal is created too (#964)
   const [pendingUrl, setPendingUrl] = useState<string>(); // an untrusted http(s) link the user clicked (#404)
   const { ptyId } = tab;
   const fileKey = tab.task ?? (tab.project === undefined ? undefined : localKey(tab.project)); // the activity its file links open in (#590, #717)
@@ -100,16 +134,17 @@ export function PtyTab({ tab, activityId, label, active, focused = true, fileLin
     const xterm = new Terminal({
       fontFamily: font.current, cursorBlink: true, macOptionClickForcesSelection: true, linkHandler: linkHandler(setPendingUrl),
       allowProposedApi: true, // #12: the find bar's highlights are xterm decorations, still proposed API
-      disableStdin: asleep.current, cursorInactiveStyle: asleep.current ? 'none' : 'outline', // #672: no key reaches a run that ended
+      disableStdin: asleep.current, cursorInactiveStyle: latestCursor.current, // #672: no key reaches a run that ended
     });
     terminalKeys(xterm, onFind);
     const fit = new FitAddon();
     xterm.loadAddon(fit);
     const search = loadSearch(xterm);
     xterm.open(element);
+    if (isInPanel) xterm.write(INIT_CURSOR);
     setFindTarget({ term: xterm, search });
     terminalPaste(xterm, () => window.hive?.clipboardFiles() ?? Promise.resolve([])); // #843: after open, which gives it its element; outside the viewer, the text
-    const { disconnect, postSize } = connectPty(xterm, ptyId, () => onExit(ptyId)); // before the first fit, so its grid reaches the pty
+    const { disconnect, postSize } = connectPty(xterm, ptyId, (hasOutput) => onExit(ptyId, hasOutput)); // before the first fit, so its grid reaches the pty
     const terminal = { xterm, fit, host: element, postSize };
     open.current = terminal;
     const untrack = trackTerminal(ptyId, xterm);
@@ -128,23 +163,28 @@ export function PtyTab({ tab, activityId, label, active, focused = true, fileLin
       xterm.dispose();
       open.current = undefined;
     };
-  }, [ptyId, fileKey, refLinks, fileLinks, onExit, taskRefs, files, onFind, setFindTarget]);
+  }, [ptyId, fileKey, refLinks, fileLinks, onExit, taskRefs, files, onFind, setFindTarget, isInPanel]);
   // The tab the user turns to (#808): fitted and its grid posted at once, past the resize debounce, so its pty follows the view in front;
-  // the host drops a grid the pty already has. A mount already active and focused posts here too.
+  // the host drops a grid the pty already has. A mount already active and focused posts here too. A panel's terminal takes no focus by itself
+  // (usePanelKeys), and its first shown fit posts its grid
   useEffect(() => {
     const current = open.current;
-    if (!active || !focused || isAsleep || current === undefined) return;
+    if (isInPanel || !active || !focused || isAsleep || current === undefined) return;
     current.xterm.focus();
     if (fitShown(current)) current.postSize();
-  }, [active, focused, isAsleep]);
+  }, [isInPanel, active, focused, isAsleep]);
+  usePanelKeys(open, panel, isAsleep);
   // A run that falls asleep while shown (#672): its terminal turns read-only in place, its screen kept
   useEffect(() => {
     asleep.current = isAsleep;
     const xterm = open.current?.xterm;
-    if (xterm === undefined) return;
-    xterm.options.disableStdin = isAsleep;
-    xterm.options.cursorInactiveStyle = isAsleep ? 'none' : 'outline';
+    if (xterm !== undefined) xterm.options.disableStdin = isAsleep;
   }, [isAsleep]);
+  useEffect(() => {
+    latestCursor.current = cursor;
+    const xterm = open.current?.xterm;
+    if (xterm !== undefined) xterm.options.cursorInactiveStyle = cursor;
+  }, [cursor]);
   // A font saved in Settings (#376) reaches the open terminal in place, its screen and stream kept; the refit changes the grid for the new
   // cell size, and connectPty sends it.
   useEffect(() => {
@@ -167,7 +207,7 @@ export function PtyTab({ tab, activityId, label, active, focused = true, fileLin
       <div ref={host} className="h-full w-full" />
       {find.target && <TerminalFind {...find.target} isOpen={find.isOpen} request={find.request} onClose={find.close} />}
       {/* #672: a click anywhere in a sleeping pane continues its session, a terminal's wakes it (#696); a button, so the keyboard reaches it too */}
-      {isAsleep && <button type="button" aria-label={t(tab.kind === 'terminal' ? 'terminal.wake' : 'session.continue')} className="absolute inset-0 cursor-pointer" onClick={onWake} />}
+      {isAsleep && onWake && <button type="button" aria-label={t(tab.kind === 'terminal' ? 'terminal.wake' : 'session.continue')} className="absolute inset-0 cursor-pointer" onClick={onWake} />}
       <LinkConfirm url={pendingUrl} onClose={() => setPendingUrl(undefined)} />
     </section>
   );

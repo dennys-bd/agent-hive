@@ -14,6 +14,9 @@ interface HiveWindow {
   focusTab(activity: string, key: string): Promise<boolean>;
   // Main window only (#552): every tab out in this main window's detached windows, by activity and ref, never a carry
   detachedTabs(): Promise<import('./tab-carry.js').MovedTab[]>;
+  // Main window only (#964): window:detachedChanged, at each change of the detached windows' tabs, with no payload: ask detachedTabs again.
+  // Nothing is held before the page subscribes, since it asks then. Returns the unsubscribe, which clears only its own callback.
+  onDetachedChanged(callback: () => void): () => void;
   // Detached window only (#552): each window:open main sends, held until the page subscribes; untrusted IPC, so the page checks it with
   // parseMovedTab. A later call replaces the callback
   onOpen(callback: (tab: unknown) => void): void;

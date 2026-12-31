@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomInt } from 'node:crypto';
+import type { RunSpec } from '../../src/machine.js';
 import { isRunning, openPty, realWsl, shellSpec, within } from './real-wsl.js';
 
 const PTY_MS = 10_000;
@@ -44,6 +45,16 @@ test('after kill of a pty whose shell ran a marked sleep, pgrep -f of the marker
   const marker = `sleep ${randomInt(600_000, 700_000)}`;
   const run = await openPty(t, machine, shellSpec('wsl948kill', await freshDir(), `${marker}; :`));
   await within(PTY_MS, () => isRunning(machine, marker), 'the marked run inside the distro');
+  await run.kill();
+  await within(PTY_MS, async () => !(await isRunning(machine, marker)), 'no marked process left inside the distro');
+});
+
+test('stopping a command leaves neither its shell nor its nohup child alive inside the distro (#971)', async (t) => {
+  const { machine, freshDir } = realWsl(t);
+  const marker = `sleep ${randomInt(700_000, 800_000)}`; // in the shell's line and in both sleeps', as above
+  const spec: RunSpec = { ...shellSpec('wsl971stop', await freshDir(), ''), run: { command: `nohup ${marker} >/dev/null 2>&1 & ${marker}; :`, env: {}, endTree: true } };
+  const run = await openPty(t, machine, spec);
+  await within(PTY_MS, () => isRunning(machine, `^${marker}`), 'a marked sleep inside the distro');
   await run.kill();
   await within(PTY_MS, async () => !(await isRunning(machine, marker)), 'no marked process left inside the distro');
 });

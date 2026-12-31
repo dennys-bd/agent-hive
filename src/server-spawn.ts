@@ -11,6 +11,7 @@ import { type PrepareHooks, runTaskSetup } from './task-setup.js';
 import { withReused } from './worktree-setup.js';
 import { branchFor, inFlow, LOCAL_SLUG, slugFor } from './tasks.js';
 import { taskWorkspace, noWorkspaceReason, workspaceByName, requireWorkspace } from './config.js';
+import type { CommandRunStore } from './command-runs.js';
 import { commandChannel, type ConsoleStore } from './console.js';
 import { feedConsole } from './console-feed.js';
 import { workspaceProtocolPaths, type ProtocolPaths } from './hooks-settings.js';
@@ -76,6 +77,7 @@ export interface SpawnerDeps {
   isLive(ptyId: string): boolean; // the worker still holds this run (#299): a Stop during the setup freed it
   ptys: Pick<PtyHost, 'has' | 'subscribe' | 'adopt'>; // a run command's output (#353) and a worktree setup's (#351) reach the console through the pty host
   consoleStore: Pick<ConsoleStore, 'begin' | 'append' | 'end'>;
+  commandRuns: Pick<CommandRunStore, 'begin' | 'end'>; // #971: what GET /command-runs lists
   language(): Language; // #946: the words of a refusal on a distro: the config's language, else the system's
   home: string; // #696: where a terminal's ring lives (its history is the machine's, #947); #797: the protocol files
   facts?: Pick<FactLog, 'write'>; // #742: the worktree setup's worktree.step
@@ -140,7 +142,7 @@ async function stageLaunch({ worker, stage }: SpawnEffect, config: Runtime['conf
 }
 
 export function createRunSpawner(deps: SpawnerDeps): RunSpawner {
-  const { pool, log, dispatch, exitOf, fail, isLive, ptys, consoleStore, home, facts, plugin, externalMcp, machineFor, runAccounts } = deps;
+  const { pool, log, dispatch, exitOf, fail, isLive, ptys, consoleStore, commandRuns, home, facts, plugin, externalMcp, machineFor, runAccounts } = deps;
   const setups = new Map<string, AbortController>(); // the worktree setups in flight, by run (#351): what a Stop's kill aborts
   // What the pool answers for any run: the exit frees it, a kill / focus failure reaches the bar, a start that never happened frees it too.
   const handlers = (ptyId: string, slug: string) => ({
@@ -352,12 +354,19 @@ export function createRunSpawner(deps: SpawnerDeps): RunSpawner {
     const where = found ? { cwd: startDir, env } : await keptLaunch(machine, terminal, startDir, env); // a command's run is never kept (#696)
     pool.start({
       ptyId, machine,
-      spec: { ptyId, slug: workSlug(activity, task), workspace: workspace.name, terminal: true, ...where, ...sized(size), ...(found ? { run: { command: found.command, env: found.env } } : {}) },
+      spec: { ptyId, slug: workSlug(activity, task), workspace: workspace.name, terminal: true, ...where, ...sized(size), ...(found ? { run: { command: found.command, env: found.env, endTree: true as const } } : {}) },
       ...handlers(ptyId, workSlug(activity, task)),
     });
     await launched(ptyId);
+    if (!found) return;
     // A run command's output goes to its console channel (#353); its timeout (#511) stops it the way its Stop does, through the reducer's kill
-    if (found) feedConsole({ ptys, consoleStore }, commandChannel(workspace.name, found.name), ptyId, { label: `#${task.item.id}`, timeout: found.timeout, onTimeout: () => void dispatch({ type: 'stop', ptyId }) });
+    const channel = commandChannel(workspace.name, found.name);
+    const isFed = feedConsole({ ptys, consoleStore }, channel, ptyId, {
+      label: `#${task.item.id}`, timeout: found.timeout, onTimeout: () => void dispatch({ type: 'stop', ptyId }),
+      onEnd: (exitCode, isStopped) => commandRuns.end(ptyId, exitCode, isStopped),
+    });
+    // #971: the console's begin and end send the page its event first, and the fact follows in the same tick: a page that rereads on it finds it
+    if (isFed) commandRuns.begin({ activityId: activity.id, name: found.name, ptyId, channelId: channel.id });
   }
 
   // A local activity's terminal (#292): the user's shell in the workspace's main checkout, on whatever branch is checked out there, with no

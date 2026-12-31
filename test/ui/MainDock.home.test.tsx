@@ -1,9 +1,11 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { MainDock, type MainDockProps } from '@/components/MainDock';
 import { setLanguage } from '@/i18n';
 import { type DockLayout, inEveryView } from '@/lib/dock-layout';
+import { openNewWorkspace, resetNewWorkspace, startCreation } from '@/lib/new-workspace';
+import { askForWorkspace } from '@/lib/open-workspace';
 import { readView, resetViewState } from '@/lib/view-state';
 import type { Task, Terminal } from '../../src/types';
 import { stateOf } from './search-fixtures';
@@ -193,4 +195,16 @@ test('picking a sleeping activity wakes nothing, though its stored layout names 
   toHome();
   fireEvent.click(within(screen.getByRole('navigation', { name: 'Atividades' })).getByRole('button', { name: /#1 Task A/ }));
   expect(posts().filter((url) => url.includes('/open') || url.includes('/wake'))).toEqual([]);
+});
+
+test('a new workspace\'s home starts its first activity in that workspace, not in the first of the list (#1400)', async () => {
+  const user = userEvent.setup();
+  const newActivity = vi.fn(() => null);
+  render(<Home workspaces={['hive', 'api']} tasks={[]} newActivity={newActivity} />);
+  await act(async () => { openNewWorkspace(); startCreation({ name: 'api', parent: '/', machine: 'local' }); });
+  act(() => { askForWorkspace('api'); });
+  const home = (await screen.findByRole('heading', { name: 'api está pronto' })).closest('section') as HTMLElement;
+  await user.click(within(home).getByRole('button', { name: /^nova atividade/ }));
+  expect(newActivity).toHaveBeenCalledWith(expect.objectContaining({ workspace: 'api' }));
+  act(() => { resetNewWorkspace(); });
 });

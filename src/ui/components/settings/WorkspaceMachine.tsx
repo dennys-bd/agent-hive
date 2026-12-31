@@ -53,7 +53,8 @@ export function WslSwitch({ ref, row, name, facts, onTurn }: WslSwitchProps) {
 type Tone = 'plain' | 'bad' | 'slow';
 const ICON: Record<Exclude<Tone, 'plain'>, string> = { bad: 'text-destructive', slow: 'text-waiting' };
 
-function Line({ tone = 'plain', children }: { tone?: Tone; children: ReactNode }) {
+/** One line under a folder, with its icon when it is a problem. A new workspace's dialog draws its own with it (#1400). */
+export function Line({ tone = 'plain', children }: { tone?: Tone; children: ReactNode }) {
   return (
     <div className={`flex items-start gap-1.5 text-xs leading-4 ${tone === 'plain' ? 'text-muted-foreground' : 'text-foreground'}`}>
       {tone !== 'plain' && <CircleAlertIcon aria-hidden="true" className={`mt-px size-3.5 shrink-0 ${ICON[tone]}`} />}

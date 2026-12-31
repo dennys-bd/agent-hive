@@ -5,25 +5,13 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { Settings } from '@/components/settings/Settings';
 import { setLanguage, t } from '@/i18n';
 import { GIT_FOR_WINDOWS_URL } from '../../src/git-for-windows';
-import type { MachineStatus, SettingsInfo } from '../../src/types';
-import { APPROVAL_MINUTES_DEFAULT, SIGNALS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, AGENT_TIERS_DEFAULT, EDITOR_DEFAULTS, REVIEWER_DEFAULTS, MCP_DEFAULTS, SHUTDOWN_IDLE_DEFAULT } from '../../src/types';
+import type { MachineStatus } from '../../src/types';
 import { toast } from '@/lib/toast';
+import { infoWith, ws } from './settings-info-fixture';
 
 vi.mock('@/lib/toast', () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }) }));
 
 // Settings › workspaces: the WSL switch beside the folder and the lines under them (#1327), over the machines' lines of #1324 and #1330
-const ws = (name: string, machine: string, path = `/${name}`) => ({ name, path, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree' as const, machine, color: '#a1b2c3' });
-
-const infoWith = (workspaces: ReturnType<typeof ws>[]): SettingsInfo => ({
-  configured: true, home: '/home', language: 'en', tools: [], agents: [{ agent: 'claude', available: true }],
-  config: {
-    auth: { github: 'cli' },
-    comb: { prefix: 'HIVE', hiveSource: true, createIn: 'hive', sources: [], flows: [{ name: 'main', stages: [{ name: 'queue', from: {} }], transitions: [] }], commands: [], workspaces },
-    logLevel: 'info', agentArgs: { claude: [], codex: [], copilot: [] }, agentModels: { claude: null, codex: null, copilot: null }, agentEnabled: { claude: true, codex: true, copilot: false }, agentTiers: AGENT_TIERS_DEFAULT, claudePlanSidebar: false, keepDeletedOut: true, budget: {}, usageRules: [], commandSemaphores: [], accounts: {}, cleanExperiment: CLEAN_EXPERIMENT_DEFAULTS,
-    onClose: 'menuBar', deleteActivity: DELETE_ACTIVITY_DEFAULTS, shutdownIdleMinutes: SHUTDOWN_IDLE_DEFAULT, approvalMinutes: APPROVAL_MINUTES_DEFAULT, rateLimitWaitMinutes: RATE_LIMIT_WAIT_DEFAULT, showGithubQuota: false, closeSessionTab: 'keep', closeStageTab: 'keep', closeSessionTabNotice: true, closeStageTabNotice: true, sleepNotice: true, sleepAutoNotice: true, sleepIdleNotice: true, sleepAllNotice: true, closeTerminalTab: 'sleep', closeTerminalTabNotice: true, defaultAgent: 'claude', theme: 'system', terminalFont: '', consoleLines: 5000, trustedDomains: [], gitlabHosts: [], variables: {}, variableDefinitions: {}, shortcuts: {}, fileIcons: { set: 'material', scope: 'all', muted: false }, sidebarsPerView: { left: true, right: true, rightTab: true }, notifications: { waiting: true, approval: true, pr: true, failed: true }, checkUpdates: true, signals: SIGNALS_DEFAULTS, editor: EDITOR_DEFAULTS, reviewer: REVIEWER_DEFAULTS, mcp: MCP_DEFAULTS,
-  },
-});
-
 const LOCAL: MachineStatus = { id: 'local', status: 'ready', used: true, lacks: [] };
 const readyDistro = (extra: Partial<MachineStatus> = {}): MachineStatus => ({
   id: 'wsl:Ubuntu', status: 'ready', used: true, lacks: [], tools: [{ tool: 'gh', available: true }],
@@ -76,7 +64,7 @@ async function openSaved(saved = [ws('hive', 'wsl:Ubuntu')], onSaved = vi.fn()):
 // A saved workspace on Windows, then a new card; waits for the switch, so for the facts
 async function openNew(onSaved = vi.fn()): Promise<UserEvent> {
   const user = await openSaved([ws('hive', 'local', 'C:\\dev\\hive')], onSaved);
-  await user.click(screen.getByRole('button', { name: t('settings.workspaces.add') }));
+  await user.click(screen.getByRole('button', { name: t('settings.workspaces.addFolder') }));
   await waitFor(() => expect(toggle()).toBeInTheDocument());
   return user;
 }
@@ -227,8 +215,8 @@ test('a paste before the machines answer is placed when they do, but not under t
   let answer: () => void = () => {};
   gate = new Promise((resolve) => { answer = resolve; });
   const user = await openSaved([ws('hive', 'local', 'C:\\dev\\hive')]);
-  await user.click(screen.getByRole('button', { name: t('settings.workspaces.add') }));
-  await user.click(screen.getByRole('button', { name: t('settings.workspaces.add') }));
+  await user.click(screen.getByRole('button', { name: t('settings.workspaces.addFolder') }));
+  await user.click(screen.getByRole('button', { name: t('settings.workspaces.addFolder') }));
   await paste(user, UNC, 2);
   await paste(user, UNC, 3);
   answer();
@@ -242,7 +230,7 @@ test('with the machines\' read failed there is no switch, and a UNC folder is se
   machinesStatus = 500;
   const onSaved = vi.fn();
   const user = await openSaved([ws('hive', 'local')], onSaved);
-  await user.click(screen.getByRole('button', { name: t('settings.workspaces.add') }));
+  await user.click(screen.getByRole('button', { name: t('settings.workspaces.addFolder') }));
   await paste(user, UNC);
   await saveAs(user, 'api', onSaved);
   expect(screen.queryByRole('switch', { name: /WSL/ })).not.toBeInTheDocument();
@@ -401,7 +389,7 @@ test('on macOS the card has no switch and no machine wording, and the save rests
   machines = { machines: [LOCAL] };
   const onSaved = vi.fn();
   const user = await openSaved([ws('hive', 'local')], onSaved);
-  await user.click(screen.getByRole('button', { name: t('settings.workspaces.add') }));
+  await user.click(screen.getByRole('button', { name: t('settings.workspaces.addFolder') }));
   await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/machines'));
   expect(folder()).toHaveAttribute('placeholder', '/path/to/repo');
   expect(card()).not.toHaveTextContent(/WSL|Windows|distro/);
@@ -416,7 +404,7 @@ test('on a Windows without WSL there is no switch, a distro\'s folder is refused
   machines = { machines: [NO_GIT], wsl: false };
   const onSaved = vi.fn();
   const user = await openSaved([ws('hive', 'wsl:Ubuntu')], onSaved);
-  await user.click(screen.getByRole('button', { name: t('settings.workspaces.add') }));
+  await user.click(screen.getByRole('button', { name: t('settings.workspaces.addFolder') }));
   await waitFor(() => expect(folder()).toHaveAttribute('placeholder', 'C:\\path\\to\\repo'));
   for (const n of [1, 2]) expect(card(n)).not.toHaveTextContent(/WSL|Ubuntu/);
   await user.type(folder(), '/api');
@@ -434,7 +422,7 @@ test('without WSL or Git, one line is over the cards and one in the new card, no
   const user = await openSaved([ws('hive', 'local', 'C:\\dev\\hive')], onSaved);
   const top = await screen.findByText('workspaces need Git for Windows, and no task starts without it:');
   expect(top.compareDocumentPosition(card(1)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  await user.click(screen.getByRole('button', { name: t('settings.workspaces.add') }));
+  await user.click(screen.getByRole('button', { name: t('settings.workspaces.addFolder') }));
   expect(within(card()).getByText('it needs Git for Windows, and no task starts here without it:')).toBeInTheDocument(); // the folder is still empty
   expect(card(1)).not.toHaveTextContent('Git for Windows');
   expect(folder()).not.toHaveAccessibleDescription(/Git for Windows/);
@@ -449,7 +437,7 @@ test('with WSL, or with Git, no such line shows (#1342)', async () => {
     const { unmount } = render(<Settings info={infoWith([ws('hive', 'local', 'C:\\dev\\hive')])} onSaved={vi.fn()} />);
     await openWorkspaces(user);
     await waitFor(() => expect(folder(1)).toHaveAttribute('placeholder', 'C:\\path\\to\\repo'));
-    await user.click(screen.getByRole('button', { name: t('settings.workspaces.add') })); // a new card, where the line would be
+    await user.click(screen.getByRole('button', { name: t('settings.workspaces.addFolder') })); // a new card, where the line would be
     expect(screen.queryByText(t('settings.git.workspaces'))).not.toBeInTheDocument();
     expect(screen.queryByText(t('settings.git.card'))).not.toBeInTheDocument();
     unmount();

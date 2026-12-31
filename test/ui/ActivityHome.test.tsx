@@ -1,13 +1,15 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ActivityHome } from '@/components/ActivityHome';
 import { DiffOpenerContext, RunOpenerContext } from '@/components/terminal-tabs';
 import { setLanguage, statusText } from '@/i18n';
 import type { Activity, LocalActivity, TaskActivity } from '@/lib/activities';
+import { forgetFresh, openNewWorkspace, resetNewWorkspace, startCreation } from '@/lib/new-workspace';
 import type { LiveRun } from '../../src/task-runs';
 import type { Activity as LiveActivity, Session, Task } from '../../src/types';
 import { localPairOf, taskPairOf } from '../fixtures/work';
+
 
 const NOW = new Date(2026, 9, 6, 12, 0).getTime();
 const at = (day: number, hour: number, minute = 0): string => new Date(2026, 9, day, hour, minute).toISOString();
@@ -31,9 +33,10 @@ const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => new Response
 const openRun = vi.fn();
 const openDiff = vi.fn();
 const onOpenRun = vi.fn();
+const onNewActivity = vi.fn();
 const view = (activity: Activity) => (
   <RunOpenerContext.Provider value={openRun}>
-    <DiffOpenerContext.Provider value={openDiff}><ActivityHome activity={activity} onOpenRun={onOpenRun} /></DiffOpenerContext.Provider>
+    <DiffOpenerContext.Provider value={openDiff}><ActivityHome activity={activity} onOpenRun={onOpenRun} onNewActivity={onNewActivity} /></DiffOpenerContext.Provider>
   </RunOpenerContext.Provider>
 );
 const rowsOf = (block: string): HTMLElement[] => within(screen.getByRole('region', { name: block })).getAllByRole('button');
@@ -44,11 +47,12 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] }); // the meta's HH:MM reads today against the clock; the timers user-event waits on stay real
   vi.setSystemTime(NOW);
   vi.stubGlobal('fetch', fetchMock);
-  for (const mock of [fetchMock, openRun, openDiff, onOpenRun]) mock.mockClear();
+  for (const mock of [fetchMock, openRun, openDiff, onOpenRun, onNewActivity]) mock.mockClear();
 });
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  resetNewWorkspace();
 });
 
 test('the title, the subtitle, then sessões and terminais, each row with its meta, its status and its action word (#759)', () => {
@@ -156,4 +160,21 @@ test('a row names its session by its specialized agent, the whole identity in it
   const [row] = rowsOf('sessões · 1');
   expect(row).toHaveTextContent(/^designera1b2c3d4 · dev · ontem/);
   expect(row).toHaveAttribute('title', 'claude · hive:designer · a1b2c3d4');
+});
+
+test('a workspace created here starts with its first activity, then a session on the folder, until something starts in it (#1400)', async () => {
+  const user = userEvent.setup();
+  const local: LocalActivity = { kind: 'local', ...localPairOf('api'), workspace: 'api', runs: [], sessions: [], kept: [] };
+  render(view(local));
+  expect(screen.getByRole('heading', { name: 'Nenhuma aba aberta' })).toBeInTheDocument();
+  await act(async () => { openNewWorkspace(); startCreation({ name: 'api', parent: '/', machine: 'local' }); });
+  expect(await screen.findByRole('heading', { name: 'api está pronto' })).toBeInTheDocument();
+  expect(screen.getByText('por enquanto a pasta só tem um README vazio. crie a primeira atividade, ou abra uma sessão direto na pasta.')).toBeInTheDocument();
+  const [first] = screen.getAllByRole('button');
+  expect(first?.textContent).toMatch(/^nova atividade(?!…)/);
+  await user.click(first as HTMLElement);
+  expect(onNewActivity).toHaveBeenCalledWith('api');
+  expect(within(newRun('api')).getByRole('button', { name: 'terminal' })).toBeEnabled();
+  act(() => { forgetFresh('api'); });
+  expect(screen.getByRole('heading', { name: 'Nenhuma aba aberta' })).toBeInTheDocument();
 });

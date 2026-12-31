@@ -25,9 +25,10 @@ export interface DetachedEvents {
 /** Builds and loads an activity's window where the last detached window closed; rejects when its page fails to load, with no window left behind. */
 export type BuildDetached = (activity: string, on: DetachedEvents) => Promise<DetachedWindow>;
 
-/** One main window's side of a dock: where the tab goes back. */
+/** One main window's side of a dock: where the tab goes back, and who hears that the detached tabs changed (#964). */
 export interface DockTarget {
   onDock(tab: MovedTab): void;
+  onTabsChanged(): void;
 }
 
 export interface DetachedWindows {
@@ -49,9 +50,9 @@ export interface DetachedWindows {
 // whether closeWithMain is closing it, so its close is never turned into window:closing
 interface Held { win?: DetachedWindow; refs: readonly CenterTabRef[]; isGone: boolean; isPlainClose: boolean }
 interface Entry { activity: string; held: Held; pending: Promise<DetachedWindow> }
-// One main window's detached windows by activity key (a second tab during the load finds the build), a quit or port change under way, and
-// the closeWithMain calls still waiting
-interface Registry { entries: Map<string, Entry>; isClosingAll: boolean; waiting: ((isClosed: boolean) => void)[] }
+// One main window's detached windows by activity key (a second tab during the load finds the build), a quit or port change under way, the
+// closeWithMain calls still waiting, and who hears of a change of the tabs (#964)
+interface Registry { entries: Map<string, Entry>; isClosingAll: boolean; waiting: ((isClosed: boolean) => void)[]; onTabsChanged(): void }
 
 // What the page reports it holds (#552): only refs parseTabRef reads, an untitled one included; anything else is dropped
 const parsedRefs = (value: unknown[]): CenterTabRef[] => value.flatMap((item) => {
@@ -68,10 +69,19 @@ function settle(reg: Registry, isClosed: boolean): void {
   for (const resolve of due) resolve(isClosed);
 }
 
-// Only this window's entry: a newer window of the same activity may have replaced it. The last one gone settles a closeWithMain as closed
+// After the list changed (#964). Never while closeAll runs: the main window's page may be gone
+function changed(reg: Registry): void {
+  if (!reg.isClosingAll) reg.onTabsChanged();
+}
+
+// Only this window's entry: a newer window of the same activity may have replaced it. The last one gone settles a closeWithMain as closed.
+// It runs again on the window's closed, when there is no entry left to signal
 function drop(reg: Registry, activity: string, held: Held): void {
   held.isGone = true;
-  if (reg.entries.get(activity)?.held === held) reg.entries.delete(activity);
+  if (reg.entries.get(activity)?.held === held) {
+    reg.entries.delete(activity);
+    changed(reg);
+  }
   if (reg.entries.size === 0) settle(reg, true);
 }
 
@@ -121,6 +131,7 @@ async function openTab(reg: Registry, build: BuildDetached, tab: MovedTab): Prom
   win.webContents.send('window:open', tab);
   win.focus();
   held.refs = [...held.refs.filter((ref) => refKey(ref) !== refKey(tab.ref)), tab.ref];
+  changed(reg);
 }
 
 function focusTab(reg: Registry, activity: string, key: string): boolean {
@@ -136,6 +147,7 @@ function dock(reg: Registry, onDock: DockTarget['onDock'], sender: unknown, valu
   const tab = parseMovedTab(value);
   if (entry === undefined || tab === undefined || tab.activity !== entry.activity) throw new Error('aba inválida');
   entry.held.refs = entry.held.refs.filter((ref) => refKey(ref) !== refKey(tab.ref));
+  changed(reg);
   onDock(tab);
 }
 
@@ -172,8 +184,8 @@ function closeAll(reg: Registry): void {
 /** The detached windows of one main window (#552), by activity key: one per activity, focused instead of doubled. The page reports what it
  *  holds, and focusTab and detachedTabs answer from that report. A dock goes back to the main window's page. A user's close asks the page to
  *  dock first; the main window's close, a quit and a Restart close plainly (closeWithMain); a port change destroys (closeAll). */
-export function createDetachedWindows({ build, onDock, onOpenTask }: DockTarget & { build: BuildDetached; onOpenTask(taskId: string): void }): DetachedWindows {
-  const reg: Registry = { entries: new Map(), isClosingAll: false, waiting: [] };
+export function createDetachedWindows({ build, onDock, onTabsChanged, onOpenTask }: DockTarget & { build: BuildDetached; onOpenTask(taskId: string): void }): DetachedWindows {
+  const reg: Registry = { entries: new Map(), isClosingAll: false, waiting: [], onTabsChanged };
   return {
     openTab: (tab) => openTab(reg, build, tab),
     focusTab: (activity, key) => focusTab(reg, activity, key),
@@ -181,7 +193,9 @@ export function createDetachedWindows({ build, onDock, onOpenTask }: DockTarget 
     dock: (sender, value) => dock(reg, onDock, sender, value),
     tabsChanged: (sender, value) => {
       const entry = entryOf(reg, sender);
-      if (entry !== undefined && Array.isArray(value)) entry.held.refs = parsedRefs(value); // spec decision 4: the page's report replaces the list
+      if (entry === undefined || !Array.isArray(value)) return;
+      entry.held.refs = parsedRefs(value); // spec decision 4: the page's report replaces the list
+      changed(reg);
     },
     openTask: onOpenTask,
     closeWindow: (sender) => closeWindow(reg, sender),
@@ -240,5 +254,10 @@ export function registerDetachIpc({ handle, on, senderWindow }: DetachIpcDeps): 
       // a sender that is no detached window of ours: a sent message has no caller to refuse to, and a throw here is main's uncaught error
     }
   });
-  return { mainWindowDeps: (win) => ({ onDock: (tab) => win.webContents.send('window:dock', tab) }) };
+  return {
+    mainWindowDeps: (win) => ({
+      onDock: (tab) => win.webContents.send('window:dock', tab),
+      onTabsChanged: () => win.webContents.send('window:detachedChanged'), // no payload: the page asks window:detachedTabs again (#964)
+    }),
+  };
 }

@@ -97,6 +97,7 @@ export interface PtyHost {
   resize(ptyId: string, cols: number, rows: number, redraw?: boolean): boolean; // redraw (#389): a SIGWINCH even at the pty's own grid
   subscribe(ptyId: string, onData: (data: string) => void, onExit: (exitCode: number, killed: boolean) => void): (() => void) | undefined; // the scrollback first; killed (#644): the host's own record of a kill it was asked for
   kill(ptyId: string): boolean;
+  killWith(ptyId: string, endTree: (pid: number | undefined) => Promise<void>): Promise<boolean>; // #971: endTree ends what the run started, then the pty is killed; rejects as endTree does, the pty killed all the same
   pid(ptyId: string): number | undefined; // #696: what a terminal's cwd and its agents are read under; undefined for an unknown or ended one
   forget(ptyId: string): void; // #672: an ended run's kept scrollback goes; a live one keeps none past its exit
 }
@@ -247,6 +248,20 @@ function kill(h: HostMaps, ptyId: string): boolean {
   return true;
 }
 
+// #971: the mark goes on before the tree ends, since the pty may exit meanwhile, and an exit with no mark reads as a failure. The id may name
+// a new pty by the time the tree is gone, and that one was not asked to end
+async function killWith(h: HostMaps, ptyId: string, endTree: (pid: number | undefined) => Promise<void>): Promise<boolean> {
+  const entry = h.entries.get(ptyId);
+  if (entry === undefined) return false;
+  entry.killed = true;
+  try {
+    await endTree(entry.pty.pid);
+  } finally {
+    if (h.entries.get(ptyId) === entry) kill(h, ptyId);
+  }
+  return true;
+}
+
 // #808: a page's grid, from a spawn or a resize, widens the fallback; a new object each time, so an entry holding the old one never changes
 function grow(h: HostMaps, { cols, rows }: TerminalSize): void {
   const seen = h.largest;
@@ -322,6 +337,7 @@ export function createPtyHost(spawnPty: SpawnPty, onError: (message: string) => 
     write: (ptyId, data) => withPty(h, ptyId, (pty) => pty.write(data)),
     resize: (ptyId, cols, rows, redraw) => resize(h, ptyId, cols, rows, redraw),
     kill: (ptyId) => kill(h, ptyId),
+    killWith: (ptyId, endTree) => killWith(h, ptyId, endTree),
     pid: (ptyId) => h.entries.get(ptyId)?.pty.pid,
   };
 }

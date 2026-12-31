@@ -2678,7 +2678,7 @@ export interface PtyLaunch {
   agent?: { command: string; argv: LaunchArg[]; promptFlag?: string }; // #924: the agent's CLI and the argv its runner rendered (launch or copy); absent for a terminal. #873: promptFlag, what the prompt goes behind (Copilot's -i); absent = its last word
   promptPath?: string; // the rendered prompt on disk: the command line reads it with $(cat …); absent = the agent starts with no prompt (#164)
   terminal?: true; // a terminal in the task's worktree (#283, #647): no agent
-  run?: { command: string; env: Record<string, string> }; // with terminal: a workspace's run command instead of the interactive shell (#300); the run ends with it (#353); env: the command's own only (#738), names passed ENV_NAME
+  run?: { command: string; env: Record<string, string>; endTree?: true }; // with terminal: a workspace's run command instead of the interactive shell (#300); the run ends with it (#353); env: the command's own only (#738), names passed ENV_NAME; endTree (#971): a stop ends what it started too
   env?: Record<string, string>; // the run's own on top of ptyEnv (#696, #738): the workspace's, then a kept terminal's HISTFILE and the shim's PATH
   keep?: PtyKeep; // #696: a kept terminal's ring: written to its log as it ends, the old one replayed on a wake
   size?: TerminalSize; // #808: the grid the page sent with the request that opened the run, the one the pty is born at; absent: the host's fallback

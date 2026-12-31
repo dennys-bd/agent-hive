@@ -10,6 +10,7 @@ import type { ToursProps } from '@/components/settings/ToursGroup';
 import { Button } from '@/components/ui/button';
 import { ClickupScopesContext, useClickupScopesStore } from '@/hooks/use-clickup-scopes';
 import { type JiraLoad, useJiraSourceOptions } from '@/hooks/use-jira-source-options';
+import { useCreatedWorkspaces } from '@/hooks/use-created-workspaces';
 import { useProtocol } from '@/hooks/use-protocol';
 import { useVariableForms } from '@/hooks/use-variable-forms';
 import { useVariables } from '@/hooks/use-variables';
@@ -19,10 +20,11 @@ import type { NewSource } from '@/lib/flow-sources';
 import { WorkspaceColorsContext } from '@/lib/workspace-color';
 import { withMemoryCap } from '@/lib/memory-cap';
 import { columnNames, isClickupChosen, isClickupColumns, nestedProblem } from '@/lib/settings-clickup';
+import { holdSettings } from '@/lib/open-workspace';
 import { landOn } from '@/lib/settings-jump';
 import { type SettingEntry, settingAnchor } from '@/lib/settings-search';
 import { isFormSection, SETTINGS_SECTIONS, type SettingsView, unsavedKeys } from '@/lib/settings-sections';
-import { type SourceDraft, sourceColumnsUrl, draftFrom, filterOptionsUrl, projectsUrl, toSettingsBody, validateSettings, type SettingsDraft } from '@/lib/settings-form';
+import { type SourceDraft, sourceColumnsUrl, draftFrom, filterOptionsUrl, projectsUrl, toSettingsBody, validateSettings, type SettingsDraft, withFolder } from '@/lib/settings-form';
 import { isPlaceHeld } from '@/lib/workspace-row';
 import { deletionMessage, deletionMoves, flowTaskCount, type StageMove } from '@/lib/settings-stages';
 import { OpenSettingsContext } from '@/lib/open-settings';
@@ -50,7 +52,7 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
   // saved vs draft (#510): saved is what a Cancel reverts to and a Save compares against; a later `info` prop resyncs both.
   const [saved, setSaved] = useState(() => draftFrom(info));
   // newSource (#514): a source added from the header's dialog before Settings ever opened; the page starts on it, unsaved.
-  const [draft, setDraft] = useState(() => (newSource ? { ...saved, sources: [...saved.sources, newSource.source] } : saved));
+  const [draft, setDraft] = useState(() => withFolder(newSource ? { ...saved, sources: [...saved.sources, newSource.source] } : saved, opening?.folder));
   const [view, setView] = useState<SettingsView>(() => (newSource ? { section: 'flow', source: newSource.source.id } : viewOf(opening, saved.sources)));
   const [saveError, setSaveError] = useState<string | undefined>(); // #739: shown in the footer, which stays in view; `error` is for the section's own actions
   const [focus, setFocus] = useState<TransitionFocus | undefined>(); // #918: the transition a refused save selects on the chart
@@ -96,6 +98,8 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
     setDraft((d) => withMemoryCap(d, workspace, cap));
   }
 
+  const isJoining = useCreatedWorkspaces((to) => { setSaved(to); setDraft(to); }); // #1400
+
   const protocol = useProtocol(view.section === 'mcp'); // #1262: here, so a passage being written survives another section
   const variables = useVariables(view.section === 'variables'); // #1262: here for the same reason
   const forms = useVariableForms(variables, opening?.variable, opening?.from);
@@ -112,10 +116,15 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
   useEffect(() => {
     if (opening === undefined || opened.current === opening) return;
     opened.current = opening;
+    if (opening.folder !== undefined) setDraft((d) => withFolder(d, opening.folder)); // #1400
     openWithin({ ...viewOf(opening, saved.sources), ...(opening.variable === undefined ? {} : { variable: opening.variable }) });
   }, [opening]);
   const isWriting = Object.keys(protocol.drafts).length > 0 || forms.isWriting;
   const changed = unsavedKeys(saved, draft);
+  // #1400: whether closing the page for a workspace just created would lose something
+  const hasUnsaved = useRef(false);
+  hasUnsaved.current = changed.length > 0 || isWriting || saving;
+  useEffect(() => holdSettings(() => hasUnsaved.current), []);
   const offered = info.configured ? SETTINGS_SECTIONS : SETTINGS_SECTIONS.filter(isFormSection); // the others act on a live Hive (#181, #1262)
   // #937: the replay leaves Settings, so it asks before dropping edits, as leaving does; the card's restart refuses
   const tours = givenTours && { ...givenTours, hasUnsaved: changed.length > 0 || isWriting, onReplay: () => (changed.length > 0 || isWriting ? setConfirm('replay') : givenTours.onReplay()) };
@@ -270,6 +279,7 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
   }, []);
 
   async function save(confirmed = false, isDropping = false): Promise<void> {
+    if (isJoining) return; // #1400: a confirm opened before the creation gets past the footer's hold
     const problem = validateSettings(draft);
     if (problem) {
       setSaveError(problem.message);
@@ -346,7 +356,7 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
             />
             </OpenSettingsContext.Provider>
           </div>
-          {isFormSection(view.section) && <SettingsFooter changed={changed} saving={saving} savableUnchanged={!info.configured} saveError={saveError} isHeld={nestedProblem(draft.sources) !== undefined || isPlaceHeld(draft.workspaces)} onRevert={() => setConfirm('revert')} onSave={() => void save()} />}
+          {isFormSection(view.section) && <SettingsFooter changed={changed} saving={saving} savableUnchanged={!info.configured} saveError={saveError} isHeld={nestedProblem(draft.sources) !== undefined || isPlaceHeld(draft.workspaces) || isJoining} onRevert={() => setConfirm('revert')} onSave={() => void save()} />}
         </main>
       </div>
       <Confirm open={confirm !== undefined} onOpenChange={(open) => { if (!open) setConfirm(undefined); }} title={t('confirm.title.discardSettings')} message={t(isWriting && confirm !== 'revert' ? 'settings.discard.writing' : 'settings.discard.message')} confirmLabel={t('settings.discard.confirm')} onConfirm={discard} />

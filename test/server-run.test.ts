@@ -56,7 +56,7 @@ test('a run command launches with the workspace\'s env and exports only its own 
   assert.deepEqual([workers[0].launch.run, workers[0].launch.env?.PORT], [undefined, '3000']);
   await server.dispatch({ type: 'openTerminal', activityId: workId(server.getState()!, TASK), command: FRONT.name });
   await waitFor(() => workers.length === 2);
-  assert.deepEqual([workers[1].launch.env, workers[1].launch.run], [{ PORT: '3000', NODE_ENV: 'development' }, { command: FRONT_LINE, env: { PORT: '5173' } }]);
+  assert.deepEqual([workers[1].launch.env, workers[1].launch.run], [{ PORT: '3000', NODE_ENV: 'development' }, { command: FRONT_LINE, env: { PORT: '5173' }, endTree: true }]);
   assert.match(ptyCommand(workers[1].launch), /export PORT='5173' && /, 'the command\'s export runs after the pty\'s env is set');
 });
 
@@ -111,7 +111,7 @@ test('a terminal opened with a command runs the workspace\'s command in the task
   await server.dispatch({ type: 'openTerminal', activityId: workId(server.getState()!, TASK), command: FRONT.name });
   await waitFor(() => workers.length === 2);
   const { launch } = workers[1];
-  assert.deepEqual([launch.terminal, launch.run, launch.cwd], [true, { command: FRONT_LINE, env: FRONT.env }, workers[0].launch.cwd]);
+  assert.deepEqual([launch.terminal, launch.run, launch.cwd], [true, { command: FRONT_LINE, env: FRONT.env, endTree: true }, workers[0].launch.cwd]);
   assert.equal(launchFlag(launch, '--append-system-prompt-file'), undefined, 'a command runs no agent: no protocol (#167)');
   assert.equal(server.getState()?.terminals.at(-1)?.command, FRONT.name);
   await server.dispatch({ type: 'openTerminal', activityId: workId(server.getState()!, TASK), command: 'Gone' }); // a click a save raced

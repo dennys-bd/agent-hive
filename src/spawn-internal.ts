@@ -2,10 +2,12 @@ import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import { claudeEnvLine, commandShimsEnvFile } from './command-shim.js';
+import { stopTree } from './kill-tree.js';
 import { posixShell, posixShellEnv } from './posix-shell.js';
 import { pathsOf } from './machine.js';
 import { runTmpDir, ptyCommand, ptyEnv, shimsFirst } from './spawn.js';
 import type { SpawnOptions, PtyHandle, PtyHandlers, PtyLaunch } from './types.js';
+import { stopOnWindows } from './win-stop.js';
 
 const TMP_MODE = 0o700; // the run's temp files are this user's only (#428)
 const ENV_FILE_MODE = 0o600;
@@ -66,6 +68,9 @@ function startIn(options: SpawnOptions | undefined, launch: PtyLaunch, tmp: stri
   return Promise.resolve();
 }
 
+const endTreeOf = (ptyId: string, platform: NodeJS.Platform) => (pid: number | undefined): Promise<void> =>
+  (platform === 'win32' ? stopOnWindows(ptyId) : stopTree(pid, platform));
+
 /**
  * A worker in a pty of the Hive's own (#251). The pty's exit is the run's exit, reported once. The command keeps its `curl /hooks/exit`
  * trailer, and the pool's exit-once guard absorbs the second report. The page reads the pty through the SSE route. The run's TMPDIR
@@ -90,10 +95,13 @@ export function launchInternalPty(launch: PtyLaunch, handlers: PtyHandlers, opti
     handlers.onExit();
   };
   const started = startIn(options, launch, tmp, exitOnce, dropTmp);
-  // One kill per handle, resolved on the pty's exit; a run that never started has nothing to kill, and one already gone resolves at once.
+  // One kill per handle, resolved on the pty's exit; a run that never started has nothing to kill, and one already gone resolves at once. A
+  // command's (#971) also waits for its tree, so a Quit does not leave before the SIGKILL to a child that ignored the hangup
   const kill = (): Promise<void> => {
-    killing ??= started.then(() => {
-      options?.ptys.kill(launch.ptyId);
+    killing ??= started.then(async () => {
+      if (launch.run?.endTree) {
+        await options?.ptys.killWith(launch.ptyId, endTreeOf(launch.ptyId, process.platform)).catch((err: unknown) => handlers.onError(`stop: ${errorMessage(err)}`));
+      } else options?.ptys.kill(launch.ptyId);
       return gone;
     }, () => undefined);
     return killing;
