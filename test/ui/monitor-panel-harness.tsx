@@ -8,6 +8,7 @@ import type { MonitorSlotProps } from '@/components/monitor/monitor-dock';
 import { MonitorGrid } from '@/components/monitor/MonitorGrid';
 import { MonitorPanel, type MonitorPanelProps } from '@/components/monitor/MonitorPanel';
 import type { PanelActions } from '@/components/monitor/panel-actions';
+import type { CommandRuns } from '@/hooks/use-command-runs';
 import { setLanguage } from '@/i18n';
 import type { Activity, KeptTerminal, LocalActivity, TaskActivity } from '@/lib/activities';
 import { resetMonitorFocus } from '@/lib/monitor-focus';
@@ -90,8 +91,9 @@ export const SLOT: Omit<MonitorSlotProps, 'isShown' | 'activities' | 'sideTab'> 
   openActivity: nothing, openRun: nothing, ops: { holdRun: nothing, replaceRun: nothing, releaseRun: nothing },
 };
 export const noActions: PanelActions = { open: nothing, toggleExpand: nothing, isWaking: false, dialog: null };
+export const NO_RUNS: CommandRuns = { runs: [], seen: new Set() };
 export const panel = (activity: Activity, props: Partial<MonitorPanelProps> = {}) =>
-  <MonitorPanel key={activity.activity.id} activity={activity} position={1} isPinned isExpanded={false} size="1x1" {...SLOT} {...props} />;
+  <MonitorPanel key={activity.activity.id} activity={activity} position={1} isPinned isExpanded={false} size="1x1" commandRuns={NO_RUNS} {...SLOT} {...props} />;
 
 /** The server: every GET what `reads` says of its url, else an empty list; every other request what `answerOf` says of its url. */
 export function serve(answerOf: (url: string) => { status?: number; body: unknown } = () => ({ body: { ok: true } }), agents: string[] = [], reads: Record<string, unknown> = {}): void {

@@ -3,6 +3,7 @@ import { MonitorBar } from '@/components/monitor/MonitorBar';
 import type { MonitorSlotProps } from '@/components/monitor/monitor-dock';
 import { MonitorEmpty } from '@/components/monitor/MonitorEmpty';
 import { MonitorPanel } from '@/components/monitor/MonitorPanel';
+import { type CommandRuns, useCommandRuns } from '@/hooks/use-command-runs';
 import type { Activity } from '@/lib/activities';
 import { closePicker, focusPanel, isDomFocusOnNothing, readMonitorFocus, setPanelsInView, useMonitorFocus } from '@/lib/monitor-focus';
 import {
@@ -80,7 +81,7 @@ function useFocusedInSight(scroller: RefObject<HTMLDivElement | null>, keys: rea
   }, [scroller, keysRequest, at]);
 }
 
-interface PanelsProps extends Omit<MonitorSlotProps, 'isShown' | 'activities' | 'sideTab' | 'isSideOpen'> { panels: readonly GridPanel[]; cells: PackedGrid['cells']; expanded?: string }
+interface PanelsProps extends Omit<MonitorSlotProps, 'isShown' | 'activities' | 'sideTab' | 'isSideOpen'> { panels: readonly GridPanel[]; cells: PackedGrid['cells']; expanded?: string; commandRuns: CommandRuns }
 
 // Keyed by activity, never by filter: a panel two filters show keeps its terminal. The expanded one (#966) hides the others and unmounts none, or each
 // ⌃N would connect and replay a terminal again. `hidden` takes the place of `grid`: together the later class in the sheet would win
@@ -104,8 +105,10 @@ const gridStyle = (columns: number, rows: number) => ({
   gridTemplateRows: `repeat(${rows}, ${rows > MAX_SHARED_ROWS ? `${ROW_HEIGHT}px` : 'minmax(0, 1fr)'})`,
 });
 
+interface ShownGridProps extends Omit<MonitorSlotProps, 'isShown' | 'sideTab' | 'isSideOpen'> { commandRuns: CommandRuns }
+
 // Mounted only while the monitor shows, so coming back settles the order again
-function ShownGrid({ activities, ...slot }: Omit<MonitorSlotProps, 'isShown' | 'sideTab' | 'isSideOpen'>) {
+function ShownGrid({ activities, ...slot }: ShownGridProps) {
   const view = useMonitorView();
   const panels = useSettledPanels(activities, view);
   const scroller = useRef<HTMLDivElement>(null);
@@ -139,7 +142,9 @@ function ShownGrid({ activities, ...slot }: Omit<MonitorSlotProps, 'isShown' | '
 }
 
 /** The monitor's centre (#963): mounted under every view, drawing nothing while hidden; the focus store's list stays as it was. Shown, the bar and
- * the filter's panels in their grid, or its empty state (#965). */
+ * the filter's panels in their grid, or its empty state (#965). The command runs are read here, once for every panel, so the failures already seen
+ * outlive a switch of view (#973). */
 export function MonitorGrid({ isShown, sideTab: _sideTab, isSideOpen: _isSideOpen, ...slot }: MonitorSlotProps) {
-  return isShown ? <ShownGrid {...slot} /> : null;
+  const commandRuns = useCommandRuns();
+  return isShown ? <ShownGrid {...slot} commandRuns={commandRuns} /> : null;
 }

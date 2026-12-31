@@ -7,6 +7,7 @@ import { SleepingBar } from '@/components/monitor/PanelBars';
 import { PanelHead } from '@/components/monitor/PanelHead';
 import { PanelSessions } from '@/components/monitor/PanelSessions';
 import { PanelTerminal } from '@/components/monitor/PanelTerminal';
+import type { CommandRuns } from '@/hooks/use-command-runs';
 import { type Activity, activityKey } from '@/lib/activities';
 import { focusPanel, followFocus, isDomFocusOnNothing, readMonitorFocus, useMonitorFocus } from '@/lib/monitor-focus';
 import { type PanelChip, panelChips, panelStatus, shownChip } from '@/lib/monitor-panel';
@@ -14,8 +15,10 @@ import { type PanelSize, updateMonitorView, useMonitorView, withShown } from '@/
 import { fixedKeyAt, isMac } from '@/lib/shortcut-bindings';
 import { STATUS_BORDER, type TaskState } from '@/lib/status';
 
-/** position: from 1, the grid's order, which its key goes by. The rest is what the slot hands every panel. */
-export interface MonitorPanelProps extends Omit<MonitorSlotProps, 'isShown' | 'activities' | 'sideTab' | 'isSideOpen'> { activity: Activity; position: number; isPinned: boolean; size: PanelSize; isExpanded: boolean }
+/** position: from 1, the grid's order, which its key goes by. commandRuns: every activity's (#973). The rest is what the slot hands every panel. */
+export interface MonitorPanelProps extends Omit<MonitorSlotProps, 'isShown' | 'activities' | 'sideTab' | 'isSideOpen'> {
+  activity: Activity; position: number; isPinned: boolean; size: PanelSize; isExpanded: boolean; commandRuns: CommandRuns;
+}
 
 // Working and sleeping are the rest state: a border on each would leave none to notice
 const BORDERED: readonly TaskState[] = ['waiting', 'approval', 'external', 'backoff'];
