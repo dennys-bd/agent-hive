@@ -15,9 +15,6 @@ const KIND_SHOWN = 40; // of an unknown kind, in its refusal
 const LIST_MESSAGE = `items must be a list of 1 to ${ITEMS_MAX} items`;
 const TWICE_MESSAGE = 'another item of the list has the same target';
 
-const SHARED_KINDS = ['formatter', 'checker', 'languageServer'] as const satisfies readonly ProposalKind[]; // temporary: this issue's next commit removes it
-type OwnKind = Exclude<ProposalKind, (typeof SHARED_KINDS)[number]>;
-
 // Shape only: a timeout's grammar, a branch's name and a path's rules are the save's checks, whose words the page shows. Trimmed as the form
 // trims (workspaceFrom, src/ui/lib/settings-form.ts); a script stays as sent, so the line numbers of a refusal are its own
 const script = z.string().refine((text) => text.trim() !== '', NOT_BLANK);
@@ -32,14 +29,13 @@ const SCHEMAS = {
   baseBranch: z.strictObject({ kind: z.literal('baseBranch'), value: word, reason }),
   nestedRepo: z.strictObject({ kind: z.literal('nestedRepo'), value: word, reason }),
   variable: z.strictObject({ kind: z.literal('variable'), name: word, value: VALUE, reason }),
-  command: SHARED_SCHEMAS.command,
-  semaphore: SHARED_SCHEMAS.semaphore,
-} satisfies { [K in OwnKind]: z.ZodType<ProposedItemOf<K>> };
+  ...SHARED_SCHEMAS,
+} satisfies { [K in ProposalKind]: z.ZodType<ProposedItemOf<K>> };
 
 /** An item as a session sends it. */
 export const PROPOSED_ITEM = z.discriminatedUnion('kind', [
   SCHEMAS.setup, SCHEMAS.teardown, SCHEMAS.setupTimeout, SCHEMAS.teardownTimeout, SCHEMAS.baseBranch, SCHEMAS.nestedRepo, SCHEMAS.variable,
-  SCHEMAS.command, SCHEMAS.semaphore,
+  SCHEMAS.command, SCHEMAS.semaphore, SCHEMAS.formatter, SCHEMAS.checker, SCHEMAS.languageServer,
 ]);
 
 const KEPT_TEXT = { ...KEPT, was: z.string().optional() }; // the plain type: a config may hold a text the item's schema refuses (`setup: ""`)
@@ -47,20 +43,20 @@ const KEPT_TEXT = { ...KEPT, was: z.string().optional() }; // the plain type: a 
 export const STORED_ITEM = z.discriminatedUnion('kind', [
   SCHEMAS.setup.extend(KEPT_TEXT), SCHEMAS.teardown.extend(KEPT_TEXT), SCHEMAS.setupTimeout.extend(KEPT_TEXT), SCHEMAS.teardownTimeout.extend(KEPT_TEXT),
   SCHEMAS.baseBranch.extend(KEPT_TEXT), SCHEMAS.nestedRepo.extend(KEPT_TEXT), SCHEMAS.variable.extend({ ...KEPT, was: VALUE.optional() }),
-  SCHEMAS.command.extend(SHARED_KEPT.command), SCHEMAS.semaphore.extend(SHARED_KEPT.semaphore),
+  SCHEMAS.command.extend(SHARED_KEPT.command), SCHEMAS.semaphore.extend(SHARED_KEPT.semaphore), SCHEMAS.formatter.extend(SHARED_KEPT.formatter),
+  SCHEMAS.checker.extend(SHARED_KEPT.checker), SCHEMAS.languageServer.extend(SHARED_KEPT.languageServer),
 ]) satisfies z.ZodType<ProposalItem>;
 
 /** Why a sent list is refused; index: the item at fault, absent when it is the list itself. */
 export interface ItemsProblem { index?: number; message: string }
 
-const KNOWN: readonly string[] = [...Object.keys(SCHEMAS), ...SHARED_KINDS];
+const KNOWN: readonly string[] = Object.keys(SCHEMAS);
 
 function parseItem(raw: unknown): ProposedItem | string {
   if (!isRecord(raw)) return 'an item must be an object';
   const { kind } = raw;
   if (typeof kind !== 'string') return `kind must be one of ${KNOWN.join(', ')}`;
   if (!KNOWN.includes(kind)) return `unknown kind ${JSON.stringify(kind.slice(0, KIND_SHOWN))}: one of ${KNOWN.join(', ')}`;
-  if ((SHARED_KINDS as readonly string[]).includes(kind)) return `kind "${kind}" is not supported yet`;
   const parsed = PROPOSED_ITEM.safeParse(raw);
   return parsed.success ? parsed.data : zodIssues(parsed.error).join('; ');
 }
@@ -68,6 +64,7 @@ function parseItem(raw: unknown): ProposedItem | string {
 // What an item changes: two on one target could not both stand, and items never depend on each other
 function targetOf(item: ProposedItem): string {
   if ('name' in item) return `${item.kind} ${item.name}`;
+  if ('language' in item) return `${item.kind} ${item.language} ${'tool' in item ? item.tool : ''}`;
   return item.kind === 'nestedRepo' ? `${item.kind} ${item.value}` : item.kind;
 }
 
@@ -118,36 +115,22 @@ const variable: ItemFunctions<'variable'> = {
   affects: onlyHere,
 };
 
-const REGISTRY: { [K in OwnKind]: ItemFunctions<K> } = {
+const REGISTRY: { [K in ProposalKind]: ItemFunctions<K> } = {
   setup: textKey('setup'), teardown: textKey('teardown'), setupTimeout: textKey('setupTimeout'), teardownTimeout: textKey('teardownTimeout'),
   baseBranch: textKey('baseBranch'), nestedRepo, variable, ...SHARED_FUNCTIONS,
 };
+const functionsOf = <K extends ProposalKind>(kind: K): ItemFunctions<K> => REGISTRY[kind];
 
-type OwnItem = Extract<ProposedItem, { kind: OwnKind }>;
-const isOwn = (item: ProposedItem): item is OwnItem => Object.hasOwn(REGISTRY, item.kind);
-// parseItems lets no Hive-wide kind through, so one here is a bug of the caller
-function ownItem(item: ProposedItem): OwnItem {
-  if (!isOwn(item)) throw new Error(`no item functions for kind ${item.kind}`);
-  return item;
-}
-const functionsOf = <K extends OwnKind>(kind: K): ItemFunctions<K> => REGISTRY[kind];
-
-/** The workspace's own value of what the item sets, undefined when it has none. */
-export function todayOf(config: Config, workspace: string, item: ProposedItem): ProposedItem['value'] | undefined {
-  const own = ownItem(item);
-  return functionsOf<OwnKind>(own.kind).today(config, workspace, own);
-}
+/** The value today of what the item sets, undefined when there is none. */
+export const todayOf = (config: Config, workspace: string, item: ProposedItem): ProposedItem['value'] | undefined =>
+  functionsOf<ProposalKind>(item.kind).today(config, workspace, item);
 
 /** The config with the item applied, the same one when it has no such workspace; or why the item's target cannot take it. */
-export function applyItem(config: Config, workspace: string, item: ProposedItem): Config | ConfigProblem {
-  const own = ownItem(item);
-  return functionsOf<OwnKind>(own.kind).apply(config, workspace, own);
-}
+export const applyItem = (config: Config, workspace: string, item: ProposedItem): Config | ConfigProblem =>
+  functionsOf<ProposalKind>(item.kind).apply(config, workspace, item);
 
-export function affectsOf(config: Config, workspace: string, item: ProposedItem): AffectedWorkspace[] {
-  const own = ownItem(item);
-  return functionsOf<OwnKind>(own.kind).affects(config, workspace, own);
-}
+export const affectsOf = (config: Config, workspace: string, item: ProposedItem): AffectedWorkspace[] =>
+  functionsOf<ProposalKind>(item.kind).affects(config, workspace, item);
 
 /** A sent item as the Hive keeps it. The cast: `was` is the item's own kind's value, a link the union loses. */
 export const stampItem = (item: ProposedItem, id: string, was: ProposedItem['value'] | undefined): ProposalItem =>

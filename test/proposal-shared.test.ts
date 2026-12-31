@@ -100,7 +100,77 @@ test('semaphore: only the key it names changes, and each other workspace is name
 
 test('an item of a workspace the config does not have applies nothing (#1406)', () => {
   const config = configWith();
-  for (const sent of [{ kind: 'command', name: 'test', value: { command: 'x' } }, { kind: 'semaphore', name: 'memory', value: { limit: 2 } }]) {
-    assert.equal(applyItem(config, 'gone', item(sent)), config);
-  }
+  const gone = [
+    { kind: 'command', name: 'test', value: { command: 'x' } }, { kind: 'semaphore', name: 'memory', value: { limit: 2 } },
+    { kind: 'formatter', language: 'go', tool: 'gofmt', value: { enabled: false } }, { kind: 'checker', language: 'go', tool: 'staticcheck', value: { enabled: false } },
+    { kind: 'languageServer', language: 'go', value: { here: false } },
+  ];
+  for (const sent of gone) assert.equal(applyItem(config, 'gone', item(sent)), config);
+});
+
+const languages = (value: object): Record<string, unknown> => ({ editor: { formatOnSave: { enabled: true, workspaces: 'all' }, languages: value } });
+const scopeNames = (...names: string[]): unknown => names.map((workspace) => ({ workspace, reach: { kind: 'scope' } }));
+
+for (const [kind, key] of [['formatter', 'formatters'], ['checker', 'checkers']] as const) {
+  const sent = (value: object): object => ({ kind, language: 'typescript', tool: 'biome', value });
+  const entry = (config: Config): unknown => config.editor.languages.typescript?.[key];
+
+  test(`${kind}: with no entry it is on everywhere with no arguments, and each key is written alone (#1406)`, () => {
+    const config = configWith();
+    assert.deepEqual(today(config, sent({ enabled: false, args: ['-x'], here: false })), { enabled: true, args: [], here: true });
+    assert.deepEqual(today(config, sent({ args: ['-x'] })), { args: [] });
+    assert.deepEqual(entry(applied(config, sent({ enabled: false }))), { biome: { enabled: false, args: [], workspaces: 'all' } });
+    assert.deepEqual(entry(applied(config, sent({ args: ['--a', '--b'] }))), { biome: { enabled: true, args: ['--a', '--b'], workspaces: 'all' } });
+    assert.deepEqual(entry(applied(config, sent({ here: false }))), { biome: { enabled: true, args: [], workspaces: ['site', 'api'] } });
+  });
+
+  test(`${kind}: an entry keeps what the item does not name, and its language's other settings stay (#1406)`, () => {
+    const other = kind === 'formatter' ? 'prettier' : 'eslint';
+    const kept = { enabled: false, args: [], workspaces: ['site'] };
+    const config = configWith(languages({ typescript: { server: { workspaces: ['api'] }, [key]: { biome: { enabled: true, args: ['-x'], workspaces: ['site'] }, [other]: kept } } }));
+    assert.deepEqual(today(config, sent({ enabled: true, args: ['-y'], here: true })), { enabled: true, args: ['-x'], here: false });
+    const next = applied(config, sent({ here: true }));
+    assert.deepEqual(entry(next), { biome: { enabled: true, args: ['-x'], workspaces: ['app', 'site'] }, [other]: kept });
+    assert.deepEqual(next.editor.languages.typescript?.server, { workspaces: ['api'] });
+    assert.deepEqual(entry(applied(next, sent({ here: false }))), { biome: { enabled: true, args: ['-x'], workspaces: ['site'] }, [other]: kept });
+    assert.deepEqual(entry(applied(config, sent({ here: false, args: ['-z'] }))), { biome: { enabled: true, args: ['-z'], workspaces: ['site'] }, [other]: kept });
+  });
+
+  test(`${kind}: the others of its scope are named for the switch and the arguments, never for this workspace's place in it (#1406)`, () => {
+    const config = configWith();
+    for (const value of [{ args: ['-x'] }, { enabled: false }, { enabled: true, here: false }]) assert.deepEqual(affects(config, sent(value)), scopeNames('site', 'api'), JSON.stringify(value));
+    assert.deepEqual(affects(config, sent({ here: false })), []);
+    // web too: biome's checker shares its arguments with it, and a language with no entry is on everywhere
+    const scoped = { [key]: { biome: { enabled: false, args: [], workspaces: ['app', 'site'] } } };
+    const off = configWith(languages({ typescript: scoped, web: scoped }));
+    assert.deepEqual(affects(off, sent({ args: ['-x'] })), scopeNames('site'), 'on or off');
+  });
+
+  test(`${kind}: an unknown language or tool has no value today and names no one (#1406)`, () => {
+    for (const target of [{ language: 'cobol' }, { language: 'constructor' }, { tool: 'nope' }, { tool: 'constructor' }, { language: 'go' }]) {
+      assert.equal(today(configWith(), { ...sent({ here: true }), ...target }), undefined, JSON.stringify(target));
+      assert.deepEqual(affects(configWith(), { ...sent({ enabled: true }), ...target }), [], JSON.stringify(target));
+    }
+  });
+}
+
+test('a checker with its own server shares its arguments among its languages: their scopes are joined, for the arguments alone (#1406)', () => {
+  const biome = (workspaces: string[]): object => ({ enabled: true, args: [], workspaces });
+  const both = (key: string): Config => configWith(languages({ typescript: { [key]: { biome: biome(['site']) } }, web: { [key]: { biome: biome(['api']) } } }));
+  const sent = (kind: string, value: object): object => ({ kind, language: 'typescript', tool: 'biome', value });
+  assert.deepEqual(affects(both('checkers'), sent('checker', { args: ['-x'] })), scopeNames('site', 'api'));
+  assert.deepEqual(affects(both('checkers'), sent('checker', { enabled: false })), scopeNames('site'));
+  assert.deepEqual(affects(both('formatters'), sent('formatter', { args: ['-x'] })), scopeNames('site'));
+});
+
+test('languageServer: this workspace in or out of its scope, and no other workspace named (#1406)', () => {
+  const config = configWith();
+  const sent = (here: boolean): object => ({ kind: 'languageServer', language: 'python', value: { here } });
+  assert.deepEqual(today(config, sent(false)), { here: true });
+  const out = applied(config, sent(false));
+  assert.deepEqual(out.editor.languages, { python: { server: { workspaces: ['site', 'api'] } } });
+  assert.deepEqual(today(out, sent(true)), { here: false });
+  assert.deepEqual(applied(out, sent(true)).editor.languages, { python: { server: { workspaces: ['app', 'site', 'api'] } } });
+  assert.deepEqual(affects(config, sent(false)), []);
+  for (const language of ['cobol', 'constructor', 'markdown']) assert.equal(today(config, { ...sent(true), language }), undefined, language);
 });

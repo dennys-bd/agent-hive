@@ -3,9 +3,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { t } from '@/i18n';
-import { toggleScope } from '@/lib/settings-languages';
 import { WorkspaceSquare } from '@/components/WorkspaceSquare';
-import { inScope } from '../../../languages';
+import { inScope, toggleScope } from '../../../languages';
 import type { WorkspaceScope } from '../../../types';
 
 interface WorkspaceScopePickerProps { label: string; scope: WorkspaceScope; names: readonly string[]; onChange(scope: WorkspaceScope): void }

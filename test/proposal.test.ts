@@ -182,3 +182,52 @@ test('stampProposal drops a command and a semaphore that are already as proposed
   const sent = items({ kind: 'command', name: 'types', value: { command: 'tsc', semaphore: MEMORY } }, { kind: 'semaphore', name: 'memory', value: { limit: 1 } });
   assert.deepEqual(stampProposal(config, 'app', sent, BY), { dropped: sent.map((item, index) => ({ index, item })) });
 });
+
+test('shown gives the reason for a language, a tool or a server that is not there, never dropped as already set (#1406)', async () => {
+  const config = sharedConfig();
+  const value = { here: true };
+  const cases: [object, RegExp][] = [
+    [{ kind: 'formatter', language: 'cobol', tool: 'biome', value }, /editor\.languages\.cobol is not a language/],
+    [{ kind: 'formatter', language: 'go', tool: 'nope', value }, /editor\.languages\.go\.formatters\.nope is not a supported formatter/],
+    [{ kind: 'formatter', language: 'go', tool: 'prettier', value }, /prettier does not format go/],
+    [{ kind: 'checker', language: 'go', tool: 'nope', value }, /editor\.languages\.go\.checkers\.nope/],
+    [{ kind: 'checker', language: 'go', tool: 'eslint', value }, /editor\.languages\.go\.checkers\.eslint/],
+    [{ kind: 'languageServer', language: 'cobol', value }, /editor\.languages\.cobol is not a language/],
+    [{ kind: 'languageServer', language: 'markdown', value }, /markdown has no language server/],
+  ];
+  for (const [sent, words] of cases) assert.match((await showOne(config, sent)).refusal ?? 'valid', words, JSON.stringify(sent));
+});
+
+test('a tool item names the others of its scope, applied or not, and is out of date by the keys it names (#1406)', async () => {
+  const withBiome = (biome: object): Config => sharedConfig({ editor: { formatOnSave: { enabled: true, workspaces: 'all' }, languages: { typescript: { formatters: { biome } } } } });
+  const proposal = proposalOf(sharedConfig(), { kind: 'formatter', language: 'typescript', tool: 'biome', value: { args: ['--config-path=config'] } });
+  assert.deepEqual(proposal.items[0].was, { args: [] });
+  const affected = [{ workspace: 'site', reach: { kind: 'scope' } }];
+  const [pending] = (await shown(contextOf(sharedConfig()), proposal)).items;
+  assert.deepEqual([pending.refusal, pending.isOutOfDate, pending.affects], [undefined, false, affected]);
+  const read = async (biome: object, isApplied = false): Promise<ShownItem> =>
+    (await shown(contextOf(withBiome(biome)), { ...proposal, items: proposal.items.map((item) => ({ ...item, applied: isApplied })) })).items[0];
+  assert.equal((await read({ enabled: false, args: [], workspaces: 'all' })).isOutOfDate, false);
+  assert.equal((await read({ enabled: true, args: ['-x'], workspaces: 'all' })).isOutOfDate, true);
+  assert.deepEqual((await read({ enabled: true, args: ['--config-path=config'], workspaces: 'all' }, true)).affects, affected);
+});
+
+test('a command, a checker and a language server item are out of date once their value changed (#1406)', async () => {
+  const lines = (command: string): Record<string, unknown> => ({ commands: [{ ...TYPES, impls: [{ workspace: 'app', command, semaphore: 'memory' }] }], commandSemaphores: [MEMORY] });
+  const before = sharedConfig(lines('tsc'));
+  const python = { server: { workspaces: ['site'] }, checkers: { mypy: { enabled: false, args: [], workspaces: 'all' } } };
+  const after = sharedConfig({ ...lines('tsc -b'), editor: { formatOnSave: { enabled: true, workspaces: 'all' }, languages: { python } } });
+  const proposal = proposalOf(before, { kind: 'command', name: 'types', value: { command: 'pnpm tsc', semaphore: 'memory' } },
+    { kind: 'checker', language: 'python', tool: 'mypy', value: { enabled: false, here: false } }, { kind: 'languageServer', language: 'python', value: { here: false } });
+  assert.deepEqual(proposal.items.map((item) => item.was), [{ command: 'tsc', semaphore: 'memory' }, { enabled: true, here: true }, { here: true }]);
+  const marks = async (config: Config): Promise<boolean[]> => (await shown(contextOf(config), proposal)).items.map((item) => item.isOutOfDate);
+  assert.deepEqual([await marks(before), await marks(after)], [[false, false, false], [true, true, true]]);
+});
+
+test('stampProposal drops what the editor already does (#1406)', () => {
+  const sent = items(
+    { kind: 'formatter', language: 'typescript', tool: 'biome', value: { enabled: true, here: true } }, { kind: 'checker', language: 'typescript', tool: 'biome', value: { here: true } },
+    { kind: 'languageServer', language: 'python', value: { here: true } },
+  );
+  assert.deepEqual(stampProposal(sharedConfig(), 'app', sent, BY), { dropped: sent.map((item, index) => ({ index, item })) });
+});

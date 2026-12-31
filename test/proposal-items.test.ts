@@ -114,12 +114,6 @@ test('parseItems refuses a malformed item with its index and the cause (#1405)',
   assert.ok(refused({ kind: 'k'.repeat(5000) })[1].length < 300);
 });
 
-test('parseItems refuses each kind of the editor by its name until it is supported (#1405)', () => {
-  for (const kind of ['formatter', 'checker', 'languageServer']) {
-    assert.deepEqual(refused({ kind, value: {} }), [0, `kind "${kind}" is not supported yet`]);
-  }
-});
-
 test('parseItems refuses a second item on one target; other names and other paths pass (#1405)', () => {
   const twice = 'another item of the list has the same target';
   assert.deepEqual(refused({ kind: 'setup', value: 'RUN a' }, { kind: 'setup', value: 'RUN b' }), [1, twice]);
@@ -166,4 +160,25 @@ test('parseItems refuses two items on one command or one semaphore; one of each 
   assert.deepEqual(refused(command, { ...command, name: ' memory ', create: {} }), [1, twice]);
   assert.deepEqual(refused(semaphore, { ...semaphore, value: { reservation: '1m' } }), [1, twice]);
   assert.equal(items(command, semaphore).length, 2);
+});
+
+test('parseItems refuses an env key and what names nothing in the editor\'s kinds (#1406)', () => {
+  const env = { A: 'hidden-value' };
+  for (const kind of ['formatter', 'checker']) {
+    const tool = { kind, language: 'typescript', tool: 'biome' };
+    for (const value of [{}, { here: true, env }, { args: [] }, { args: ['--a b'] }, { args: [' '] }, { enabled: 'yes' }]) assert.equal(refused({ ...tool, value })[0], 0, JSON.stringify(value));
+    assert.equal(refused({ ...tool, value: { here: true }, env })[0], 0);
+    assert.equal(refused({ ...tool, tool: ' ', value: { here: true } })[0], 0);
+  }
+  const server = { kind: 'languageServer', language: 'python', value: { here: true } };
+  for (const sent of [{ ...server, env }, { ...server, value: { here: true, env } }, { ...server, value: {} }, { ...server, language: ' ' }]) assert.equal(refused(sent)[0], 0, JSON.stringify(sent));
+});
+
+test('parseItems refuses two items on one tool of a language or one server; another language or kind passes (#1406)', () => {
+  const twice = 'another item of the list has the same target';
+  const biome = { kind: 'formatter', language: 'typescript', tool: 'biome', value: { here: true } };
+  const server = { kind: 'languageServer', language: 'python', value: { here: true } };
+  assert.deepEqual(refused(biome, { ...biome, value: { enabled: true } }), [1, twice]);
+  assert.deepEqual(refused(server, { ...server, value: { here: false } }), [1, twice]);
+  assert.equal(items(biome, { ...biome, language: 'web' }, { ...biome, tool: 'prettier' }, { ...biome, kind: 'checker' }, server, { ...server, language: 'go' }).length, 6);
 });

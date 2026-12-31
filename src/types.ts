@@ -1594,9 +1594,9 @@ export interface ProposalItems {
   variable: { name: string; value: VariableValue };
   command: { name: string; create?: { menu?: boolean; timeout?: string }; value: ProposedCommand }; // create: a new command
   semaphore: { name: string; value: ProposedSemaphore };
-  formatter: { language: LanguageId; tool: FormatterId; value: ProposedTool };
-  checker: { language: LanguageId; tool: CheckerId; value: ProposedTool };
-  languageServer: { language: LanguageId; value: { here: boolean } };
+  formatter: { language: string; tool: string; value: ProposedTool }; // plain text: an unknown language or tool is shown invalid, not refused
+  checker: { language: string; tool: string; value: ProposedTool };
+  languageServer: { language: string; value: { here: boolean } };
 }
 export type ProposalKind = keyof ProposalItems;
 /** This workspace's line. semaphore: an existing one's name, or the one the item brings. */
