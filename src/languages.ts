@@ -165,6 +165,14 @@ export function languageOf(file: string, extra: readonly string[] = []): Languag
 /** Whether a scope covers `workspace` (#780): all covers every one, the ones added later included. */
 export const inScope = (scope: WorkspaceScope, workspace: string): boolean => scope === 'all' || scope.includes(workspace);
 
+/** A workspace ticked or unticked in the chips (#780): from all, the explicit list without it; a list keeps the workspaces' order. Ticking every
+ * one is still a list: only all takes the workspaces added later. */
+export function toggleScope(scope: WorkspaceScope, name: string, on: boolean, names: readonly string[]): WorkspaceScope {
+  const current = scope === 'all' ? names : scope;
+  const next = on ? [...current, name] : current.filter((n) => n !== name);
+  return names.filter((n) => next.includes(n));
+}
+
 // web's three servers, by the extension each serves
 const WEB_BINARY: Record<string, string> = {
   '.html': 'vscode-html-language-server', '.css': 'vscode-css-language-server', '.scss': 'vscode-css-language-server', '.less': 'vscode-css-language-server',

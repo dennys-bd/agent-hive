@@ -117,3 +117,18 @@ test('keptNames leaves out both names of each real rename, and every name stays 
   assert.deepEqual(keptNames(['new', 'c'], { old: 'new' }), ['c']);
   for (const renames of [undefined, {}, ['a'], { a: 1 }]) assert.deepEqual(keptNames(['a', 'b'], renames), ['a', 'b']);
 });
+
+test('the kinds that reach the whole Hive are read back as they were saved (#1406)', async (t) => {
+  const { store } = await rig(t);
+  const memory = { name: 'memory', limit: 1, reservation: '1m' };
+  const shared: ProposalItem[] = [
+    { kind: 'command', name: 'test', create: { menu: false, timeout: '5m' }, value: { command: 'pnpm test', semaphore: memory }, reason, id: 'i1', applied: false },
+    { kind: 'command', name: 'lint', value: { command: 'pnpm lint', semaphore: memory }, reason, id: 'i2', was: { command: 'npm run lint', semaphore: 'old' }, applied: false },
+    { kind: 'semaphore', name: 'io', value: { limit: 2 }, reason, id: 'i3', was: { limit: 1 }, applied: true },
+    { kind: 'formatter', language: 'typescript', tool: 'biome', value: { args: ['-x'] }, reason, id: 'i4', was: { args: [] }, applied: false },
+    { kind: 'checker', language: 'cobol', tool: 'nope', value: { here: true }, reason, id: 'i5', applied: false },
+    { kind: 'languageServer', language: 'python', value: { here: false }, reason, id: 'i6', was: { here: true }, applied: false },
+  ];
+  await store.save('app', { ...proposal('p1'), items: shared });
+  assert.deepEqual((await store.read('app')).proposal?.items, shared);
+});

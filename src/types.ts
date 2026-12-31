@@ -1583,7 +1583,7 @@ export interface PrReviewFile { reviewed: { path: string; hash: string }[]; draf
 /** The longest review summary or general comment of a PR (#592, #758): GitHub's own body limit. Comments and replies take REVIEW_TEXT_MAX. */
 export const PR_BODY_MAX = 65_536;
 
-/** What each kind of a proposal's item names and proposes (#1405). The Hive-wide kinds' values are #1406's to narrow. */
+/** What each kind of a proposal's item names and proposes (#1405, #1406). */
 export interface ProposalItems {
   setup: { value: string };
   teardown: { value: string };
@@ -1592,15 +1592,15 @@ export interface ProposalItems {
   baseBranch: { value: string };
   nestedRepo: { value: string }; // one path added
   variable: { name: string; value: VariableValue };
-  command: { name: string; value: ProposedCommand };
+  command: { name: string; create?: { menu?: boolean; timeout?: string }; value: ProposedCommand }; // create: a new command
   semaphore: { name: string; value: ProposedSemaphore };
-  formatter: { language: LanguageId; tool: FormatterId; value: ProposedTool };
-  checker: { language: LanguageId; tool: CheckerId; value: ProposedTool };
-  languageServer: { language: LanguageId; value: { here: boolean } };
+  formatter: { language: string; tool: string; value: ProposedTool }; // plain text: an unknown language or tool is shown invalid, not refused
+  checker: { language: string; tool: string; value: ProposedTool };
+  languageServer: { language: string; value: { here: boolean } };
 }
 export type ProposalKind = keyof ProposalItems;
-/** This workspace's line; semaphore names one, newSemaphore creates it with the item. menu and timeout are a new command's. */
-export interface ProposedCommand { command: string; semaphore?: string; newSemaphore?: Omit<CommandSemaphore, 'name'>; menu?: boolean; timeout?: string }
+/** This workspace's line. semaphore: an existing one's name, or the one the item brings. */
+export interface ProposedCommand { command: string; semaphore?: string | CommandSemaphore }
 export interface ProposedSemaphore { limit?: number; reservation?: string }
 /** here: whether this workspace is in the tool's scope. */
 export interface ProposedTool { enabled?: boolean; args?: string[]; here?: boolean }

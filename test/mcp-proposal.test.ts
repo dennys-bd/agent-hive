@@ -85,6 +85,16 @@ test('hive_propose stores the items with today\'s value and the session on them,
   assert.deepEqual(await store.read('site'), {});
 });
 
+test('hive_propose stores items that reach the whole Hive, and hive_settings answers them as they were sent (#1406)', async (t) => {
+  const { client } = await rig(t);
+  const items = [
+    { kind: 'command', name: 'test', create: { menu: true }, value: { command: 'pnpm test', semaphore: { name: 'heavy', limit: 1, reservation: '10m' } }, reason },
+    { kind: 'formatter', language: 'typescript', tool: 'biome', value: { args: ['--write'] }, reason },
+  ];
+  assert.deepEqual(JSON.parse((await propose(client, ...items)).text), { saved: 2, alreadySet: [] });
+  assert.deepEqual((JSON.parse((await call(client, 'hive_settings')).text) as { pending: { items: unknown[] } }).pending.items, items);
+});
+
 test('hive_propose takes a session whose agent has not named it yet (#1407)', async (t) => {
   const { client, store } = await rig(t, { worker: LOCAL });
   assert.equal((await propose(client, SETUP)).isError, false);
@@ -146,7 +156,7 @@ test('hive_settings answers the config as it is after the file was read, and ref
 test('tools/list shows the shape of an item, and lacks a tool turned off (#1407)', async (t) => {
   const { tools } = await (await rig(t)).client.listTools();
   const schema = JSON.stringify(tools.find((tool) => tool.name === 'hive_propose')?.inputSchema);
-  for (const kind of ['setup', 'variable']) assert.ok(schema.includes(`"const":"${kind}"`), kind);
+  for (const kind of ['setup', 'variable', 'command', 'semaphore', 'formatter', 'checker', 'languageServer']) assert.ok(schema.includes(`"const":"${kind}"`), kind);
   for (const off of ['hive_settings', 'hive_propose'] as const) {
     const names = (await (await rig(t, { config: configWith({}, [off]) })).client.listTools()).tools.map((tool) => tool.name);
     assert.deepEqual([names.includes(off), names.includes('hive_task')], [false, true]);

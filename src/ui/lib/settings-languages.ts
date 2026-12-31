@@ -122,14 +122,6 @@ export function shownLanguages(query: string, show: LanguageShow, installs: Page
 /** atenção · {n} (#780). */
 export const attentionCount = (installs: PageInstalls): number => LANGUAGES.filter((def) => languageStatus(def, installs) !== undefined).length;
 
-/** A workspace ticked or unticked in the chips (#780): from all, the explicit list without it; a list keeps the workspaces' order. Ticking every
- * one is still a list: only all takes the workspaces added later. */
-export function toggleScope(scope: WorkspaceScope, name: string, on: boolean, names: readonly string[]): WorkspaceScope {
-  const current = scope === 'all' ? names : scope;
-  const next = on ? [...current, name] : current.filter((n) => n !== name);
-  return names.filter((n) => next.includes(n));
-}
-
 /** A supported formatter's detection in its scope (#780). */
 export type Detection = { kind: 'found'; workspaces: string[] } | { kind: 'notFound' } | { kind: 'off' } | { kind: 'unknown' };
 export function detectionOf(state: FormatterState | undefined, scope: WorkspaceScope): Detection {

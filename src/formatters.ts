@@ -42,7 +42,8 @@ export type FormatterPick =
   | { kind: 'custom'; name: string; command: string }
   | { kind: 'supported'; name: FormatterId; binary: string; argv(file: string): string[]; declines?: RegExp };
 
-const DEFAULT_FORMATTER: LanguageFormatter = { enabled: true, args: [], workspaces: 'all' };
+/** A supported formatter with no entry (#780); a checker with none reads the same (#782). */
+export const DEFAULT_FORMATTER: LanguageFormatter = { enabled: true, args: [], workspaces: 'all' };
 
 /** The supported formatters of a language (#780), in table order: each one that takes one of its extensions. */
 export const formattersOf = (language: LanguageId): FormatterId[] =>

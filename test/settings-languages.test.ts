@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { languageDef } from '../src/languages.js';
+import { languageDef, toggleScope } from '../src/languages.js';
 import {
   attentionCount, detectionOf, emptyOn, inMachinesOrder, isInstalledLanguage, languageStatus, listOf, type MachineRead, machinesInUse, matchesLanguage, type PageInstalls, type Servers, shownLanguages, summaryOf,
-  toggleScope, withInstallEvent,
+  withInstallEvent,
 } from '../src/ui/lib/settings-languages.js';
 import { type EditorInstalls, type InstallState, SERVER_IDS, SYNTAX_IDS } from '../src/types.js';
 
