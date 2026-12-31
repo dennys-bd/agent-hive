@@ -3,11 +3,11 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { MonitorPanelProps } from '@/components/monitor/MonitorPanel';
 import type { TaskActivity } from '@/lib/activities';
-import { readMonitorFocus, setPanelsInView } from '@/lib/monitor-focus';
+import { focusPanel, readMonitorFocus, setPanelsInView } from '@/lib/monitor-focus';
 import { readMonitorView } from '@/lib/monitor-view';
 import { setShortcuts } from '@/lib/shortcut-bindings';
 import {
-  afterRadix, answer, asleepTask, drawn, grid, KEYS, liveTask, manyTasks, measure, panel, pin, posts, press, S1, serve, setUpPanels, taskOf, tearDownPanels, typedInto,
+  afterRadix, answer, asleepTask, drawn, grid, KEYS, liveTask, manyTasks, measure, panel, pin, posts, press, S1, S2, serve, setUpPanels, taskOf, tearDownPanels, typedInto,
 } from './monitor-panel-harness';
 
 vi.mock('@xterm/xterm', async () => ({ Terminal: (await import('./xterm-fakes')).FocusTerminal }));
@@ -91,6 +91,22 @@ test('abrir, dormir and continuar do what the keys and the bar do (#966)', async
   await openMenu();
   fireEvent.click(item(/^continuar/));
   await waitFor(() => expect(posts()).toEqual(['/ptys/W1/stop', `/activities/a-I1/sessions/${S1}/open`]));
+});
+
+test('continuar from the ⋯ of an unfocused panel, opened with the mouse, brings the focus and the keyboard to it (#966)', async () => {
+  setPanelsInView(['I1', 'I2']);
+  focusPanel('I2');
+  const second = liveTask('I2', 'W2', S2);
+  const { rerender } = render(<>{panel(asleepTask('I1', S1, 'W1'))}{panel(second)}</>);
+  answer('W2');
+  fireEvent.pointerDown(trigger(), { button: 0 }); // alone: Radix cancels it, and a browser then moves no focus, which user.click would
+  fireEvent.click(await screen.findByRole('menuitem', { name: /^continuar/ }));
+  await afterRadix();
+  await waitFor(() => expect(readMonitorView().shown.I1?.ptyId).toBe('W9'));
+  rerender(<>{panel(liveTask('I1', 'W9', S1))}{panel(second)}</>);
+  answer('W9');
+  press('x');
+  expect([typedInto('W9'), typedInto('W2')]).toEqual([['x'], []]);
 });
 
 test('tamanho has the four sizes on the panel\'s own; a pick goes to the pin and changes the cell; desafixar takes the panel out (#966)', async () => {

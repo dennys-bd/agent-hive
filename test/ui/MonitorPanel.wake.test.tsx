@@ -1,9 +1,9 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import type { TaskActivity } from '@/lib/activities';
 import { focusPanel, setPanelsInView } from '@/lib/monitor-focus';
-import { readMonitorView } from '@/lib/monitor-view';
+import { readMonitorView, updateMonitorView, withShown } from '@/lib/monitor-view';
 import { toast } from '@/lib/toast';
 import {
   answer, asleepTask, attached, liveTask, panel, posts, press, runOf, S1, S2, serve, sessionOf, setUpPanels, taskOf, tearDownPanels, terminalOf, typedInto,
@@ -95,13 +95,46 @@ test('a refused continue shows why, gives the tab back and leaves the bar usable
   expect(posts()).toEqual([OPEN_S1, OPEN_S1]);
 });
 
-test('a new run that already ended when its answer came leaves the bar usable too (#966)', async () => {
-  const user = userEvent.setup();
-  const { rerender } = render(panel(asleepTask('I1', S1, 'W1')));
-  await user.click(resume());
-  await waitFor(() => expect(readMonitorView().shown.I1?.ptyId).toBe('W9'));
-  rerender(panel(asleepTask('I1', S1, 'W9')));
+test.each<[string, TaskActivity, TaskActivity]>([
+  ['shows asleep', asleepTask('I1', S1, 'W1'), asleepTask('I1', S1, 'W9')],
+  ['left no trace', asleepTask('I1', S1, 'W1'), asleepTask('I1', S1, 'W1')],
+  ['is a terminal, asleep again in its own id', terminal(true), terminal(true)],
+])('a woken run that ended before it was seen live leaves the bar usable after a while: it %s (#966)', async (_name, asleep, after) => {
+  vi.useFakeTimers();
+  onTestFinished(() => { vi.useRealTimers(); });
+  serve((url) => ({ body: { ok: true, ptyId: url.startsWith('/terminals/') ? 'T1' : 'W9' } }));
+  const { rerender } = render(panel(asleep));
+  fireEvent.click(resume());
+  await act(() => vi.advanceTimersByTimeAsync(100));
+  rerender(panel(after));
+  expect(resume()).toHaveAttribute('aria-disabled', 'true');
+  await act(() => vi.advanceTimersByTimeAsync(5000));
   expect(resume()).not.toHaveAttribute('aria-disabled');
+  fireEvent.click(resume());
+  expect(posts()).toHaveLength(2);
+});
+
+test('a session picked while the answer is on its way keeps the panel and the keyboard (#966)', async () => {
+  const other = runOf('W2');
+  const both = (woken?: TaskActivity['runs'][number]): TaskActivity => taskOf('I1', {
+    runs: [other, ...(woken === undefined ? [] : [woken])], slept: woken === undefined ? [{ run: runOf('W1'), sessionId: S1 }] : [],
+    sessions: [{ session: sessionOf(S1), ...(woken === undefined ? {} : { run: woken }), status: 'empty' }, { session: sessionOf(S2), run: other, status: 'working' }],
+  });
+  const props = spies();
+  updateMonitorView((view) => withShown(view, 'I1', { ptyId: 'W1', sessionId: S1 }));
+  const { rerender } = render(panel(both(), props));
+  fireEvent.click(resume());
+  act(() => { // what a click on its chip does
+    updateMonitorView((view) => withShown(view, 'I1', { ptyId: 'W2', sessionId: S2 }));
+    focusPanel('I1');
+  });
+  answer('W2');
+  press('a');
+  await waitFor(() => expect(props.ops.replaceRun).toHaveBeenCalledWith('W1', 'W9'));
+  rerender(panel(both(runOf('W9')), props));
+  press('b');
+  expect(typedInto('W2')).toEqual(['a', 'b']);
+  expect(attached()).not.toContain('W9');
 });
 
 test('the woken terminal leaves the keyboard alone once the user moved to another panel (#966)', async () => {
