@@ -9,6 +9,7 @@ import type { MachineFor } from '../src/machine.js';
 import { initialState } from '../src/orchestrator.js';
 import { applyItem, parseItems } from '../src/proposal-items.js';
 import { type ProposalContext, shown, stampProposal } from '../src/proposal.js';
+import { isProblem } from '../src/reason.js';
 import type { Variable } from '../src/template-variables.js';
 import type { Config, ProposedItem, ShownItem, WorkspaceProposal, Workspace } from '../src/types.js';
 import { combConfig, workspacesAt } from './fakes.js';
@@ -129,8 +130,55 @@ test('an applied item is neither checked nor out of date (#1405)', async () => {
   const before = configWith({ setup: 'RUN old' });
   const proposal = proposalOf(before, { kind: 'setup', value: 'RUN new' });
   const applied = { ...proposal, items: proposal.items.map((item) => ({ ...item, applied: true })) };
-  const config = applyItem(before, 'app', proposal.items[0]);
+  const next = applyItem(before, 'app', proposal.items[0]);
+  const config = isProblem(next) ? assert.fail(next.key) : next;
   const gone = hostWithout('/repo/app');
   const [item] = (await shown(contextOf(config, { machineFor: () => gone }), applied)).items;
   assert.deepEqual([item.today, item.isOutOfDate, item.refusal], ['RUN new', false, undefined]);
+});
+
+// app and site over the commands and semaphores of `rest` (#1406)
+function sharedConfig(rest: Record<string, unknown> = {}): Config {
+  const { workspaces } = configWith().comb;
+  return parseConfig(combConfig({ workspaces, stages: [{ name: 'dev', from: {} }], ...rest }));
+}
+const MEMORY = { name: 'memory', limit: 1, reservation: '1m' };
+const TYPES = { name: 'types', menu: true, env: {}, impls: [{ workspace: 'site', command: 'tsc', semaphore: 'memory' }] };
+
+test('shown gives the reason for a command or a semaphore that cannot be applied (#1406)', async () => {
+  const config = sharedConfig({ commands: [TYPES], commandSemaphores: [MEMORY] });
+  const cases: [object, RegExp][] = [
+    [{ kind: 'command', name: 'gone', value: { command: 'x' } }, /^there is no command "gone"$/],
+    [{ kind: 'command', name: 'types', value: { command: 'x', semaphore: 'gone' } }, /semaphore" must name a semaphore of commandSemaphores/],
+    [{ kind: 'command', name: 'e2e', create: { timeout: 'soon' }, value: { command: 'x' } }, /timeout" must be a timeout/],
+    [{ kind: 'semaphore', name: 'gone', value: { limit: 2 } }, /^there is no semaphore "gone"$/],
+    [{ kind: 'semaphore', name: 'memory', value: { limit: 0 } }, /commandSemaphores\[0\]\.limit" must be an integer of 1 or more/],
+  ];
+  for (const [sent, words] of cases) assert.match((await showOne(config, sent)).refusal ?? 'valid', words, JSON.stringify(sent));
+});
+
+test('a new command whose name was taken after the proposal is shown invalid; before that it is valid and reaches no one (#1406)', async () => {
+  const before = sharedConfig();
+  const proposal = proposalOf(before, { kind: 'command', name: 'types', create: {}, value: { command: 'pnpm tsc', semaphore: MEMORY } });
+  const [valid] = (await shown(contextOf(before), proposal)).items;
+  assert.deepEqual([valid.refusal, valid.affects, valid.isOutOfDate], [undefined, [], false]);
+  const [taken] = (await shown(contextOf(sharedConfig({ commands: [TYPES], commandSemaphores: [MEMORY] })), proposal)).items;
+  assert.equal(taken.refusal, 'a command "types" already exists');
+});
+
+test('a semaphore item is out of date by the key it names alone, and still names the others once applied (#1406)', async () => {
+  const withSemaphore = (over: object): Config => sharedConfig({ commands: [TYPES], commandSemaphores: [{ ...MEMORY, ...over }] });
+  const proposal = proposalOf(withSemaphore({}), { kind: 'semaphore', name: 'memory', value: { limit: 2 } });
+  assert.deepEqual(proposal.items[0].was, { limit: 1 });
+  const read = async (config: Config, isApplied = false): Promise<ShownItem> =>
+    (await shown(contextOf(config), { ...proposal, items: proposal.items.map((item) => ({ ...item, applied: isApplied })) })).items[0];
+  assert.equal((await read(withSemaphore({ reservation: '5m' }))).isOutOfDate, false);
+  assert.equal((await read(withSemaphore({ limit: 3 }))).isOutOfDate, true);
+  assert.deepEqual((await read(withSemaphore({ limit: 2 }), true)).affects, [{ workspace: 'site', reach: { kind: 'commands', names: ['types'] } }]);
+});
+
+test('stampProposal drops a command and a semaphore that are already as proposed (#1406)', () => {
+  const config = sharedConfig({ commands: [{ ...TYPES, impls: [{ workspace: 'app', command: 'tsc', semaphore: 'memory' }] }], commandSemaphores: [MEMORY] });
+  const sent = items({ kind: 'command', name: 'types', value: { command: 'tsc', semaphore: MEMORY } }, { kind: 'semaphore', name: 'memory', value: { limit: 1 } });
+  assert.deepEqual(stampProposal(config, 'app', sent, BY), { dropped: sent.map((item, index) => ({ index, item })) });
 });

@@ -4,6 +4,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CONFIG_FILE } from '../src/config.js';
 import { affectsOf, applyItem, parseItems, PROPOSED_ITEM, STORED_ITEM, todayOf } from '../src/proposal-items.js';
+import { isProblem, problemText } from '../src/reason.js';
 import { configFrom } from '../src/settings-save.js';
 import type { Config, ProposedItem, Workspace } from '../src/types.js';
 import { withVariable } from '../src/variable-save.js';
@@ -21,6 +22,10 @@ const item = (sent: object): ProposedItem => items(sent)[0];
 function refused(...sent: object[]): [number | undefined, string] {
   const parsed = parseItems(sent.map((one) => ({ reason, ...one })));
   return Array.isArray(parsed) ? assert.fail('not refused') : [parsed.index, parsed.message];
+}
+function applied(config: Config, sent: ProposedItem): Config {
+  const next = applyItem(config, 'app', sent);
+  return isProblem(next) ? assert.fail(problemText(next)) : next;
 }
 
 // A home whose saved file holds app and site, and the config a Settings save of it with nothing edited gives
@@ -60,7 +65,7 @@ test('nestedRepo: today is the path once listed; applying adds it once, after th
   const site = item({ kind: 'nestedRepo', value: 'site' });
   assert.equal(todayOf(config, 'app', site), undefined);
   assert.equal(todayOf(config, 'app', item({ kind: 'nestedRepo', value: 'docs' })), 'docs');
-  const next = applyItem(config, 'app', site);
+  const next = applied(config, site);
   assert.deepEqual(next, await formSave(home, config, { nestedRepos: ['docs', 'site'] }));
   assert.deepEqual(applyItem(next, 'app', site), next);
   assert.deepEqual(affectsOf(config, 'app', site), []);
@@ -70,10 +75,10 @@ test('variable: today is the workspace\'s own value, never the global one; apply
   const { config } = await saved(t);
   const sent = item({ kind: 'variable', name: 'lang', value: 'pt' });
   assert.equal(todayOf(config, 'app', sent), undefined, 'the global value is not the workspace\'s');
-  const next = applyItem(config, 'app', sent);
+  const next = applied(config, sent);
   assert.deepEqual(next, withVariable(config, 'lang', { global: 'en', workspaces: { app: 'pt', site: 'site-own' } }));
   assert.deepEqual([next.variables, next.comb.workspaces.map((w) => w.variables)], [{ lang: 'en' }, [{ lang: 'pt' }, { lang: 'site-own' }]]);
-  const none = applyItem(config, 'app', item({ kind: 'variable', name: 'lang', value: null }));
+  const none = applied(config, item({ kind: 'variable', name: 'lang', value: null }));
   assert.equal(todayOf(none, 'app', sent), null, 'null is a value');
   assert.deepEqual(affectsOf(config, 'app', sent), []);
 });
@@ -109,8 +114,8 @@ test('parseItems refuses a malformed item with its index and the cause (#1405)',
   assert.ok(refused({ kind: 'k'.repeat(5000) })[1].length < 300);
 });
 
-test('parseItems refuses each Hive-wide kind by its name until it is supported (#1405)', () => {
-  for (const kind of ['command', 'semaphore', 'formatter', 'checker', 'languageServer']) {
+test('parseItems refuses each kind of the editor by its name until it is supported (#1405)', () => {
+  for (const kind of ['formatter', 'checker', 'languageServer']) {
     assert.deepEqual(refused({ kind, value: {} }), [0, `kind "${kind}" is not supported yet`]);
   }
 });
@@ -133,4 +138,32 @@ test('parseItems refuses what is no list of 1 to 50 items, with no index (#1405)
 test('every kind a session may send is one the store reads back (#1405)', () => {
   const kinds = (union: typeof PROPOSED_ITEM | typeof STORED_ITEM): string[] => union.options.map((option) => option.shape.kind.value);
   assert.deepEqual(kinds(STORED_ITEM), kinds(PROPOSED_ITEM));
+});
+
+test('parseItems refuses an env key at every level of a command and of a semaphore, and what names nothing (#1406)', () => {
+  const env = { A: 'hidden-value' };
+  const memory = { name: 'memory', limit: 1, reservation: '1m' };
+  const command = { kind: 'command', name: 'test', value: { command: 'x' } };
+  const semaphore = { kind: 'semaphore', name: 'memory', value: { limit: 1 } };
+  const cases = [
+    { ...command, env }, { ...command, value: { command: 'x', env } }, { ...command, create: { env } }, { ...command, value: { command: 'x', semaphore: { ...memory, env } } },
+    { ...semaphore, env }, { ...semaphore, value: { limit: 1, env } }, { ...semaphore, value: {} }, { ...command, value: { command: ' ' } }, { ...command, name: ' ' },
+    { ...command, value: { command: 'x', menu: false } }, { ...command, value: { command: 'x', timeout: '1m' } },
+  ];
+  for (const sent of cases) {
+    const [at, message] = refused({ kind: 'teardown', value: 'RUN y' }, sent);
+    assert.equal(at, 1, JSON.stringify(sent));
+    assert.doesNotMatch(message, /hidden-value/);
+  }
+  assert.match(refused(cases[3])[1], /value\.semaphore: Unrecognized key: "env"/);
+  assert.match(refused({ ...command, value: { command: 'x', semaphore: { name: 'io' } } })[1], /value\.semaphore: must be a semaphore's name, or its name, limit and reservation alone/);
+});
+
+test('parseItems refuses two items on one command or one semaphore; one of each on one name passes (#1406)', () => {
+  const twice = 'another item of the list has the same target';
+  const command = { kind: 'command', name: 'memory', value: { command: 'x' } };
+  const semaphore = { kind: 'semaphore', name: 'memory', value: { limit: 1 } };
+  assert.deepEqual(refused(command, { ...command, name: ' memory ', create: {} }), [1, twice]);
+  assert.deepEqual(refused(semaphore, { ...semaphore, value: { reservation: '1m' } }), [1, twice]);
+  assert.equal(items(command, semaphore).length, 2);
 });

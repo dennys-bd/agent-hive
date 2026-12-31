@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { parseConfig, workspaceByName } from './config.js';
 import type { MachineFor } from './machine.js';
 import { affectsOf, applyItem, stampItem, todayOf } from './proposal-items.js';
+import { isProblem, problemText } from './reason.js';
 import { forkRefusal, nestedRefusal, setupRefusal, workspacesRefusal } from './settings-save.js';
 import type { Variable } from './template-variables.js';
 import type { Config, ProposalItem, ProposedItem, ShownItem, ShownProposal, State, WorkspaceProposal } from './types.js';
@@ -78,12 +79,18 @@ async function standingRefusal(context: ProposalContext): Promise<string | undef
   return refusal?.message;
 }
 
+// A target that is gone or taken has no next config to check
+async function applyRefusal(context: ProposalContext, item: ProposalItem): Promise<string | undefined> {
+  const next = applyItem(context.live.config, context.workspace, item);
+  return isProblem(next) ? problemText(next) : itemRefusal(context, next);
+}
+
 async function showItem(context: ProposalContext, item: ProposalItem, standing: string | undefined): Promise<ShownItem> {
   const { live: { config }, workspace } = context;
   const today = todayOf(config, workspace, item);
   const read = { ...item, ...(today === undefined ? {} : { today }), affects: affectsOf(config, workspace, item) };
   if (item.applied) return { ...read, isOutOfDate: false };
-  const refusal = standing ?? (await itemRefusal(context, applyItem(config, workspace, item)));
+  const refusal = standing ?? (await applyRefusal(context, item));
   return { ...read, ...(refusal === undefined ? {} : { refusal }), isOutOfDate: !isDeepStrictEqual(today, item.was) };
 }
 
