@@ -33,9 +33,10 @@ export function MonitorPanel({ activity, position, isPinned, size, isExpanded, w
   const section = useRef<HTMLElement>(null);
   const stored = useMonitorView().shown[key];
   const isFocused = useMonitorFocus().focused === key;
-  // Coming back to the monitor the user types at once; a field that has the keyboard keeps it
+  // Coming back to the monitor the user types at once; a field that has the keyboard keeps it, as does an open picker's, not mounted yet (#973)
   useEffect(() => {
-    if (readMonitorFocus().focused === key && isDomFocusOnNothing()) focusPanel(key);
+    const { focused, isPicking } = readMonitorFocus();
+    if (focused === key && !isPicking && isDomFocusOnNothing()) focusPanel(key);
   }, [key]);
   const chips = panelChips(activity);
   const shown = shownChip(activity, chips, stored);

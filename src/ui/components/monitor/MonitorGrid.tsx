@@ -4,7 +4,7 @@ import type { MonitorSlotProps } from '@/components/monitor/monitor-dock';
 import { MonitorEmpty } from '@/components/monitor/MonitorEmpty';
 import { MonitorPanel } from '@/components/monitor/MonitorPanel';
 import type { Activity } from '@/lib/activities';
-import { focusPanel, isDomFocusOnNothing, readMonitorFocus, setPanelsInView, useMonitorFocus } from '@/lib/monitor-focus';
+import { closePicker, focusPanel, isDomFocusOnNothing, readMonitorFocus, setPanelsInView, useMonitorFocus } from '@/lib/monitor-focus';
 import {
   columnsFor, GAP, type GridPanel, isBelow, matchingPanels, MAX_SHARED_ROWS, MIN_PANEL, type PackedGrid, packPanels, pinnedCounts, ROW_HEIGHT, settleOrder, SIDE_PADDING,
 } from '@/lib/monitor-grid';
@@ -57,13 +57,13 @@ function usePanelsInView(keys: readonly string[], isReady: boolean): (key: strin
   useEffect(() => {
     if (!isReady) return;
     setPanelsInView(keys);
-    const { focused } = readMonitorFocus();
+    const { focused, isPicking } = readMonitorFocus();
     const isFirst = !hasPublished.current;
     hasPublished.current = true;
     if (picked.current !== undefined && keys.includes(picked.current)) {
       focusPanel(picked.current);
       picked.current = undefined;
-    } else if (isFirst && focused !== undefined && isDomFocusOnNothing()) focusPanel(focused); // the store was empty when the panels mounted
+    } else if (isFirst && focused !== undefined && !isPicking && isDomFocusOnNothing()) focusPanel(focused); // the store was empty when the panels mounted
   });
   return (key) => { picked.current = key; };
 }
@@ -115,6 +115,7 @@ function ShownGrid({ activities, ...slot }: Omit<MonitorSlotProps, 'isShown' | '
   // Before the first measure the store keeps its list: an empty one would lose the focus it holds
   const onPicked = usePanelsInView(keys, isEmpty || box !== undefined);
   useFocusedInSight(scroller, keys);
+  useEffect(() => closePicker, []); // the store outlives the view: the picker would open again on the way back (#973)
   const { focused, isExpanded } = useMonitorFocus();
   const expanded = isExpanded ? keys.find((key) => key === focused) : undefined;
   const columns = columnsFor(box?.width ?? 0, view.columns);
