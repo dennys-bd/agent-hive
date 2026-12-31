@@ -372,7 +372,7 @@ export function MainDock(props: MainDockProps) {
   // #220: the rail's dot reads every workspace, as the window shows them all; the map opens through ⌘/'s own listener (search.openShortcuts is Settings › atalhos)
   const hasWaiting = hasHeader && pendingSessions({ tasks, workers, activityRecords: activityRecords ?? NO_RECORDS }).length > 0;
   const shell = useHeaderShell({ center: selection.center, current, layout: frameLayout, isRightHidden, bar, sideTab, setSideTab, activateTab, close });
-  useSearchSide({ isOn: selection.center === 'activities' && current !== undefined, sideTab, setSideTab, activate, size: frameLayout.sizes.right, isShown: shown[detailSide] === 'detail', resize: dock.resize }); // ⌘⇧F, ⌘⇧H (#868)
+  useSearchSide({ isOn: selection.center === 'monitor' || (selection.center === 'activities' && current !== undefined), sideTab, setSideTab, activate, size: frameLayout.sizes.right, isShown: shown[detailSide] === 'detail', resize: dock.resize }); // ⌘⇧F, ⌘⇧H (#868), in the monitor too (#968)
   const content = (
     <>
       {header?.(shell)}

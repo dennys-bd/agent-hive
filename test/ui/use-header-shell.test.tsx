@@ -1,6 +1,6 @@
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { beforeEach, expect, test, vi } from 'vitest';
-import { useHeaderShell } from '@/hooks/use-header-shell';
+import { paneHint, useHeaderShell } from '@/hooks/use-header-shell';
 import type { ViewLayout } from '@/lib/dock-layout';
 import { takeSearchFocus } from '@/lib/search-query';
 import { taskOf } from './monitor-panel-harness';
@@ -29,4 +29,16 @@ test('the busca icon opens the pane and asks for its field; the active one close
   expect(takeSearchFocus()).toBe(false);
   shellOf().panes.pick('details');
   expect(takeSearchFocus()).toBe(false);
+});
+
+test('in the monitor the three panes are on, with or without a panel focused, the shared tab the active one; benchmark has none (#968, #461)', () => {
+  const shell = shellOf({ center: 'monitor', current: undefined, sideTab: 'details' });
+  expect(shell.panes).toMatchObject({ active: 'details', enabled: { files: true, search: true, details: true, variables: false } });
+  act(() => shell.panes.pick('details'));
+  expect(close).toHaveBeenCalledExactlyOnceWith('right');
+  act(() => shell.panes.pick('files'));
+  expect(setSideTab).toHaveBeenCalledExactlyOnceWith('files');
+  expect(paneHint('monitor', 'files')).toBeUndefined();
+  expect(shellOf({ center: 'benchmark' }).panes).toMatchObject({ active: undefined, enabled: { files: false, search: false, details: false, variables: false } });
+  expect(paneHint('benchmark', 'files')).toBe('header.pane.unavailable');
 });
