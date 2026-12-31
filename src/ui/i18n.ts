@@ -3341,6 +3341,11 @@ const en = {
   'monitor.pinActivity': 'pin activity', // #965
   'monitor.picker.search': 'search activity',
   'monitor.picker.none': 'no activity to pin',
+  'monitor.side.status': 'status', // #968
+  'monitor.side.stage': 'stage',
+  'monitor.side.time': 'time',
+  'monitor.side.shown': 'shown',
+  'monitor.side.open': 'open in activities',
   'plugins.search': 'search',
   'plugins.loadFailed': 'could not read the plugins; see hive.log',
   'plugins.legend': 'states',
@@ -8011,6 +8016,11 @@ const pt: Record<MessageKey, string> = {
   'monitor.pinActivity': 'fixar atividade', // #965
   'monitor.picker.search': 'buscar atividade',
   'monitor.picker.none': 'nenhuma atividade para fixar',
+  'monitor.side.status': 'status', // #968
+  'monitor.side.stage': 'etapa',
+  'monitor.side.time': 'tempo',
+  'monitor.side.shown': 'exibida',
+  'monitor.side.open': 'abrir em atividades',
   'plugins.search': 'buscar',
   'plugins.loadFailed': 'não foi possível ler os plugins; veja o hive.log',
   'plugins.legend': 'estados',
