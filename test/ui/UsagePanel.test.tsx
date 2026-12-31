@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { AgentUsage } from '@/components/footer/AgentUsage';
@@ -112,4 +112,12 @@ test('a window past its reset reads 0%: the session and the 30 days their length
   expect(within(claudeRow).queryByText(/reinicia 5h/)).toBeNull();
   expect(claudeRow).toHaveTextContent('semana0%reinicia 5d');
   expect(codexRow).toHaveTextContent('30 dias0%30d');
+});
+
+test('its Escape is taken, so the same key leaves nothing else behind it (#967)', async () => {
+  render(<AgentUsage state={{ rateLimits: { claude } }} form="full" />);
+  await userEvent.setup().click(chip());
+  expect(fireEvent.keyDown(screen.getByRole('dialog'), { key: 'a' })).toBe(true);
+  expect(fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })).toBe(false);
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });

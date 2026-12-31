@@ -3,13 +3,16 @@ import { MonitorBar } from '@/components/monitor/MonitorBar';
 import type { MonitorSlotProps } from '@/components/monitor/monitor-dock';
 import { MonitorEmpty } from '@/components/monitor/MonitorEmpty';
 import { MonitorPanel } from '@/components/monitor/MonitorPanel';
+import { PinCell, useOrganizeEscape } from '@/components/monitor/Organize';
+import { type OrganizeGrid, useOrganizeGrid } from '@/components/monitor/use-organize-grid';
 import { type CommandRuns, useCommandRuns } from '@/hooks/use-command-runs';
-import type { Activity } from '@/lib/activities';
+import { type Activity, activityKey } from '@/lib/activities';
 import { closePicker, focusPanel, isDomFocusOnNothing, readMonitorFocus, setPanelsInView, useMonitorFocus } from '@/lib/monitor-focus';
 import {
-  columnsFor, GAP, type GridPanel, isBelow, matchingPanels, MAX_SHARED_ROWS, MIN_PANEL, type PackedGrid, packPanels, pinnedCounts, ROW_HEIGHT, settleOrder, SIDE_PADDING,
+  cellAfter, columnsFor, fittingColumns, GAP, type GridPanel, isBelow, matchingPanels, MAX_SHARED_ROWS, MIN_PANEL, type PackedGrid, packPanels, pinnedCounts, ROW_HEIGHT, settleOrder, SIDE_PADDING,
 } from '@/lib/monitor-grid';
-import { type MonitorFilter, type MonitorView, useMonitorView } from '@/lib/monitor-view';
+import { byWorkspace } from '@/lib/monitor-sidebar';
+import { type MonitorFilter, type MonitorView, readIsOrganizing, useIsOrganizing, useMonitorView, withFilter } from '@/lib/monitor-view';
 
 interface ScrollBox { width: number; height: number; scrollTop: number }
 interface Settled { filter: MonitorFilter; keys: readonly string[] }
@@ -64,7 +67,7 @@ function usePanelsInView(keys: readonly string[], isReady: boolean): (key: strin
     if (picked.current !== undefined && keys.includes(picked.current)) {
       focusPanel(picked.current);
       picked.current = undefined;
-    } else if (isFirst && focused !== undefined && !isPicking && isDomFocusOnNothing()) focusPanel(focused); // the store was empty when the panels mounted
+    } else if (isFirst && focused !== undefined && !isPicking && isDomFocusOnNothing() && !readIsOrganizing()) focusPanel(focused); // the store was empty when the panels mounted
   });
   return (key) => { picked.current = key; };
 }
@@ -81,18 +84,25 @@ function useFocusedInSight(scroller: RefObject<HTMLDivElement | null>, keys: rea
   }, [scroller, keysRequest, at]);
 }
 
-interface PanelsProps extends Omit<MonitorSlotProps, 'isShown' | 'activities' | 'sideTab' | 'isSideOpen'> { panels: readonly GridPanel[]; cells: PackedGrid['cells']; expanded?: string; commandRuns: CommandRuns }
+// Where a dragged panel would land (#967), in the middle of the gap. Inside the panel's wrapper, so the scroller's children stay the panels in order
+const DropLine = ({ side }: { side: 'before' | 'after' }) => (
+  <span aria-hidden="true" data-drop-line={side} className={`pointer-events-none absolute inset-y-0 w-0.5 rounded-full bg-primary ${side === 'before' ? '-left-[7px]' : '-right-[7px]'}`} />
+);
+
+interface PanelsProps extends Omit<MonitorSlotProps, 'isShown' | 'activities' | 'sideTab' | 'isSideOpen'> { panels: readonly GridPanel[]; cells: PackedGrid['cells']; expanded?: string; commandRuns: CommandRuns; organize?: OrganizeGrid }
 
 // Keyed by activity, never by filter: a panel two filters show keeps its terminal. The expanded one (#966) hides the others and unmounts none, or each
 // ⌃N would connect and replay a terminal again. `hidden` takes the place of `grid`: together the later class in the sheet would win
-const Panels = ({ panels, cells, expanded, ...rest }: PanelsProps) => panels.map(({ key, activity, isPinned, size }, i) => {
+const Panels = ({ panels, cells, expanded, organize, ...rest }: PanelsProps) => panels.map(({ key, activity, isPinned, size }, i) => {
   const { column, columns, row, rows } = expanded === undefined ? cells[i] : { column: 0, columns: 1, row: 0, rows: 1 };
+  const line = organize?.lineOf(key);
   return (
     <div
-      key={key} className={expanded === undefined || expanded === key ? 'grid min-h-0 min-w-0 scroll-m-3' : 'hidden'}
+      key={key} className={expanded === undefined || expanded === key ? 'relative grid min-h-0 min-w-0 scroll-m-3' : 'hidden'}
       style={{ gridColumn: `${column + 1} / span ${columns}`, gridRow: `${row + 1} / span ${rows}` }}
     >
-      <MonitorPanel activity={activity} position={i + 1} isPinned={isPinned} size={size} isExpanded={expanded === key} {...rest} />
+      <MonitorPanel activity={activity} position={i + 1} isPinned={isPinned} size={size} isExpanded={expanded === key} organize={organize?.panel(key)} {...rest} />
+      {line !== undefined && <DropLine side={line} />}
     </div>
   );
 });
@@ -109,33 +119,44 @@ interface ShownGridProps extends Omit<MonitorSlotProps, 'isShown' | 'sideTab' | 
 
 // Mounted only while the monitor shows, so coming back settles the order again
 function ShownGrid({ activities, ...slot }: ShownGridProps) {
-  const view = useMonitorView();
+  const stored = useMonitorView();
+  const isOrganizing = useIsOrganizing();
+  const view = isOrganizing ? withFilter(stored, 'pinned') : stored; // organizar arranges the pins, whatever the filter, which stays stored (#967)
   const panels = useSettledPanels(activities, view);
   const scroller = useRef<HTMLDivElement>(null);
   const box = useScrollBox(scroller);
-  const isEmpty = panels.length === 0;
+  const isEmpty = panels.length === 0 && !isOrganizing;
   const keys = panels.map(({ key }) => key);
   // Before the first measure the store keeps its list: an empty one would lose the focus it holds
-  const onPicked = usePanelsInView(keys, isEmpty || box !== undefined);
+  const onPicked = usePanelsInView(keys, panels.length === 0 || box !== undefined);
   useFocusedInSight(scroller, keys);
+  const organize = useOrganizeGrid(scroller, keys, isOrganizing, box !== undefined);
+  useOrganizeEscape(isOrganizing);
   useEffect(() => closePicker, []); // the store outlives the view: the picker would open again on the way back (#973)
   const { focused, isExpanded } = useMonitorFocus();
-  const expanded = isExpanded ? keys.find((key) => key === focused) : undefined;
+  const expanded = isExpanded && !isOrganizing ? keys.find((key) => key === focused) : undefined;
   const columns = columnsFor(box?.width ?? 0, view.columns);
-  const { cells, rows } = packPanels(panels.map(({ size }) => size), columns);
+  const { cells, rows: panelRows } = packPanels(panels.map(({ size }) => size), columns);
+  const pinCell = isOrganizing ? cellAfter(cells, columns) : undefined;
+  const rows = pinCell === undefined ? panelRows : Math.max(panelRows, pinCell.row + 1);
   const isLone = columns === 1 || expanded !== undefined; // an expanded panel is the grid's one column
   const isWhole = box === undefined || expanded !== undefined; // nothing is out of sight behind an expanded panel (#966)
   const below = new Set(isWhole ? [] : keys.filter((_, i) => isBelow(cells[i], { rows, scrollTop: box.scrollTop, height: box.height })));
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <MonitorBar counts={pinnedCounts(activities, view, below)} />
+      <MonitorBar
+        counts={pinnedCounts(activities, view, below)} columns={box === undefined ? view.columns : columns}
+        fitting={box === undefined ? undefined : fittingColumns(box.width)} listed={byWorkspace(activities).flatMap((group) => group.activities.map(activityKey))}
+      />
       <div
         ref={scroller} style={isEmpty ? undefined : expanded === undefined ? gridStyle(columns, rows) : gridStyle(1, 1)}
         className={`min-h-0 flex-1 overflow-y-auto ${isLone && !isEmpty ? 'overflow-x-auto' : 'overflow-x-hidden'} ${isEmpty ? 'flex items-center justify-center' : 'grid'}`}
       >
         {isEmpty && <MonitorEmpty filter={view.filter} activities={activities} onPicked={onPicked} />}
         {/* a first draw at the wrong column count would post a wrong size to every pty */}
-        {box !== undefined && <Panels panels={panels} cells={cells} expanded={expanded} {...slot} />}
+        {box !== undefined && <Panels panels={panels} cells={cells} expanded={expanded} organize={isOrganizing ? organize : undefined} {...slot} />}
+        {/* last, since the panels are found by their place among the scroller's children */}
+        {box !== undefined && pinCell !== undefined && <PinCell activities={activities} cell={pinCell} onPicked={organize.onPicked} />}
       </div>
     </div>
   );

@@ -2,6 +2,7 @@
 // in view. The list outlives a switch of view, so the focus is where it was on the way back; a reader outside the monitor's slots checks that the
 // monitor is the shown view.
 import { useSyncExternalStore } from 'react';
+import { readIsOrganizing } from './monitor-view.js';
 
 /** inView: the panels' activityKeys in the grid's order. keysRequest: grows each time the user asks for a panel (#964), so the panel's terminal
  * takes the keyboard then and never on a focus that moved by itself. isPicking: the focused panel's command picker is open (#973); it closes with
@@ -58,9 +59,10 @@ export function setExpanded(isOn: boolean): void {
   if (isExpanded !== current.isExpanded) set({ ...current, isExpanded });
 }
 
-/** Opens a panel's command picker (#973), focusing the panel. No request for the keyboard, and one not taken yet goes: the picker's field takes it. */
+/** Opens a panel's command picker (#973), focusing the panel. No request for the keyboard, and one not taken yet goes: the picker's field takes it.
+ * None in organizar (#967), whose panels draw no ⋯ to anchor it: it would open by itself on the way out. */
 export function openPicker(key: string): void {
-  if (!current.inView.includes(key)) return;
+  if (readIsOrganizing() || !current.inView.includes(key)) return;
   isRequested = false;
   set({ ...current, focused: key, isPicking: true });
 }

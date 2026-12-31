@@ -1,13 +1,15 @@
-import { type ReactElement, useRef, useState } from 'react';
+import { type ReactElement, useId, useRef, useState } from 'react';
 import { barTitle } from '@/components/ActivityBar';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
+import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Switch } from '@/components/ui/switch';
 import { WorkspaceSquare } from '@/components/WorkspaceSquare';
 import { t } from '@/i18n';
 import { type Activity, activityKey } from '@/lib/activities';
 import { panelStatus } from '@/lib/monitor-panel';
 import { rowStatus } from '@/lib/monitor-sidebar';
-import { updateMonitorView, useMonitorView, withPin } from '@/lib/monitor-view';
+import { updateMonitorView, useMonitorView, withAutoPin, withPin } from '@/lib/monitor-view';
 import { STATUS_TEXT } from '@/lib/status';
 
 interface PinPickerProps { activities: readonly Activity[]; children: ReactElement; onPicked(key: string): void }
@@ -28,6 +30,18 @@ function PickerRow({ activity, onPick }: { activity: Activity; onPick(key: strin
       <span title={name} className="min-w-0 flex-1 truncate">{name}</span>
       <span className={`shrink-0 ${STATUS_TEXT[panelStatus(activity)]}`}>{rowStatus(activity).text}</span>
     </CommandItem>
+  );
+}
+
+// Outside the Command, whose Enter would pick a row (#967)
+function AutoPin() {
+  const id = useId();
+  const { autoPin } = useMonitorView();
+  return (
+    <div className="flex items-center gap-2 border-t px-3 py-2">
+      <Label htmlFor={id} className="flex-1 font-normal text-xs">{t('monitor.autoPin')}</Label>
+      <Switch id={id} checked={autoPin} onCheckedChange={(isOn) => updateMonitorView((view) => withAutoPin(view, isOn))} />
+    </div>
   );
 }
 
@@ -63,6 +77,7 @@ export function PinPicker({ activities, children, onPicked }: PinPickerProps) {
             <CommandGroup>{free.map((activity) => <PickerRow key={activityKey(activity)} activity={activity} onPick={pick} />)}</CommandGroup>
           </CommandList>
         </Command>
+        <AutoPin />
       </PopoverContent>
     </Popover>
   );

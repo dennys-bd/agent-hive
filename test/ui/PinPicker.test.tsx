@@ -67,3 +67,19 @@ test('Escape closes it, pins nothing and gives the keyboard back to the trigger 
   expect(onPicked).not.toHaveBeenCalled();
   expect(readMonitorView().pins).toEqual([]);
 });
+
+test('the switch under the list turns fixar sozinho on and off, by click, Enter and Space, and picks no row (#967)', async () => {
+  const { user, onPicked } = await openPicker();
+  const toggle = screen.getByRole('switch', { name: 'fixar sozinho o que precisa de você' });
+  expect(toggle).not.toBeChecked();
+  await user.click(toggle);
+  expect(readMonitorView().autoPin).toBe(true);
+  expect(toggle).toBeChecked();
+  await user.keyboard('{Enter}');
+  expect(readMonitorView().autoPin).toBe(false);
+  await user.keyboard(' ');
+  expect(readMonitorView().autoPin).toBe(true);
+  expect(onPicked).not.toHaveBeenCalled();
+  expect(readMonitorView().pins).toEqual([]);
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
+});

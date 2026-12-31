@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Activity, TaskActivity } from '@/lib/activities';
-import { columnsFor, type GridPanel, isBelow, matchingPanels, packPanels, pinnedCounts, settleOrder } from '@/lib/monitor-grid';
+import { cellAfter, columnsFor, fittingColumns, type GridPanel, isBelow, isNeedingUser, matchingPanels, packPanels, pinnedCounts, settleOrder } from '@/lib/monitor-grid';
 import { DEFAULT_MONITOR_VIEW, type MonitorFilter, type MonitorView, type PanelSize } from '@/lib/monitor-view';
 import { liveTask, S1, taskOf } from './monitor-panel-harness';
 
@@ -69,4 +69,26 @@ test('the counts are of the listed pinned activities, the same under every filte
   expect(counts('pinned', ['I3'])).toEqual({ pinned: 3, below: 1, waiting: 1, approval: 1 });
   expect(counts('active', ['I4'])).toEqual({ pinned: 3, below: 0, waiting: 1, approval: 1 });
   expect(counts('needsYou', [])).toEqual({ pinned: 3, below: 0, waiting: 1, approval: 1 });
+});
+
+test('fittingColumns counts the columns of 300px that fit, at least one; columnsFor still caps it at the chosen count (#967)', () => {
+  // n columns need n * 300 + (n - 1) * 12 of gaps + 32 of padding
+  expect([643, 644, 955, 956, 1267, 1268].map(fittingColumns)).toEqual([1, 2, 2, 3, 3, 4]);
+  expect([fittingColumns(0), columnsFor(1268, 2), columnsFor(956, 4), columnsFor(0, 3)]).toEqual([1, 2, 3, 1]);
+});
+
+test('cellAfter: the first free cell after the last panel in reading order, never a hole before it (#967)', () => {
+  const after = (sizes: PanelSize[], columns: number): string => {
+    const { column, row } = cellAfter(packPanels(sizes, columns).cells, columns);
+    return `${row}:${column}`;
+  };
+  expect(after([], 3)).toBe('0:0');
+  expect(after(['1x1', '1x1'], 3)).toBe('0:2');
+  expect(after(['1x1', '1x1', '1x1'], 3)).toBe('1:0');
+  expect(after(['1x1', '1x1', '2x1'], 3)).toBe('1:2'); // 0:2 is a hole before the last panel
+  expect(after(['1x2', '1x1', '1x1'], 3)).toBe('1:1'); // 1:0 belongs to the first
+});
+
+test('waiting and approval need the user, nothing else does (#967)', () => {
+  expect((['waiting', 'approval', 'working', 'external', 'backoff', 'empty'] as const).map((status) => isNeedingUser(live(1, status)))).toEqual([true, true, false, false, false, false]);
 });

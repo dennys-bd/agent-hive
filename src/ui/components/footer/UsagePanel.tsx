@@ -37,7 +37,11 @@ function useDismiss(ref: RefObject<HTMLDialogElement | null>, onClose: () => voi
   useEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     ref.current?.focus();
-    const onKey = (e: KeyboardEvent): void => { if (e.key === 'Escape') onClose(); };
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault(); // or the monitor's organizar, which listens after it, would leave on the same key (#967)
+      onClose();
+    };
     const onPointer = (e: Event): void => { if (!(e.target instanceof Element && e.target.closest('[data-usage-group]'))) onClose(); };
     document.addEventListener('keydown', onKey);
     document.addEventListener('pointerdown', onPointer);
