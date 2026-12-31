@@ -4,7 +4,7 @@ import type { MonitorSlotProps } from '@/components/monitor/monitor-dock';
 import { MonitorEmpty } from '@/components/monitor/MonitorEmpty';
 import { MonitorPanel } from '@/components/monitor/MonitorPanel';
 import type { Activity } from '@/lib/activities';
-import { focusPanel, readMonitorFocus, setPanelsInView, useMonitorFocus } from '@/lib/monitor-focus';
+import { focusPanel, isDomFocusOnNothing, readMonitorFocus, setPanelsInView, useMonitorFocus } from '@/lib/monitor-focus';
 import {
   columnsFor, GAP, type GridPanel, isBelow, matchingPanels, MAX_SHARED_ROWS, type PackedGrid, packPanels, pinnedCounts, ROW_HEIGHT, settleOrder, SIDE_PADDING,
 } from '@/lib/monitor-grid';
@@ -47,8 +47,6 @@ function useScrollBox(scroller: RefObject<HTMLDivElement | null>): ScrollBox | u
   }, [scroller]);
   return box;
 }
-
-const isDomFocusOnNothing = (): boolean => document.activeElement === null || document.activeElement === document.body;
 
 // The drawn order goes to the focus store, whose only writer this is. A passive effect, after the panels' own on mount: a panel that arrives as the
 // focused one leaves would find itself focused there and take the user's typing (#964). Returns what a pick calls: its panel gets the keyboard
@@ -100,7 +98,7 @@ const gridStyle = (columns: number, rows: number) => ({
 });
 
 // Mounted only while the monitor shows, so coming back settles the order again
-function ShownGrid({ activities, workers, fontFamily, fileLinks, showTask }: MonitorSlotProps) {
+function ShownGrid({ activities, ...slot }: Omit<MonitorSlotProps, 'isShown' | 'sideTab'>) {
   const view = useMonitorView();
   const panels = useSettledPanels(activities, view);
   const scroller = useRef<HTMLDivElement>(null);
@@ -122,7 +120,7 @@ function ShownGrid({ activities, workers, fontFamily, fileLinks, showTask }: Mon
       >
         {isEmpty && <MonitorEmpty filter={view.filter} activities={activities} onPicked={onPicked} />}
         {/* a first draw at the wrong column count would post a wrong size to every pty */}
-        {box !== undefined && <Panels panels={panels} cells={cells} workers={workers} fontFamily={fontFamily} fileLinks={fileLinks} showTask={showTask} />}
+        {box !== undefined && <Panels panels={panels} cells={cells} {...slot} />}
       </div>
     </div>
   );
@@ -130,6 +128,6 @@ function ShownGrid({ activities, workers, fontFamily, fileLinks, showTask }: Mon
 
 /** The monitor's centre (#963): mounted under every view, drawing nothing while hidden; the focus store's list stays as it was. Shown, the bar and
  * the filter's panels in their grid, or its empty state (#965). */
-export function MonitorGrid(props: MonitorSlotProps) {
-  return props.isShown ? <ShownGrid {...props} /> : null;
+export function MonitorGrid({ isShown, sideTab: _sideTab, ...slot }: MonitorSlotProps) {
+  return isShown ? <ShownGrid {...slot} /> : null;
 }

@@ -60,6 +60,9 @@ export function setExpanded(isOn: boolean): void {
 export const readMonitorFocus = (): MonitorFocus => current;
 export const useMonitorFocus = (): MonitorFocus => useSyncExternalStore(subscribe, readMonitorFocus);
 
+/** Whether nothing on the page has the keyboard, so a panel may take it without pulling the user off a field. */
+export const isDomFocusOnNothing = (): boolean => document.activeElement === null || document.activeElement === document.body;
+
 /** Tests only: no panel in view. */
 export function resetMonitorFocus(): void {
   current = NONE;

@@ -5,7 +5,7 @@ import { type MonitorSlotProps, useMonitorDock } from '@/components/monitor/moni
 import type { TaskActivity } from '@/lib/activities';
 import { focusPanel, readMonitorFocus } from '@/lib/monitor-focus';
 import { type MonitorFilter, updateMonitorView, withFilter, withoutPin } from '@/lib/monitor-view';
-import { answer, drawn, grid, manyTasks, measure, pin, press, setUpPanels, tearDownPanels, typedInto } from './monitor-panel-harness';
+import { answer, drawn, grid, manyTasks, measure, pin, press, setUpPanels, SLOT, tearDownPanels, typedInto } from './monitor-panel-harness';
 
 vi.mock('@xterm/xterm', async () => ({ Terminal: (await import('./xterm-fakes')).FocusTerminal }));
 vi.mock('@xterm/addon-fit', async () => ({ FitAddon: (await import('./xterm-fakes')).FakeFitAddon }));
@@ -87,7 +87,7 @@ test('Alt+7 focuses the seventh panel, brings it into sight and gives it the key
   const intoView = vi.spyOn(Element.prototype, 'scrollIntoView');
   const activities = manyTasks(7);
   pin(...activities.map(({ task }) => task.item.itemId));
-  render(<Dock isShown activities={activities} sideTab="files" workers={[]} fontFamily="ui-monospace, monospace" fileLinks={false} showTask={() => undefined} />);
+  render(<Dock isShown activities={activities} sideTab="files" {...SLOT} />);
   measure();
   answer('W7');
   intoView.mockClear();
