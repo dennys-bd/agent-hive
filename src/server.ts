@@ -160,6 +160,7 @@ import { registerBenchmarkRoutes } from './server-benchmark.js';
 import { registerPluginRoutes } from './server-plugins.js';
 import { documentCopier } from './document-copy.js';
 import { registerDocumentRoutes } from './server-documents.js';
+import { registerProposalAskRoute } from './server-proposal-ask.js';
 import { readHiveVariables } from './hive-variables.js';
 import { registerVariableRoutes } from './server-variables.js';
 import { registerViewStateRoutes } from './server-view-state.js';
@@ -1684,6 +1685,8 @@ export function createServer(deps: ServerDeps): HiveServer {
   };
   registerVariableRoutes(app, { requireLive, queueSave, log, plugin: pluginRender, memory, saveConfig, home, pluginSource: shippedPlugin, hive: hiveVariables, passages });
   registerDocumentRoutes(app, { requireLive, queueSave, log, saveConfig, copy: copyDocument, dispatch });
+  // POST /workspaces/:name/proposal/ask (#1407): the session that reads the repository and proposes the workspace's settings
+  registerProposalAskRoute(app, { requireLive, latest: () => live?.state, dispatch, started: pool.started, language: effectiveLanguage, machineFor, proposals, log });
   // The benchmark's experiments (#459): the one mount; every later benchmark route file registers from registerBenchmarkRoutes
   const benchRuns = registerBenchmarkRoutes(app, { requireLive, getLive: () => live, dispatch, home, pluginSource: shippedPlugin, exec, ghEnv, gitlabAccess: gitlabAccessOf, log, evaluator: benchEvaluator, runner: benchRunner, version: benchVersion, queue: benchQueue, now: () => new Date(), session: { dispatch, started: pool.started, language: effectiveLanguage, plugin: pluginRender } });
   // Ask the agent (#330): a headless run over an item's open file, answering a proposal; nothing is written. #1333: on the machine that has the agent, asked at each request
