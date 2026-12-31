@@ -63,7 +63,7 @@ test('/hive:setup holds the five topics the Hive\'s skills read from the instruc
 
 test('/hive:setup takes the file alone to its PR and gives the checkout back, losing nothing (#1412)', async () => {
   const part = await section('5. The instructions file');
-  inOrder(part, ["`git status --porcelain -- '<file>'`", 'A no writes nothing', 'show the diff', 'Declined, the file stays uncommitted and no branch is created', "`git fetch '<remote>' '<base>'`",
+  inOrder(part, ["`git status --porcelain -- '<file>'`", 'in a message of its own', 'A no writes nothing', 'show the diff', 'Declined, the file stays uncommitted and no branch is created', "`git fetch '<remote>' '<base>'`",
     "`git switch --no-track -c '<branch>' '<remote>/<base>'`", "`git commit -m '<message>' -- '<file>'`", '`/hive:pr --docs <file> <base>`', 'also when the commit, the push or the PR failed']);
   for (const command of [/`git stash/, /`git [^`]*(--force|--merge|--discard-changes| -f | -m -)/, /`git (reset|restore|clean)/]) assert.doesNotMatch(await skillText(), command);
 });

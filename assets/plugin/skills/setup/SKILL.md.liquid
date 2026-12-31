@@ -161,9 +161,10 @@ points there.
 With nothing missing, say so and go to "End".
 
 1. Look for changes of the user's in the file:
-   `git status --porcelain -- '<file>'`. Show the addition whole, say
-   where it goes and whether the file already holds uncommitted changes,
-   and ask. A no writes nothing.
+   `git status --porcelain -- '<file>'`. Show the exact text to add, all
+   of it, in a message of its own before the question: a summary is not
+   enough for a yes. Say where it goes and whether the file already holds
+   uncommitted changes, and ask. A no writes nothing.
 2. After the yes, write it and show the diff. When the file was already
    changed, say which part is yours.
 3. Offer a PR with that file alone. Say that the checkout changes branch
