@@ -1,5 +1,6 @@
 import { act } from '@testing-library/react';
 import { vi } from 'vitest';
+import type { CommandRun } from '../../src/command-runs';
 import type { MovedTab } from '../../src/tab-carry';
 import type { LiveRun } from '../../src/task-runs';
 import type { Session } from '../../src/types';
@@ -22,6 +23,9 @@ export const sessionOf = (id: string, lastUsedAt = '2026-07-05T09:00:00.000Z', e
   ({ id, startedAt: lastUsedAt, stages: ['dev'], lastUsedAt, agent: 'claude', ...extra });
 export const runOf = (ptyId: string, extra: Partial<LiveRun> = {}): LiveRun => ({ ptyId, label: 'Claude', kind: 'session', agent: 'claude', ...extra });
 export const terminalOf = (terminalId: string, extra: Partial<KeptTerminal> = {}): KeptTerminal => ({ terminalId, label: 'Terminal', asleep: false, ...extra });
+/** A command running in #1's activity (#973), as GET /command-runs lists it. */
+export const commandRun = (over: Partial<CommandRun> = {}): CommandRun =>
+  ({ name: 'hive test', activityId: 'a-I1', ptyId: 'R1', channelId: 'command:hive:hive test', state: 'running', startedAt: '2026-12-31T10:00:00.000Z', ...over }) as CommandRun;
 
 export const taskOf = (itemId: string, over: Partial<TaskActivity> = {}): TaskActivity => ({
   kind: 'task', ...taskPairOf(itemId),
