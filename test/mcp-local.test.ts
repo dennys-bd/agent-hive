@@ -1,16 +1,19 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { localActivityId } from '../src/activities.js';
+import { CONFIG_FILE } from '../src/config.js';
 import { workspaceProtocolPaths } from '../src/hooks-settings.js';
 import { FORGET_DESCRIPTION, RECALL_DESCRIPTION, REMEMBER_DESCRIPTION, REVISE_DESCRIPTION } from '../src/mcp-optional.js';
 import { MEMORY_FULL_MESSAGE, memoryPath } from '../src/memory.js';
+import { proposalPath } from '../src/proposal-store.js';
 import { SECRET_HEADER } from '../src/secret.js';
 import { createServer } from '../src/server.js';
-import type { MemoryFile, SettingsBody } from '../src/types.js';
+import type { MemoryFile, ProposalFile, SettingsBody } from '../src/types.js';
 import { APPROVAL_MINUTES_DEFAULT, SIGNALS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, SHUTDOWN_IDLE_DEFAULT } from '../src/types.js';
 import { bodyFlows, AUTH, GITHUB_ENTRY, STAGES, WORKSPACE, fakeSourceFactory, fakeSpawn, tempHive, workspacesAt, withToplevel } from './fakes.js';
 import { hiveFetch, SECRET } from './secret-client.js';
@@ -44,7 +47,7 @@ async function startLocal(t: TestContext, memoryCap = 4000): Promise<Local> {
 
 test('a local session is offered every tool but hive_done, hive_handoff, hive_pr and hive_stop: its tools match its protocol, and it cannot stop a session the user drives (#256)', async (t) => {
   const { client } = await startLocal(t);
-  assert.deepEqual((await client.listTools()).tools.map((tool) => tool.name).sort(), ['benchmark_draft', 'benchmark_get', 'benchmark_list', 'hive_ask', 'hive_create_task', 'hive_forget', 'hive_recall', 'hive_remember', 'hive_reply', 'hive_revise', 'hive_task']);
+  assert.deepEqual((await client.listTools()).tools.map((tool) => tool.name).sort(), ['benchmark_draft', 'benchmark_get', 'benchmark_list', 'hive_ask', 'hive_create_task', 'hive_forget', 'hive_propose', 'hive_recall', 'hive_remember', 'hive_reply', 'hive_revise', 'hive_settings', 'hive_task']);
 });
 
 async function call(client: Client, name: string, args: Record<string, unknown> = {}): Promise<{ text: string; isError: boolean }> {
@@ -95,4 +98,17 @@ test('hive_revise and hive_forget from a local session record the change as by l
   assert.deepEqual(await call(client, 'hive_forget', { id: 'm-1', why: 'the user said so' }), { text: 'removed m-1', isError: false });
   const { entries, history } = JSON.parse(await readFile(memoryPath(home, WORKSPACE), 'utf8')) as MemoryFile;
   assert.deepEqual([entries, history.map((c) => [c.id, c.action, c.by, c.entry.kind])], [[], [['h-1', 'revised', 'local', 'fact'], ['h-2', 'removed', 'local', 'pref']]]);
+});
+
+test('a local session proposes a setup: the workspace\'s file holds it and hive.config.json stays byte for byte (#1407)', async (t) => {
+  const { client, home } = await startLocal(t);
+  const before = await readFile(join(home, CONFIG_FILE), 'utf8');
+  const item = { kind: 'setup', value: 'RUN pnpm install', reason: { text: 'the lockfile', source: { file: 'pnpm-lock.yaml' } } };
+  assert.deepEqual(await call(client, 'hive_propose', { items: [item] }), { text: '{"saved":1,"alreadySet":[]}', isError: false });
+  const stored = JSON.parse(await readFile(proposalPath(home, WORKSPACE), 'utf8')) as ProposalFile;
+  assert.deepEqual(stored.proposal?.items, [{ ...item, id: 'i1', applied: false }]);
+  assert.equal(stored.proposal?.session.activityId, localActivityId(WORKSPACE));
+  assert.equal(await readFile(join(home, CONFIG_FILE), 'utf8'), before);
+  const settings = JSON.parse((await call(client, 'hive_settings')).text) as { workspace: string; pending?: { items: unknown[] } };
+  assert.deepEqual([settings.workspace, settings.pending?.items], [WORKSPACE, [item]]);
 });

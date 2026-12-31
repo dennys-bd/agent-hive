@@ -7,8 +7,10 @@ import type { FactLog, RecordInput, RefusalCode } from './facts.js';
 import type { MachineFor } from './machine.js';
 import type { MemoryStore } from './memory.js';
 import type { ReplyReviews } from './mcp-review.js';
+import type { ProposalStore } from './proposal-store.js';
 import { liveRecord } from './record-kit.js';
 import type { RelateOutcome } from './server-blockers.js';
+import type { Variable } from './template-variables.js';
 import type { BlockerChange, Config, CopiedKind, Effect, HiveEvent, MemoryKind, Source, State, Task, Worker } from './types.js';
 
 export const OK = 'ok';
@@ -27,6 +29,8 @@ export interface McpDeps extends ReplyReviews {
   memory: Pick<MemoryStore, 'read' | 'update'>; // #797: hive_remember, hive_recall (#681), hive_revise and hive_forget (#683) write the worker's workspace's memory
   preloadPr?(url: string): Promise<void>; // #497: hive_pr's PR read and stored ahead of its page; never awaited
   benchmark: Drafter; // #478: benchmark_draft's write, the routes' cores through their queue
+  proposals: Pick<ProposalStore, 'read' | 'save'>; // #1407: hive_settings reads the pending items, hive_propose replaces them
+  hiveVariables: readonly Variable[]; // #1407: the Hive's own definitions, which hive_settings lists with the user's
   copyDocument?(taskId: string, kind: CopiedKind): void; // #1262: hive_handoff's copy to the source; not awaited, and it never rejects
   machineFor: MachineFor; // hive_task's repository, read by the workspace's git (mcp-task.ts, #1329)
 }

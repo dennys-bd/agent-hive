@@ -78,10 +78,10 @@ async function call(client: Client, name: string, args: Record<string, unknown> 
   return { text: first?.type === 'text' ? first.text : '', isError: result.isError === true };
 }
 
-test('the sixteen tools are listed; hive_done with a live worker marks the worker and merges its result into the task (#99)', async (t) => {
+test('the eighteen tools are listed; hive_done with a live worker marks the worker and merges its result into the task (#99)', async (t) => {
   const { base, server, lines, ptyId } = await start(t);
   const client = await connect(t, base, ptyId);
-  assert.deepEqual((await client.listTools()).tools.map((tool) => tool.name).sort(), ['benchmark_draft', 'benchmark_get', 'benchmark_list', 'hive_ask', 'hive_create_task', 'hive_done', 'hive_forget', 'hive_handoff', 'hive_pr', 'hive_recall', 'hive_remember', 'hive_reply', 'hive_revise', 'hive_stop', 'hive_task', 'hive_update']);
+  assert.deepEqual((await client.listTools()).tools.map((tool) => tool.name).sort(), ['benchmark_draft', 'benchmark_get', 'benchmark_list', 'hive_ask', 'hive_create_task', 'hive_done', 'hive_forget', 'hive_handoff', 'hive_pr', 'hive_propose', 'hive_recall', 'hive_remember', 'hive_reply', 'hive_revise', 'hive_settings', 'hive_stop', 'hive_task', 'hive_update']);
   assert.deepEqual(await call(client, 'hive_done', { result: { spec: 'docs/a.md', n: 1 } }), { text: 'ok', isError: false });
   assert.equal(worker0(server).done, true);
   await call(client, 'hive_done', { result: { n: 2 } });
@@ -399,7 +399,7 @@ test('a handler that throws still writes mcp.call with outcome error at error, a
     machineFor: () => fakeMachine(),
     live: () => ({ state, config: { mcp: MCP_DEFAULTS } as Config, sources: new Map() }), poll: async () => undefined, dispatch: async () => { throw new Error('reducer'); }, canClose: () => false,
     relate: unused, canRelate: () => false,
-    reviews: { read: unused, update: unused }, notifyReview: () => undefined, localReviews: { read: unused, update: unused }, notifyLocalReview: () => undefined, facts, memory: { read: unused, update: unused }, benchmark: { draft: unused },
+    reviews: { read: unused, update: unused }, notifyReview: () => undefined, localReviews: { read: unused, update: unused }, notifyLocalReview: () => undefined, facts, memory: { read: unused, update: unused }, benchmark: { draft: unused }, proposals: { read: unused, save: unused }, hiveVariables: [],
   });
   const http = app.listen(0);
   t.after(() => http.close());
@@ -602,7 +602,7 @@ test('a tool turned off in mcp.off leaves tools/list and a call to it gets the S
   const off = await hiveFetch(`${base}/settings`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-hive-ui': '1' }, body: JSON.stringify({ ...BODY, workspaces: workspacesAt(repo), mcp: { off: ['hive_remember', 'hive_recall', 'hive_revise', 'hive_forget'], servers: [] } }) });
   assert.equal(off.status, 200);
   const client = await connect(t, base, ptyId);
-  assert.deepEqual((await client.listTools()).tools.map((tool) => tool.name).sort(), ['benchmark_draft', 'benchmark_get', 'benchmark_list', 'hive_ask', 'hive_create_task', 'hive_done', 'hive_handoff', 'hive_pr', 'hive_reply', 'hive_stop', 'hive_task', 'hive_update']);
+  assert.deepEqual((await client.listTools()).tools.map((tool) => tool.name).sort(), ['benchmark_draft', 'benchmark_get', 'benchmark_list', 'hive_ask', 'hive_create_task', 'hive_done', 'hive_handoff', 'hive_pr', 'hive_propose', 'hive_reply', 'hive_settings', 'hive_stop', 'hive_task', 'hive_update']);
   const answer = await call(client, 'hive_remember', { kind: 'fact', description: 'x', body: 'y' });
   assert.equal(answer.isError, true);
   assert.match(answer.text, /Tool hive_remember not found/);
