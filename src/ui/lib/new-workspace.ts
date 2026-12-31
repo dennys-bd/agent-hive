@@ -92,9 +92,10 @@ function failureFrom(step: StepName, err: unknown): StepFailure {
 
 function failed(step: StepName, form: NewWorkspaceForm, err: unknown): Creation {
   const failure = failureFrom(step, err);
-  const isLost = step === 'remote' && failure.code === 'silent' && form.remote !== undefined;
+  // error: this try never reached the host, so what the one before it may have created still stands
+  const lost = step === 'remote' && form.remote !== undefined && failure.code === 'silent' ? targetOf(form.remote) : failure.code === 'error' ? current?.lost : undefined;
   // a refused folder wrote nothing that stays, so the whole form comes back
-  return patch({ phase: step === 'folder' ? 'form' : 'failed', failure, lost: isLost ? targetOf(form.remote as NewRemote) : undefined });
+  return patch({ phase: step === 'folder' ? 'form' : 'failed', failure, lost });
 }
 
 async function run(form: NewWorkspaceForm, from: StepName): Promise<void> {

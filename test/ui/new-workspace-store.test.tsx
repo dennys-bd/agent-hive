@@ -67,6 +67,20 @@ test('adopt goes only to the repository whose last try got no answer (#1400)', a
   expect(bodies.slice(2).map((body) => (body as { adopt?: true }).adopt)).toEqual([undefined, true, undefined]);
 });
 
+test('a try that never reached the host keeps what the one before it may have created (#1400)', async () => {
+  const answers: Answers = { ...OK, 'POST /new-workspace/remote': refused({ code: 'silent' }) };
+  const { bodies } = serve(answers);
+  const result = store();
+  act(() => { openNewWorkspace(); startCreation({ ...FORM, remote: REMOTE }); });
+  await phase(result, 'failed');
+  answers['POST /new-workspace/remote'] = { status: 409, body: { error: 'the machine is stopped' } };
+  act(() => { retryCreation(); });
+  await phase(result, 'failed');
+  act(() => { retryCreation(); });
+  await phase(result, 'failed');
+  expect(bodies.slice(2).map((body) => (body as { adopt?: true }).adopt)).toEqual([undefined, true, true]);
+});
+
 test('a refused folder brings the form back with its problems, and a refused save keeps the folder (#1400)', async () => {
   const answers: Answers = { ...OK, 'POST /new-workspace/folder': { status: 409, body: { error: 'x', problems: [{ code: 'not_empty' }] } } };
   const { asked } = serve(answers);
