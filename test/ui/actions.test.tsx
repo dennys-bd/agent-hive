@@ -1,7 +1,7 @@
 // .tsx without JSX: vitest.config.ts only picks test/ui/**/*.test.tsx. sonner is mocked so the toast text is observable without a Toaster.
 import { toast } from '@/lib/toast';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { act, actThen, attachRun, continueTaskSession, focusOrOpen, focusRun, stageMoves } from '@/components/actions';
+import { act, actThen, attachRun, continueTaskSession, focusOrOpen, focusRun, runInActivity, stageMoves } from '@/components/actions';
 import { localRunTab, type RunTab } from '@/components/terminal-tabs';
 import { setLanguage } from '@/i18n';
 import { shownSize, trackTerminal } from '@/lib/xterm-setup';
@@ -127,4 +127,26 @@ test('an action refused for a missing Git for Windows shows the toast that leads
   vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status: 409, headers: { 'content-type': 'application/json' } })));
   expect(await act('/workspaces/hive/shell', {})).toBeUndefined();
   expect(toast.error).toHaveBeenCalledWith('o terminal local precisa do Git for Windows', expect.objectContaining({ id: 'machine-needs' }));
+});
+
+test('runInActivity posts a command or a line and hands the console its channel without opening the drawer; a refusal answers false (#973)', async () => {
+  const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response('{"ok":true,"ptyId":"R1"}', { status: 200, headers: { 'content-type': 'application/json' } }));
+  vi.stubGlobal('fetch', fetchMock);
+  const openConsole = vi.fn();
+  expect(await runInActivity('local:hive', 'hive', { command: 'seed' }, openConsole)).toBe(true);
+  expect(await runInActivity('local:hive', 'hive', { line: 'pnpm lint' }, openConsole)).toBe(true);
+  expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['/activities/local%3Ahive/run', '/activities/local%3Ahive/run']);
+  expect(fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))).toMatchObject([{ command: 'seed' }, { line: 'pnpm lint' }]);
+  expect(openConsole.mock.calls).toEqual([['command:hive:seed', 'R1'], ['line:hive', 'R1']]);
+  vi.stubGlobal('fetch', failing(409, 'no worktree'));
+  expect(await runInActivity('a-1', 'hive', { line: 'pwd' }, openConsole)).toBe(false);
+  expect(openConsole).toHaveBeenCalledTimes(2);
+  expect(toast.error).toHaveBeenCalled();
+});
+
+test('a run the server took but could not start answers true and opens no channel (#973)', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json' } })));
+  const openConsole = vi.fn();
+  expect(await runInActivity('a-1', 'hive', { line: 'pwd' }, openConsole)).toBe(true);
+  expect(openConsole).not.toHaveBeenCalled();
 });
