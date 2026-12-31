@@ -130,3 +130,12 @@ test('two creations of one folder at once: one is whole and the other is refused
   assert.deepEqual(answers.flatMap(codes), ['not_empty']);
   assert.equal(await git('-C', join(parent, 'api'), 'log', '--format=%s'), 'Initial commit');
 });
+
+test('a repository made there while git was being asked is left alone (#1400)', async (t) => {
+  const k = await kit(t);
+  const path = join(k.parent, 'api');
+  const other = { ...k.deps.machineFor({ machine: 'local' }) };
+  const deps: NewFolderDeps = { ...k.deps, machineFor: () => ({ ...other, fs: { ...other.fs, mkdir: async (...args: Parameters<MachineFs['mkdir']>) => { const made = await other.fs.mkdir(...args); await mkdir(join(path, '.git')); return made; } } }) };
+  assert.deepEqual(codes(await createFolder(deps, { name: 'api', parent: k.parent })), ['not_empty']);
+  assert.deepEqual(await readdir(path), ['.git']);
+});

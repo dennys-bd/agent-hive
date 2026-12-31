@@ -5,7 +5,7 @@ import { delimiter, join } from 'node:path';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { promisify } from 'node:util';
-import { createRemote, isTaken, listOwners, pushFirst, pushOptions, type RemoteCall } from '../src/new-workspace-remote.js';
+import { createRemote, isTaken, loginFailure, listOwners, pushFirst, pushOptions, type RemoteCall } from '../src/new-workspace-remote.js';
 import type { NewRemote, RemoteAccount } from '../src/new-workspace-types.js';
 import { NO_SH_SCRIPT } from './posix-only.js';
 import { tempDir } from './temp-dir.js';
@@ -102,15 +102,15 @@ test('GitLab adopts by empty_repo (#1400)', async () => {
   assert.deepEqual(await at({ empty_repo: true, visibility: 'public' }), { failure: { code: 'taken' } });
 });
 
-const pushOf = (replies: Record<string, Reply | Reply[]>): Fake => fake({ 'git -C /w remote get-url': new Error('no origin'), 'git -C /w': '', ...replies });
+const pushOf = (replies: Record<string, Reply | Reply[]>): Fake => fake({ 'git -C /w config --get remote.origin.url': new Error('no origin'), 'git -C /w': '', ...replies });
 
 test('origin follows the login\'s protocol, and the push goes over HTTPS with the account\'s helper (#1400)', async () => {
   const https = pushOf({ 'gh config get': 'https\n' });
   assert.deepEqual(await pushFirst(https.call, remoteOf(GITHUB), '/w'), { url: 'https://github.com/ana/api' });
   assert.ok(https.argv.includes('git -C /w remote add origin https://github.com/ana/api.git'));
   assert.equal(https.argv.at(-1), `git -C /w ${pushOptions(remoteOf(GITHUB)).join(' ')} push -u origin main`);
-  assert.deepEqual([https.envs.at(-1)?.GIT_TERMINAL_PROMPT, https.envs.at(-1)?.GCM_INTERACTIVE], ['0', 'never']);
-  const ssh = pushOf({ 'glab config get git_protocol --host git.example.com': 'ssh', 'glab api projects/ana%2Fapi': { ssh_url_to_repo: 'git@git.example.com:ana/api.git' }, 'git -C /w remote get-url': 'old' });
+  assert.deepEqual([https.envs.at(-1)?.GIT_TERMINAL_PROMPT, https.envs.at(-1)?.GCM_INTERACTIVE, https.envs.at(-1)?.GIT_ASKPASS], ['0', 'never', '']);
+  const ssh = pushOf({ 'glab config get git_protocol --host git.example.com': 'ssh', 'glab api projects/ana%2Fapi': { ssh_url_to_repo: 'git@git.example.com:ana/api.git' }, 'git -C /w config --get remote.origin.url': 'https://git.example.com/ana/api.git\n' });
   await pushFirst(ssh.call, remoteOf(GITLAB), '/w');
   assert.ok(ssh.argv.includes('git -C /w remote set-url origin git@git.example.com:ana/api.git'));
   assert.ok(ssh.argv.at(-1)?.includes('credential.helper=!glab auth git-credential'));
@@ -153,4 +153,21 @@ test('against a real git, a user\'s insteadOf rule and host helper do not win, a
   filling.child.stdin?.end('protocol=https\nhost=github.com\n\n');
   assert.match((await filling).stdout, new RegExp(`password=${TOKEN}`));
   assert.ok(!(await readFile(join(repo, '.git', 'config'), 'utf8')).includes(TOKEN));
+});
+
+test('an origin of another repository is refused, and neither changed nor pushed (#1400)', async () => {
+  for (const url of ['git@github.com:corp/private.git', 'https://elsewhere.example.com/ana/api.git']) {
+    const { call, argv } = pushOf({ 'gh config get': 'https', 'git -C /w config --get remote.origin.url': url });
+    assert.deepEqual(await pushFirst(call, remoteOf(GITHUB), '/w'), { failure: { code: 'refused', words: 'origin already points at another repository' } });
+    assert.ok(argv.every((line) => !/ (?:set-url|push) /.test(line)));
+  }
+});
+
+test('the machine\'s own login is read again before it is used; a stored one is its token\'s (#1400)', async () => {
+  const machine = (account: RemoteAccount): RemoteAccount => ({ ...account, from: 'machine' });
+  assert.equal(await loginFailure(fake({ 'gh api user': { login: 'Ana' } }).call, machine(GITHUB)), undefined);
+  assert.deepEqual(await loginFailure(fake({ 'gh api user': { login: 'bob' } }).call, machine(GITHUB)), { code: 'account_gone' });
+  assert.deepEqual(await loginFailure(fake({ 'glab api user': { username: 'bob' } }).call, machine(GITLAB)), { code: 'account_gone' });
+  assert.deepEqual(await loginFailure(fake({ 'gh api user': lost() }).call, machine(GITHUB)), { code: 'silent' });
+  assert.equal(await loginFailure(fake({}).call, GITHUB), undefined);
 });

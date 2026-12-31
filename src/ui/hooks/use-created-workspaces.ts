@@ -17,17 +17,24 @@ export function useCreatedWorkspaces(change: (to: (draft: SettingsDraft) => Sett
   const [missing, setMissing] = useState(0);
   const latest = useRef(change);
   latest.current = change;
-  useEffect(() => onNewWorkspace((event) => {
-    if (event.kind !== 'saved') return;
-    setMissing((n) => n + 1);
-    const read = (): void => {
+  useEffect(() => {
+    let failed: string | number | undefined; // the toast that offers another read, for as long as the page is open: its save waits for it
+    const read = (name: string): void => {
       getJson<SettingsInfo>('/settings').then((info) => {
-        const saved = info.config?.comb.workspaces.find((w) => w.name === event.name);
+        const saved = info.config?.comb.workspaces.find((w) => w.name === name);
         if (saved !== undefined) latest.current(joined(workspaceDraft(saved)));
         setMissing((n) => n - 1);
-      }).catch((err: Error) => { toast.error(err.message, { action: { label: t('newWorkspace.retry'), onClick: read }, duration: Number.POSITIVE_INFINITY }); }); // stays: the save waits for it
+      }).catch((err: Error) => { failed = toast.error(err.message, { action: { label: t('newWorkspace.retry'), onClick: () => read(name) }, duration: Number.POSITIVE_INFINITY, closeButton: false }); });
     };
-    read();
-  }), []);
+    const stop = onNewWorkspace((event) => {
+      if (event.kind !== 'saved') return;
+      setMissing((n) => n + 1);
+      read(event.name);
+    });
+    return () => {
+      stop();
+      if (failed !== undefined) toast.dismiss(failed);
+    };
+  }, []);
   return missing > 0 || (creation?.phase === 'creating' && creation.at === 'workspace');
 }

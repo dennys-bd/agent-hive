@@ -82,7 +82,7 @@ async function folderState({ fs }: Machine, path: string): Promise<FolderState> 
 // Whether git answers this at `folder`: any failure but the machine's own is a no
 async function gitSays(machine: Machine, folder: string, ...args: string[]): Promise<boolean> {
   try {
-    return (await machine.exec('git', ['-C', folder, ...args])).stdout.trim() !== '';
+    return (await machine.exec('git', ['-C', folder, ...args], { timeout: GIT_LIMIT_MS })).stdout.trim() !== '';
   } catch (err) {
     if (isUnavailable(err)) throw err;
     return false;
@@ -138,10 +138,11 @@ export async function checkFolder(deps: NewFolderDeps, place: NewWorkspacePlace)
 }
 
 // main, the README and the commit. A failure takes back the .git and the README made here, and nothing else: the folder was empty
-async function firstCommit(machine: Machine, path: string): Promise<'done' | 'no_identity'> {
+async function firstCommit(machine: Machine, path: string): Promise<'done' | 'no_identity' | 'not_empty'> {
   const { fs, paths } = machine;
   const exec: Exec = (file, args, opts) => machine.exec(file, args, { ...opts, timeout: GIT_LIMIT_MS });
   const git = (...args: string[]): Promise<string> => gitOrWords(path, args, exec);
+  if ((await fs.readdir(path)).length > 0) return 'not_empty'; // git was asked a few things since the check: what came meanwhile is not ours to undo
   let hasReadme = false;
   const undo = async (): Promise<void> => {
     await fs.rm(paths.join(path, '.git'), { recursive: true, force: true, maxRetries: 3 });
@@ -177,7 +178,8 @@ async function make(deps: NewFolderDeps, spot: Spot, name: string): Promise<Fold
   if (problems.length > 0) return { problems };
   try {
     await machine.fs.mkdir(path, { recursive: true });
-    return (await firstCommit(machine, path)) === 'done' ? { path, machine: id } : { problems: [{ code: 'no_identity' }] };
+    const made = await firstCommit(machine, path);
+    return made === 'done' ? { path, machine: id } : { problems: [{ code: made }] };
   } catch (err) {
     if (isUnavailable(err)) throw err;
     if (DENIED.has(codeOf(err))) return { problems: [{ code: 'denied' }] };

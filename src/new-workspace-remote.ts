@@ -60,6 +60,17 @@ export async function listOwners(call: RemoteCall, account: RemoteAccount): Prom
 
 const visibilityOf = (isPrivate: boolean): string => (isPrivate ? 'private' : 'public'); // GitLab's words
 
+/** The machine's own login may have changed since the dialog read it: a call would then act as somebody else. A stored one goes by its token. */
+export async function loginFailure(call: RemoteCall, account: RemoteAccount): Promise<RemoteFailure | undefined> {
+  if (account.from === 'hive') return undefined;
+  try {
+    const { login, username } = await api<{ login?: string; username?: string }>(call, account, 'user');
+    return (login ?? username)?.toLowerCase() === account.login.toLowerCase() ? undefined : { code: 'account_gone' };
+  } catch (err) {
+    return failureOf(call, err);
+  }
+}
+
 async function lookUp(call: RemoteCall, target: RemoteTarget): Promise<Found | undefined> {
   const { account, owner, repository } = target;
   try {
@@ -145,14 +156,19 @@ function pushFailure(call: RemoteCall, err: unknown): RemoteFailure {
   return isLost ? { code: 'silent' } : { code: 'refused', words: shown(call, err) };
 }
 
-/** Step 4: origin, then the push. Pushing a commit that is already there succeeds, so a retry is safe. */
+const OTHER_ORIGIN = 'origin already points at another repository';
+
+/** Step 4: origin, then the push. Pushing a commit that is already there succeeds, so a retry is safe. An origin that
+ *  is another repository's is not this creation's to change. */
 export async function pushFirst(call: RemoteCall, target: RemoteTarget, path: string): Promise<RemoteAnswer> {
   const git = (...args: string[]): Promise<{ stdout: string }> =>
-    call.exec('git', ['-C', path, ...args], { timeout: CALL_LIMIT_MS, env: { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' } });
+    // GIT_ASKPASS empty: with no answer from the helper, git would ask the user's askpass program, which may hold another account
+    call.exec('git', ['-C', path, ...args], { timeout: CALL_LIMIT_MS, env: { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', GIT_ASKPASS: '' } });
   try {
-    const origin = await originOf(call, target);
-    const hasOrigin = await git('remote', 'get-url', 'origin').then(() => true, () => false);
-    await git('remote', hasOrigin ? 'set-url' : 'add', 'origin', origin);
+    const saved = await git('config', '--get', 'remote.origin.url').then(({ stdout }) => stdout.trim() || undefined, () => undefined);
+    const read = saved === undefined ? undefined : remoteRepository(saved, call.gitlabHosts);
+    if (saved !== undefined && (read?.host !== target.account.host || read.repository !== `${target.owner}/${target.repository}`)) return { failure: { code: 'refused', words: OTHER_ORIGIN } };
+    await git('remote', saved === undefined ? 'add' : 'set-url', 'origin', await originOf(call, target));
     await git(...pushOptions(target), 'push', '-u', 'origin', NEW_WORKSPACE_BRANCH);
     return { url: pageOf(target) };
   } catch (err) {

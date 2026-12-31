@@ -106,3 +106,10 @@ test('a malformed request is a 400, before any call (#1400)', async (t) => {
   assert.deepEqual(h.argv, []);
   assert.equal((await (await routes(t, { isConfigured: false })).get('accounts'))[0], 409);
 });
+
+test('a machine\'s login that changed since the dialog read it creates and pushes nothing (#1400)', async (t) => {
+  const h = await routes(t, { answer: () => '{"login":"bob"}' });
+  const remote = { ...REMOTE, account: { ...ACCOUNT, from: 'machine' } };
+  for (const step of ['remote', 'push']) assert.deepEqual((await h.post(step, { workspace: 'api', remote }))[1].failure, { code: 'account_gone' });
+  assert.deepEqual(h.argv, ['gh api user', 'gh api user']);
+});

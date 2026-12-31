@@ -7,7 +7,7 @@ import type { Machine } from './machine.js';
 import { unavailableRefusal, waitRefusal } from './machines.js';
 import { accountCall, AccountGoneError, listAccounts, type RemoteAccountDeps } from './new-workspace-accounts.js';
 import { checkFolder, createFolder, type NewFolderDeps } from './new-workspace-folder.js';
-import { createRemote, isTaken, listOwners, pushFirst, type RemoteAnswer, type RemoteCall } from './new-workspace-remote.js';
+import { createRemote, isTaken, listOwners, loginFailure, pushFirst, type RemoteAnswer, type RemoteCall } from './new-workspace-remote.js';
 import { newWorkspaceRow } from './new-workspace-row.js';
 import { type NewRemote, type NewWorkspacePlace, type RemoteAccount, REPOSITORY_NAME } from './new-workspace-types.js';
 import { hostKind, remoteRepository } from './repo-host.js';
@@ -145,7 +145,10 @@ async function remoteStep(deps: NewWorkspaceRouteDeps, step: 'remote' | 'push', 
   const machine = deps.folder.machineFor(workspace);
   const refusal = (await deps.folder.refusalOf(workspace.machine)) ?? (await waitRefusal(machine, workspace.path));
   if (refusal) return sendRefusal(res, refusal);
-  const answer = await callOf(deps, target.account, machine).then((call) => run(call, { ...target, isPrivate }, workspace.path), (err: unknown): RemoteAnswer => {
+  const answer = await callOf(deps, target.account, machine).then(async (call) => {
+    const failure = await loginFailure(call, target.account);
+    return failure === undefined ? run(call, { ...target, isPrivate }, workspace.path) : { failure };
+  }).catch((err: unknown): RemoteAnswer => {
     if (err instanceof AccountGoneError) return { failure: { code: 'account_gone' } };
     throw err;
   });
