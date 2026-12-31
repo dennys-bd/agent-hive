@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { CONFIG_FILE } from '../src/config.js';
-import { affectsOf, applyItem, parseItems, todayOf } from '../src/proposal-items.js';
+import { affectsOf, applyItem, parseItems, PROPOSED_ITEM, STORED_ITEM, todayOf } from '../src/proposal-items.js';
 import { configFrom } from '../src/settings-save.js';
 import type { Config, ProposedItem, Workspace } from '../src/types.js';
 import { withVariable } from '../src/variable-save.js';
@@ -104,6 +104,9 @@ test('parseItems refuses a malformed item with its index and the cause (#1405)',
   assert.match(refused({ kind: 'colour', value: 'red' })[1], /unknown kind "colour".*setup.*languageServer/);
   assert.equal(refused({ ...ok, reason: { text: ' ', source: 'session' } })[0], 0);
   assert.deepEqual(parseItems([null]), { index: 0, message: 'an item must be an object' });
+  assert.match(refused({ value: 'x' })[1], /^kind must be one of setup, /);
+  assert.match(refused({ kind: { toString: 1, valueOf: 1 } })[1], /^kind must be one of setup, /, 'a kind that is no text is refused, never thrown');
+  assert.ok(refused({ kind: 'k'.repeat(5000) })[1].length < 300);
 });
 
 test('parseItems refuses each Hive-wide kind by its name until it is supported (#1405)', () => {
@@ -125,4 +128,9 @@ test('parseItems refuses what is no list of 1 to 50 items, with no index (#1405)
   const many = Array.from({ length: 51 }, (_, i) => ({ kind: 'variable', name: `v${i}`, value: i, reason }));
   for (const raw of [undefined, {}, [], many]) assert.deepEqual(parseItems(raw), { message });
   assert.equal((parseItems(many.slice(1)) as ProposedItem[]).length, 50);
+});
+
+test('every kind a session may send is one the store reads back (#1405)', () => {
+  const kinds = (union: typeof PROPOSED_ITEM | typeof STORED_ITEM): string[] => union.options.map((option) => option.shape.kind.value);
+  assert.deepEqual(kinds(STORED_ITEM), kinds(PROPOSED_ITEM));
 });

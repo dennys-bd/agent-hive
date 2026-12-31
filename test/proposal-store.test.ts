@@ -87,6 +87,17 @@ test('retain removes the files of the workspaces not named and tells of each; ot
   assert.deepEqual(heard, ['site']);
 });
 
+test('a file that cannot be removed does not keep the others: retain takes them, then fails (#1405)', async (t) => {
+  const { home, store, heard } = await rig(t);
+  await store.save('app', proposal('p1'));
+  await store.save('site', proposal('p2'));
+  await mkdir(join(home, 'proposals', 'blocked.json')); // a folder: rm refuses it on every platform
+  heard.length = 0;
+  await assert.rejects(store.retain([]));
+  assert.deepEqual(await readdir(join(home, 'proposals')), ['blocked.json']);
+  assert.deepEqual(heard.sort(), ['app', 'site']);
+});
+
 test('a file of another shape reads as quiet, is logged by its workspace and the error\'s class alone, and the next save replaces it (#1405)', async (t) => {
   const { home, store, lines } = await rig(t);
   await mkdir(join(home, 'proposals'));

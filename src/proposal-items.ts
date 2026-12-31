@@ -1,5 +1,6 @@
 // The items of a proposal (#1405): per kind, one schema and three pure functions over a Config. The tool's input, the stored file and the read
-// view are written over this registry, so a new kind is one entry here. The Hive-wide kinds come with #1406 and are refused by name until then.
+// view are written over this registry: a new kind is one entry in SCHEMAS, in both unions and in REGISTRY. The Hive-wide kinds come with
+// #1406 and are refused by name until then.
 import { z } from 'zod';
 import { zodIssues } from './benchmark/draft-schema.js';
 import { workspaceByName } from './config.js';
@@ -9,6 +10,7 @@ import { savedValues, withVariable } from './variable-save.js';
 
 const ITEMS_MAX = 50;
 const REASON_MAX = 500;
+const KIND_SHOWN = 40; // of an unknown kind, in its refusal
 const LIST_MESSAGE = `items must be a list of 1 to ${ITEMS_MAX} items`;
 const TWICE_MESSAGE = 'another item of the list has the same target';
 
@@ -55,8 +57,9 @@ const KNOWN: readonly string[] = [...Object.keys(SCHEMAS), ...SHARED_KINDS];
 
 function parseItem(raw: unknown): ProposedItem | string {
   if (!isRecord(raw)) return 'an item must be an object';
-  const kind = String(raw.kind);
-  if (!KNOWN.includes(kind)) return `unknown kind ${JSON.stringify(kind)}: one of ${KNOWN.join(', ')}`;
+  const { kind } = raw;
+  if (typeof kind !== 'string') return `kind must be one of ${KNOWN.join(', ')}`;
+  if (!KNOWN.includes(kind)) return `unknown kind ${JSON.stringify(kind.slice(0, KIND_SHOWN))}: one of ${KNOWN.join(', ')}`;
   if ((SHARED_KINDS as readonly string[]).includes(kind)) return `kind "${kind}" is not supported yet`;
   const parsed = PROPOSED_ITEM.safeParse(raw);
   return parsed.success ? parsed.data : zodIssues(parsed.error).join('; ');

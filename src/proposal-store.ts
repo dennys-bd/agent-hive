@@ -104,11 +104,10 @@ export function createProposalStore({ home, isLive, notify, log }: ProposalStore
     markApplied: (workspace, proposalId, itemIds) => edit(workspace, (file) => applied(file, proposalId, itemIds)),
     discard: (workspace, proposalId) => edit(workspace, (file) => (file.proposal?.id === proposalId ? QUIET : file)),
     async retain(workspaces) {
-      for (const workspace of await storedWorkspaces(home)) {
-        if (workspaces.includes(workspace)) continue;
-        await files.remove(workspace);
-        notify(workspace);
-      }
+      const gone = (await storedWorkspaces(home)).filter((workspace) => !workspaces.includes(workspace));
+      const removals = await Promise.allSettled(gone.map(async (workspace) => { await files.remove(workspace); notify(workspace); }));
+      const failed = removals.find((removal) => removal.status === 'rejected'); // thrown last: after a swap of names no later sweep takes a file left
+      if (failed !== undefined) throw failed.reason;
     },
   };
 }
