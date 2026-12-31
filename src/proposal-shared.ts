@@ -3,7 +3,7 @@
 import { z } from 'zod';
 import { checkersOf } from './checkers.js';
 import { workspaceByName } from './config.js';
-import { formattersOf } from './formatters.js';
+import { DEFAULT_FORMATTER, formattersOf } from './formatters.js';
 import { inScope, isLanguageId, languageDef, toggleScope } from './languages.js';
 import { type ItemFunctions, KEPT, onlyHere, reason, word } from './proposal-parts.js';
 import { type ConfigProblem, isProblem, problem } from './reason.js';
@@ -150,12 +150,11 @@ interface ToolFunctions {
   apply(config: Config, workspace: string, item: ToolItem): Config;
   affects(config: Config, workspace: string, item: ToolItem): AffectedWorkspace[];
 }
-const DEFAULT_TOOL: LanguageFormatter = { enabled: true, args: [], workspaces: 'all' };
 
 function toolItem({ read, write, serves, argsReach }: ToolKind): ToolFunctions {
   const settingOf = (config: Config, language: string, tool: string): LanguageFormatter => {
     const tools = read(languageOf(config, language));
-    return (Object.hasOwn(tools, tool) ? tools[tool] : undefined) ?? DEFAULT_TOOL;
+    return (Object.hasOwn(tools, tool) ? tools[tool] : undefined) ?? DEFAULT_FORMATTER;
   };
   return {
     // No value for a tool that is not there: the default would equal the item, and it would be dropped as already set
