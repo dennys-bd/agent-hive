@@ -39,8 +39,8 @@ export type { FlowDraft } from './settings-flows.js';
 // draft, only picks named fields), so move/remove never leaves a surviving row showing another row's stale text. Stages: settings-stages.ts (#515).
 // savedName (#1326): the name the row was loaded with, '' on a new row, what toSettingsBody reads a rename from; never shown, as a source row's (#278).
 // A workspace row of Settings › workspaces (#179, #511); id is its React key and what a command's workspaces hold, never sent. Its env
-// (#348) is edited in its card; setup and setupTimeout are its worktree setup (#299), teardown and teardownTimeout its worktree teardown (#654), the same way: as typed, an empty field sends no key. fork (#854) is the config's value as it is, edited by the repository section; baseBranch the workspace's own base, '' = the general one. memoryCap (#73) as typed, sent as a number. color (#78) as the config holds it, sent as is. nestedRepos (#653) one row per path, notNestedRepos as the config holds it. benchmarkPrIn (#477) as the config holds it, sent as is.
-export interface WorkspaceDraft { id: string; name: string; savedName: string; path: string; env: EnvRowDraft[]; setup: string; setupTimeout: string; teardown: string; teardownTimeout: string; fork: WorkspaceFork | false | null; baseBranch: string; memoryCap: string; color: string; nestedRepos: NestedRepoDraft[]; notNestedRepos: string[]; benchmarkPrIn: BenchmarkPrIn; machine?: MachineId; /* absent (#1327): a WSL UNC folder the rule has not placed; the body omits it and the server decides */ problem?: RowProblem /* the folder's, since the rule last ran; gone on an edit */ }
+// (#348) is edited in its card; setup and setupTimeout are its worktree setup (#299), teardown and teardownTimeout its worktree teardown (#654), the same way: as typed, an empty field sends no key. fork (#854) is the config's value as it is, edited by the repository section; baseBranch the workspace's own base, '' = the general one. maxWorkers (#1401) as typed, '' = no limit of its own. memoryCap (#73) as typed, sent as a number. color (#78) as the config holds it, sent as is. nestedRepos (#653) one row per path, notNestedRepos as the config holds it. benchmarkPrIn (#477) as the config holds it, sent as is.
+export interface WorkspaceDraft { id: string; name: string; savedName: string; path: string; env: EnvRowDraft[]; setup: string; setupTimeout: string; teardown: string; teardownTimeout: string; fork: WorkspaceFork | false | null; baseBranch: string; maxWorkers: string; memoryCap: string; color: string; nestedRepos: NestedRepoDraft[]; notNestedRepos: string[]; benchmarkPrIn: BenchmarkPrIn; machine?: MachineId; /* absent (#1327): a WSL UNC folder the rule has not placed; the body omits it and the server decides */ problem?: RowProblem /* the folder's, since the rule last ran; gone on an edit */ }
 /** A row of Settings › flow's sources list (#180); id is its React key and the key the stage drafts use, never sent. */
 export type { JiraDraft } from './settings-jira.js';
 export { filterOptionsUrl, projectsUrl, sourceColumnsUrl } from './settings-source-urls.js';
@@ -91,11 +91,11 @@ export interface SettingsDraft {
 export interface SettingsProblem { section: SettingsSection; message: string; transition?: string; stage?: string; setting?: MessageKey } // transition (#918): the draft id Settings selects on the chart; stage (#482): the stage draft it selects; setting (#1187): the stage's field it lands on
 
 const DEFAULT_OWNER = '@me';
-export const emptyWorkspace = (rows: readonly { color: string }[] = []): WorkspaceDraft => ({ id: crypto.randomUUID(), name: '', savedName: '', path: '', env: [], setup: '', setupTimeout: '', teardown: '', teardownTimeout: '', fork: null, baseBranch: '', memoryCap: String(MEMORY_CAP_DEFAULT), color: nextWorkspaceColor(rows), nestedRepos: [], notNestedRepos: [], benchmarkPrIn: BENCHMARK_PR_IN_NEW, machine: LOCAL_MACHINE });
+export const emptyWorkspace = (rows: readonly { color: string }[] = []): WorkspaceDraft => ({ id: crypto.randomUUID(), name: '', savedName: '', path: '', env: [], setup: '', setupTimeout: '', teardown: '', teardownTimeout: '', fork: null, baseBranch: '', maxWorkers: '', memoryCap: String(MEMORY_CAP_DEFAULT), color: nextWorkspaceColor(rows), nestedRepos: [], notNestedRepos: [], benchmarkPrIn: BENCHMARK_PR_IN_NEW, machine: LOCAL_MACHINE });
 const workspaceDraft = (p: Workspace): WorkspaceDraft => ({
   ...emptyWorkspace(), name: p.name, savedName: p.name, path: p.path, env: envRows(p.env),
   setup: p.setup ?? '', setupTimeout: p.setupTimeout ?? '', teardown: p.teardown ?? '', teardownTimeout: p.teardownTimeout ?? '',
-  fork: p.fork, baseBranch: p.baseBranch ?? '', memoryCap: String(p.memoryCap), color: p.color, benchmarkPrIn: p.benchmarkPrIn, machine: p.machine,
+  fork: p.fork, baseBranch: p.baseBranch ?? '', maxWorkers: p.maxWorkers === undefined ? '' : String(p.maxWorkers), memoryCap: String(p.memoryCap), color: p.color, benchmarkPrIn: p.benchmarkPrIn, machine: p.machine,
   nestedRepos: p.nestedRepos.map((path) => ({ id: crypto.randomUUID(), path })), notNestedRepos: p.notNestedRepos,
 });
 // A first setup's one row: the folder the Hive started in, named after it (#202, #179), else empty. As if typed (#1327): a proposed WSL UNC
@@ -244,7 +244,9 @@ function workspacesProblem(workspaces: WorkspaceDraft[]): SettingsProblem | unde
   if (twice !== undefined) return { section: 'workspaces', message: t('settings.error.workspaceDuplicate', { name: twice }) };
   const badTimeout = (text: string): boolean => text.trim() !== '' && timeoutMs(text) === undefined;
   const slow = workspaces.find((p) => badTimeout(p.setupTimeout) || badTimeout(p.teardownTimeout)); // #511, #654
-  return slow === undefined ? undefined : { section: 'workspaces', message: t('settings.error.setupTimeout', { workspace: slow.name.trim() }) };
+  if (slow !== undefined) return { section: 'workspaces', message: t('settings.error.setupTimeout', { workspace: slow.name.trim() }) };
+  const uncountable = workspaces.find((p) => !isEmptyOrNonNegativeInt(p.maxWorkers)); // #1401
+  return uncountable === undefined ? undefined : { section: 'workspaces', message: t('settings.error.workspaceMaxWorkers', { workspace: uncountable.name.trim() }) };
 }
 
 // Each source's task properties against the workspace rows (#293, #688): after workspacesProblem, so the names it is judged against are valid ones.
@@ -329,6 +331,7 @@ const workspaceFrom = (p: WorkspaceDraft): SettingsWorkspace => ({
   benchmarkPrIn: p.benchmarkPrIn, // #477: always sent; the parser requires it
   ...(p.machine === undefined ? {} : { machine: p.machine }), // #931; #1327: absent, the server places the folder
   ...(p.baseBranch.trim() === '' ? {} : { baseBranch: p.baseBranch.trim() }),
+  ...(p.maxWorkers.trim() === '' ? {} : { maxWorkers: Number(p.maxWorkers.trim()) }), // #1401: no key clears the limit; 0 is one
   ...(p.setup.trim() === '' ? {} : { setup: p.setup }),
   ...(p.setupTimeout.trim() === '' ? {} : { setupTimeout: p.setupTimeout.trim() }),
   ...(p.teardown.trim() === '' ? {} : { teardown: p.teardown }),

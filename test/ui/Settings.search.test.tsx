@@ -172,3 +172,12 @@ test('a claude boot did not find has no plan sidebar in the search: its card sho
   expect(anchors(info.agents)).toContain(settingAnchor('settings.agents.planSidebar'));
   expect(anchors(missing)).not.toContain(settingAnchor('settings.agents.planSidebar'));
 });
+
+test('a workspace\'s max. workers is in the search, right after its folder (#1401)', () => {
+  const draft = draftFrom(info);
+  const anchors = settingsEntries(draft, SETTINGS_SECTIONS, info.agents, TOURS).map((e) => e.anchor);
+  const [workspace] = draft.workspaces;
+  const at = anchors.indexOf(settingAnchor('settings.workspaces.maxWorkers', workspace.id));
+  expect(at).toBeGreaterThan(0);
+  expect(anchors[at - 1]).toBe(settingAnchor('settings.workspaces.path', workspace.id));
+});

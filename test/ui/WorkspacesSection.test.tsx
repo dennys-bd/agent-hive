@@ -344,3 +344,37 @@ test('the workspace card\'s PRs de benchmark select shows the saved value and se
   await save(user, onSaved);
   expect(posted().workspaces.map((w) => w.benchmarkPrIn)).toEqual(['checkout', 'worktree']);
 });
+
+const maxWorkers = (name: string): HTMLInputElement => card(name).getByLabelText<HTMLInputElement>('máx. de workers');
+
+test('a workspace\'s max. workers is sent as a number, only for the workspace that has one (#1401)', async () => {
+  const user = userEvent.setup();
+  const onSaved = vi.fn();
+  render(<Settings info={info} onSaved={onSaved} />);
+  await open(user, 'workspaces');
+  await user.type(maxWorkers('web'), '0');
+  await save(user, onSaved);
+  const [hive, web] = posted().workspaces;
+  expect('maxWorkers' in hive).toBe(false);
+  expect(web.maxWorkers).toBe(0);
+});
+
+test('a max. workers the Hive cannot take stops the save with its message, and cancel gives the saved value back (#1401)', async () => {
+  const user = userEvent.setup();
+  const { config } = info;
+  const [hive, web] = config!.comb.workspaces;
+  const capped: SettingsInfo = { ...info, config: { ...config!, comb: { ...config!.comb, workspaces: [{ ...hive, maxWorkers: 2 }, web] } } };
+  render(<Settings info={capped} onSaved={vi.fn()} onCancel={vi.fn()} />);
+  await open(user, 'workspaces');
+  expect(maxWorkers('hive')).toHaveValue(2);
+  // jsdom never reports badInput: what a browser answers for `2e`
+  Object.defineProperty(maxWorkers('hive'), 'validity', { configurable: true, value: { badInput: true } });
+  fireEvent.input(maxWorkers('hive'), { target: { value: '' } });
+  await user.click(screen.getByRole('button', { name: t('settings.save') }));
+  expect(await screen.findByText('workspace hive: máx. de workers precisa ser um número inteiro a partir de 0')).toBeInTheDocument();
+  expect(fetchMock).not.toHaveBeenCalledWith('/settings', expect.anything());
+  await user.click(screen.getByRole('button', { name: t('settings.cancel') }));
+  await user.click(screen.getByRole('button', { name: t('settings.discard.confirm') }));
+  expect(maxWorkers('hive')).toHaveValue(2);
+  expect(maxWorkers('hive')).not.toHaveAttribute('aria-invalid');
+});

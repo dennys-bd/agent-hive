@@ -7,6 +7,7 @@ import { WorkspaceBenchmarkPr } from '@/components/settings/WorkspaceBenchmarkPr
 import { WorkspaceColorPicker } from '@/components/settings/WorkspaceColorPicker';
 import { WorkspaceLines, WslSwitch } from '@/components/settings/WorkspaceMachine';
 import { WorkspaceFork } from '@/components/settings/WorkspaceFork';
+import { WorkspaceMaxWorkers } from '@/components/settings/WorkspaceMaxWorkers';
 import { WorkspaceNestedRepos } from '@/components/settings/WorkspaceNestedRepos';
 import { WorkspaceRemoveButton } from '@/components/settings/WorkspaceRemoveButton';
 import { Badge } from '@/components/ui/badge';
@@ -132,6 +133,8 @@ function WorkspaceCard({ row, n, rows, canRemove, saved, state, onCapSaved }: Wo
         {/* #1342: outside the folder's lines, so it shows before a folder is typed and is no part of the field's description */}
         {row.savedName === '' && <GitForWindowsLine read={rows.read} place="card" />}
       </div>
+      {/* #1401: how many of the Hive's workers its tasks may take at once */}
+      <WorkspaceMaxWorkers row={row} onChange={onChange} />
       {/* #854: where the workers' worktrees start from and where their PRs go */}
       <CardGroup title={t('settings.fork.group')} hint={t('settings.fork.hint')} anchor={settingAnchor('settings.fork.group', row.id)}>
         <WorkspaceFork row={placedRow} saved={saved} state={state} onChange={onChange} />

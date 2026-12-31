@@ -1724,6 +1724,7 @@ const en = {
   'settings.error.workspaceRuleGone': 'source {source}: rule {n} points at a removed workspace',
   'settings.error.workspaceDuplicate': 'two workspaces are named {name}',
   'settings.error.setupTimeout': 'workspace {workspace}: the timeout per step must look like 30s, 10m or 1h, up to 24h', // #511
+  'settings.error.workspaceMaxWorkers': 'workspace {workspace}: max. workers must be a whole number of 0 or more', // #1401
   'settings.error.workspaces': 'workspace {n}: enter a name (a letter or digit, then letters, digits, ".", "_" or "-", up to 40) and a folder',
   'settings.error.commandName': 'command {n} needs a name',
   'settings.error.commandDuplicate': 'two commands are named {name}',
@@ -1798,6 +1799,10 @@ const en = {
   'settings.workspaces.customColor': 'custom color',
   'settings.workspaces.presetColor': 'color {n}', // #78: a preset circle's name for a screen reader
   'settings.workspaces.path': 'folder',
+  'settings.workspaces.maxWorkers': 'max. workers', // #1401
+  'settings.workspaces.maxWorkers.none': 'no limit',
+  'settings.workspaces.maxWorkers.hint': 'at once on this workspace\'s tasks · empty = no limit · 0 = none starts on its own · a start by hand ignores it',
+  'settings.workspaces.maxWorkers.zero': 'no task of this workspace starts on its own · you can still start one by hand', // in the hint's place, at 0
   'settings.workspaces.machineMissing': '{distro} (not found)',
   'settings.workspaces.machineLocked': 'a saved workspace cannot move to another machine',
   'settings.workspaces.machineCheckFailed': 'Unexpected error', // #1324: a distro's read that failed; a stopped one shows its line instead
@@ -6257,6 +6262,7 @@ const pt: Record<MessageKey, string> = {
   'settings.error.workspaceRuleGone': 'source {source}: a regra {n} aponta para um workspace removido',
   'settings.error.workspaceDuplicate': 'dois workspaces se chamam {name}',
   'settings.error.setupTimeout': 'workspace {workspace}: o timeout por passo deve ser como 30s, 10m ou 1h, até 24h',
+  'settings.error.workspaceMaxWorkers': 'workspace {workspace}: máx. de workers precisa ser um número inteiro a partir de 0',
   'settings.error.workspaces': 'workspace {n}: informe um nome (letra ou dígito, depois letras, dígitos, ".", "_" ou "-", até 40) e uma pasta',
   'settings.error.commandName': 'o comando {n} precisa de um nome',
   'settings.error.commandDuplicate': 'dois comandos se chamam {name}',
@@ -6331,6 +6337,10 @@ const pt: Record<MessageKey, string> = {
   'settings.workspaces.customColor': 'outra cor',
   'settings.workspaces.presetColor': 'cor {n}',
   'settings.workspaces.path': 'pasta',
+  'settings.workspaces.maxWorkers': 'máx. de workers',
+  'settings.workspaces.maxWorkers.none': 'sem limite',
+  'settings.workspaces.maxWorkers.hint': 'ao mesmo tempo nas tarefas deste workspace · vazio = sem limite · 0 = nenhuma começa sozinha · iniciar à mão ignora o limite',
+  'settings.workspaces.maxWorkers.zero': 'nenhuma tarefa deste workspace começa sozinha · você ainda pode iniciar à mão',
   'settings.workspaces.machineMissing': '{distro} (não encontrada)',
   'settings.workspaces.machineLocked': 'um workspace salvo não muda de máquina',
   'settings.workspaces.machineCheckFailed': 'Erro inesperado',
