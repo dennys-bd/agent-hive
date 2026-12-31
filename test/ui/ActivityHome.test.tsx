@@ -1,13 +1,17 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ActivityHome } from '@/components/ActivityHome';
 import { DiffOpenerContext, RunOpenerContext } from '@/components/terminal-tabs';
 import { setLanguage, statusText } from '@/i18n';
 import type { Activity, LocalActivity, TaskActivity } from '@/lib/activities';
+import { runShortcut } from '@/lib/dock-layout';
+import { forgetFresh, openNewWorkspace, resetNewWorkspace, startCreation } from '@/lib/new-workspace';
 import type { LiveRun } from '../../src/task-runs';
 import type { Activity as LiveActivity, Session, Task } from '../../src/types';
 import { localPairOf, taskPairOf } from '../fixtures/work';
+
+vi.mock('@/lib/dock-layout', async (load) => ({ ...(await load<typeof import('@/lib/dock-layout')>()), runShortcut: vi.fn() }));
 
 const NOW = new Date(2026, 9, 6, 12, 0).getTime();
 const at = (day: number, hour: number, minute = 0): string => new Date(2026, 9, day, hour, minute).toISOString();
@@ -49,6 +53,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  resetNewWorkspace();
 });
 
 test('the title, the subtitle, then sessões and terminais, each row with its meta, its status and its action word (#759)', () => {
@@ -156,4 +161,21 @@ test('a row names its session by its specialized agent, the whole identity in it
   const [row] = rowsOf('sessões · 1');
   expect(row).toHaveTextContent(/^designera1b2c3d4 · dev · ontem/);
   expect(row).toHaveAttribute('title', 'claude · hive:designer · a1b2c3d4');
+});
+
+test('a workspace created here starts with its first activity, then a session on the folder, until something starts in it (#1400)', async () => {
+  const user = userEvent.setup();
+  const local: LocalActivity = { kind: 'local', ...localPairOf('api'), workspace: 'api', runs: [], sessions: [], kept: [] };
+  render(view(local));
+  expect(screen.getByRole('heading', { name: 'Nenhuma aba aberta' })).toBeInTheDocument();
+  await act(async () => { openNewWorkspace(); startCreation({ name: 'api', parent: '/', machine: 'local' }); });
+  expect(await screen.findByRole('heading', { name: 'api está pronto' })).toBeInTheDocument();
+  expect(screen.getByText('por enquanto a pasta só tem um README vazio. crie a primeira atividade, ou abra uma sessão direto na pasta.')).toBeInTheDocument();
+  const [first] = screen.getAllByRole('button');
+  expect(first?.textContent).toMatch(/^nova atividade(?!…)/);
+  await user.click(first as HTMLElement);
+  expect(runShortcut).toHaveBeenCalledWith('newActivity');
+  expect(within(newRun('api')).getByRole('button', { name: 'terminal' })).toBeEnabled();
+  act(() => { forgetFresh('api'); });
+  expect(screen.getByRole('heading', { name: 'Nenhuma aba aberta' })).toBeInTheDocument();
 });

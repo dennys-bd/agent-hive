@@ -1,9 +1,10 @@
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import { useActivity } from '@/hooks/use-activity';
 import { useDock } from '@/hooks/use-dock';
 import type { Activity } from '@/lib/activities';
 import { DEFAULT_DOCK_LAYOUT, inEveryView } from '@/lib/dock-layout';
+import { openNewWorkspace, resetNewWorkspace, startCreation, useIsFresh } from '@/lib/new-workspace';
 import { askForWorkspace } from '@/lib/open-workspace';
 import { resetViewState } from '@/lib/view-state';
 import type { SidebarsPerView } from '../../src/types';
@@ -76,4 +77,25 @@ test('an asked workspace opens on its local activity once it is listed, and only
   act(() => { result.current.selection.pick('local/hive'); });
   rerender({ list: [local('hive'), local('api')] });
   expect(result.current.selection.current?.activity.workspace).toBe('hive');
+});
+
+const emptyLocal = { kind: 'local', ...localPairOf('api'), workspace: 'api', runs: [], sessions: [], kept: [] };
+test.each([
+  ['a live run', { ...emptyLocal, runs: [{ ptyId: 'p1' }] }],
+  ['a kept session', { ...emptyLocal, kept: [{}] }],
+  ['a kept terminal', { ...emptyLocal, terminals: [{}] }],
+  ["a task's activity", { ...emptyLocal, kind: 'task', task: { item: { itemId: 'I1' } } }],
+])('a workspace is no longer new once %s is in it (#1400)', async (_what, started) => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })));
+  const { result, rerender } = renderHook(({ list }: { list: unknown[] }) => {
+    const dock = useDock(SHARED);
+    useActivity(list as Activity[], vi.fn(), dock);
+    return useIsFresh('api');
+  }, { initialProps: { list: [emptyLocal] as unknown[] } });
+  await act(async () => { openNewWorkspace(); startCreation({ name: 'api', parent: '/', machine: 'local' }); });
+  await waitFor(() => expect(result.current).toBe(true));
+  rerender({ list: [started] });
+  await waitFor(() => expect(result.current).toBe(false));
+  resetNewWorkspace();
+  vi.unstubAllGlobals();
 });

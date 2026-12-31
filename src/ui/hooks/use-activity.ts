@@ -5,6 +5,7 @@ import { type Activity, activityKey, localKey } from '@/lib/activities';
 import { type CenterTabRef, consoleRef } from '@/lib/center-layout';
 import type { Dock } from '@/hooks/use-dock';
 import { isView, type PanelId, type ViewId } from '@/lib/dock-layout';
+import { forgetFresh } from '@/lib/new-workspace';
 import { clearAskedWorkspace, useAskedWorkspace } from '@/lib/open-workspace';
 
 /** What the center should open once its run is there (#457, #458): a tab of the activity's layout, or with no tab a started task's stage
@@ -97,6 +98,12 @@ export function useActivity(activities: Activity[], onSelect: (selection: Select
     clearAskedWorkspace();
     open(localKey(asked));
   }, [asked, locals, open]);
+  // #1400: what a workspace created here says on its home holds until something starts in it. One string: the effect runs on a change only
+  const begun = activities.flatMap((activity) => {
+    const isEmpty = activity.kind === 'local' && activity.runs.length + activity.sessions.length + activity.kept.length + (activity.terminals?.length ?? 0) === 0;
+    return isEmpty || activity.activity.workspace === undefined ? [] : [activity.activity.workspace];
+  }).join('\n');
+  useEffect(() => { begun.split('\n').forEach(forgetFresh); }, [begun]);
   const openRun = useCallback((key: string, ptyId: string) => openWith(key, { tab: { kind: 'run', ptyId } }), [openWith]);
   const openDiff = useCallback((taskId: string, scope: DiffScope, checkpoint?: number) => openWith(taskId, { tab: { kind: 'diff', scope, ...(checkpoint === undefined ? {} : { checkpoint }) } }), [openWith]);
   const openFile = useCallback((key: string, path: string, kind: FileTabKind = 'file') => openWith(key, { tab: { kind, path } }), [openWith]);
