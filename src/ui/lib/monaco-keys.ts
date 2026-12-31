@@ -7,9 +7,10 @@ import { pressed } from '@/lib/shortcut-bindings';
 
 /** The Hive keys that stay the editor's inside it: ⌘. is Monaco's quick fix, sleepSession keeps it everywhere else (#780); ⌘F is
  * Monaco's find, findInTerminal keeps it in a terminal (#254); ⌘⌥F is Monaco's replace, newFile keeps it elsewhere (#257); the monitor
- * panel's keys take ⌘↵ and ⌘⇧↵, Monaco's insert line, and ⌘., its quick fix, and no editor is in a monitor panel (#966). */
+ * panel's keys take ⌘↵ and ⌘⇧↵, Monaco's insert line, and ⌘., its quick fix, and no editor is in a monitor panel (#966); ⌘⇧O is its go to
+ * symbol, organizar keeps it elsewhere (#967). */
 export const EDITOR_KEYS: readonly OperationId[] = [
-  'sleepSession', 'findInTerminal', 'newFile', 'monitorOpen', 'monitorExpand', 'monitorSleep',
+  'sleepSession', 'findInTerminal', 'newFile', 'monitorOpen', 'monitorExpand', 'monitorSleep', 'monitorOrganize',
 ];
 const isInEditor = (target: EventTarget | null): boolean => target instanceof Element && target.closest('.monaco-editor') !== null;
 /** Whether shortcut `id` yields to the editor at `target` (#780). */

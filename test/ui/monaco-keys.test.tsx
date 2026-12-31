@@ -89,3 +89,7 @@ test('searchInFiles and replaceInFiles pass to the Hive over the editor: Monaco 
   expect(isHiveKey(key({ key: 'H', code: 'KeyH', ctrlKey: true, shiftKey: true }))).toBe(true);
   expect(isHiveKey(key({ key: 'h', code: 'KeyH', ctrlKey: true }))).toBe(false); // Monaco's replace off macOS
 });
+
+test('go to symbol stays the editor\'s, though organizar binds its key (#967)', () => {
+  expect(isHiveKey(key({ key: 'O', code: 'KeyO', ctrlKey: true, shiftKey: true }))).toBe(false);
+});

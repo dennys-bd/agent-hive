@@ -129,7 +129,7 @@ test('the registry is the map: the eleven scopes in order, every row in its scop
   assert.deepEqual(rows('search'), ['searchMatchCase', 'searchWholeWord', 'searchRegex', 'searchReplaceAll']);
   assert.deepEqual(rows('markdown'), ['foldAll', 'unfoldAll']);
   assert.deepEqual(rows('flow'), ['searchTasks', 'fixed:moveFocus', 'fixed:openDetails', 'fixed:closeDetails', 'fixed:runStages', 'fixed:freeSession', 'fixed:approve', 'fixed:feedback', 'fixed:openActivity', 'fixed:autoTask', 'fixed:taskMenu', 'fixed:pickSource', 'refreshFlow', 'goBack', 'flowEntry0', 'flowEntry1', 'flowEntry2', 'flowEntry3', 'flowEntry4', 'flowEntry5', 'flowEntry6', 'flowEntry7', 'flowEntry8', 'flowEntry9', 'zoomOut', 'zoomIn', 'zoomReset', 'fixed:zoomFit']);
-  assert.deepEqual(rows('monitor'), ['monitorPinned', 'monitorActive', 'monitorNeedsYou', 'monitorOpen', 'monitorExpand', 'monitorSleep', 'fixed:focusPanel']);
+  assert.deepEqual(rows('monitor'), ['monitorPinned', 'monitorActive', 'monitorNeedsYou', 'monitorOpen', 'monitorExpand', 'monitorSleep', 'monitorOrganize', 'fixed:focusPanel']);
   assert.deepEqual(rows('plugins'), ['searchPlugins', 'askAgent', 'toggleEditorMode']);
   assert.deepEqual(rows('benchmark'), ['benchmarkSearch']);
   assert.deepEqual(rows('dialogs'), ['confirm', 'feedbackQueue', 'switchStartMode', 'fixed:cancel']);
@@ -152,6 +152,11 @@ test('the focused panel\'s three keys have a default on every platform and meet 
   assert.deepEqual([pair('monitorOpen'), pair('monitorExpand'), pair('monitorSleep')], [
     ['CmdOrCtrl+Enter', 'CmdOrCtrl+Shift+Enter'], ['CmdOrCtrl+Shift+Enter', 'CmdOrCtrl+Alt+Shift+Enter'], ['CmdOrCtrl+.', 'CmdOrCtrl+Shift+.'],
   ]);
+  assert.deepEqual([collisions({}, MAC), collisions({}, OTHER)], [[], []]);
+});
+
+test('organizar is CmdOrCtrl+Shift+O on every platform and meets no other key (#967)', () => {
+  assert.deepEqual(pair('monitorOrganize'), ['CmdOrCtrl+Shift+O', 'CmdOrCtrl+Shift+O']);
   assert.deepEqual([collisions({}, MAC), collisions({}, OTHER)], [[], []]);
 });
 

@@ -3,12 +3,14 @@ import { MonitorBar } from '@/components/monitor/MonitorBar';
 import type { MonitorSlotProps } from '@/components/monitor/monitor-dock';
 import { MonitorEmpty } from '@/components/monitor/MonitorEmpty';
 import { MonitorPanel } from '@/components/monitor/MonitorPanel';
-import type { Activity } from '@/lib/activities';
+import { useOrganizeEscape } from '@/components/monitor/Organize';
+import { type Activity, activityKey } from '@/lib/activities';
 import { focusPanel, isDomFocusOnNothing, readMonitorFocus, setPanelsInView, useMonitorFocus } from '@/lib/monitor-focus';
 import {
-  columnsFor, GAP, type GridPanel, isBelow, matchingPanels, MAX_SHARED_ROWS, MIN_PANEL, type PackedGrid, packPanels, pinnedCounts, ROW_HEIGHT, settleOrder, SIDE_PADDING,
+  columnsFor, fittingColumns, GAP, type GridPanel, isBelow, matchingPanels, MAX_SHARED_ROWS, MIN_PANEL, type PackedGrid, packPanels, pinnedCounts, ROW_HEIGHT, settleOrder, SIDE_PADDING,
 } from '@/lib/monitor-grid';
-import { type MonitorFilter, type MonitorView, useMonitorView } from '@/lib/monitor-view';
+import { byWorkspace } from '@/lib/monitor-sidebar';
+import { type MonitorFilter, type MonitorView, useIsOrganizing, useMonitorView } from '@/lib/monitor-view';
 
 interface ScrollBox { width: number; height: number; scrollTop: number }
 interface Settled { filter: MonitorFilter; keys: readonly string[] }
@@ -115,6 +117,7 @@ function ShownGrid({ activities, ...slot }: Omit<MonitorSlotProps, 'isShown' | '
   // Before the first measure the store keeps its list: an empty one would lose the focus it holds
   const onPicked = usePanelsInView(keys, isEmpty || box !== undefined);
   useFocusedInSight(scroller, keys);
+  useOrganizeEscape(useIsOrganizing());
   const { focused, isExpanded } = useMonitorFocus();
   const expanded = isExpanded ? keys.find((key) => key === focused) : undefined;
   const columns = columnsFor(box?.width ?? 0, view.columns);
@@ -124,7 +127,10 @@ function ShownGrid({ activities, ...slot }: Omit<MonitorSlotProps, 'isShown' | '
   const below = new Set(isWhole ? [] : keys.filter((_, i) => isBelow(cells[i], { rows, scrollTop: box.scrollTop, height: box.height })));
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <MonitorBar counts={pinnedCounts(activities, view, below)} />
+      <MonitorBar
+        counts={pinnedCounts(activities, view, below)} columns={box === undefined ? view.columns : columns}
+        fitting={box === undefined ? undefined : fittingColumns(box.width)} listed={byWorkspace(activities).flatMap((group) => group.activities.map(activityKey))}
+      />
       <div
         ref={scroller} style={isEmpty ? undefined : expanded === undefined ? gridStyle(columns, rows) : gridStyle(1, 1)}
         className={`min-h-0 flex-1 overflow-y-auto ${isLone && !isEmpty ? 'overflow-x-auto' : 'overflow-x-hidden'} ${isEmpty ? 'flex items-center justify-center' : 'grid'}`}

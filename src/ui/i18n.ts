@@ -2961,6 +2961,7 @@ const en = {
   'shortcuts.monitorOpen': 'open the focused panel in activities', // #966
   'shortcuts.monitorExpand': 'expand the focused panel, or go back to the grid',
   'shortcuts.monitorSleep': 'sleep what the focused panel shows',
+  'shortcuts.monitorOrganize': 'organize the panels, or keep the layout',
   'shortcuts.benchmarkSearch': 'search experiments', // #458
   'shortcuts.askAgent': 'ask the agent', // #331
   'shortcuts.toggleEditorMode': 'switch visual and text', // #1233
@@ -3313,7 +3314,7 @@ const en = {
   'monitor.summary.approval': '{n} in review',
   'monitor.summary.none': 'no pinned activity',
   'monitor.empty.pinned': 'No pinned activity',
-  'monitor.empty.pinnedHint': 'pin with the pin in the sidebar{key}.', // #965: {key} is " (⌘B)", or nothing while it is off
+  'monitor.empty.pinnedHint': 'pin with the pin in the sidebar{key} or in organize.', // #965: {key} is " (⌘B)", or nothing while it is off
   'monitor.empty.activeNow.one': '{n} activity is active now.',
   'monitor.empty.activeNow.other': '{n} activities are active now.',
   'monitor.empty.needsYou': 'Nothing needs you now',
@@ -3354,6 +3355,14 @@ const en = {
   'monitor.picker.search': 'search activity',
   'monitor.picker.none': 'no activity to pin',
   'monitor.autoPin': 'pin what needs you by itself', // #967
+  // #967: organizar
+  'monitor.organize': 'organize',
+  'monitor.organize.hint': 'drag or use the arrows to move · pick each panel\'s size',
+  'monitor.organize.columns': 'columns',
+  'monitor.organize.tooNarrow': 'does not fit: each panel needs 300px',
+  'monitor.organize.restore': 'restore',
+  'monitor.organize.restoreHint': 'back to the default size and order',
+  'monitor.organize.done': 'done',
   'monitor.side.from': 'from the focused panel', // #968
   'monitor.side.fromName': 'from the focused panel · {name}',
   'monitor.side.none': 'no focused panel',
@@ -7656,6 +7665,7 @@ const pt: Record<MessageKey, string> = {
   'shortcuts.monitorOpen': 'abrir o painel em foco em atividades', // #966
   'shortcuts.monitorExpand': 'expandir o painel em foco, ou voltar à grade',
   'shortcuts.monitorSleep': 'dormir o que o painel em foco exibe',
+  'shortcuts.monitorOrganize': 'organizar os painéis, ou concluir',
   'shortcuts.benchmarkSearch': 'buscar nos experimentos', // #458
   'shortcuts.askAgent': 'pedir ao agente', // #331
   'shortcuts.toggleEditorMode': 'alternar visual e texto', // #1233
@@ -8006,7 +8016,7 @@ const pt: Record<MessageKey, string> = {
   'monitor.summary.approval': '{n} em review',
   'monitor.summary.none': 'nenhuma atividade fixada',
   'monitor.empty.pinned': 'Nenhuma atividade fixada',
-  'monitor.empty.pinnedHint': 'fixe pelo alfinete na lateral{key}.', // #965
+  'monitor.empty.pinnedHint': 'fixe pelo alfinete na lateral{key} ou em organizar.', // #965
   'monitor.empty.activeNow.one': '{n} atividade está ativa agora.',
   'monitor.empty.activeNow.other': '{n} atividades estão ativas agora.',
   'monitor.empty.needsYou': 'Nada precisa de você agora',
@@ -8047,6 +8057,14 @@ const pt: Record<MessageKey, string> = {
   'monitor.picker.search': 'buscar atividade',
   'monitor.picker.none': 'nenhuma atividade para fixar',
   'monitor.autoPin': 'fixar sozinho o que precisa de você', // #967
+  // #967: organizar
+  'monitor.organize': 'organizar',
+  'monitor.organize.hint': 'arraste ou use as setas para mover · escolha o tamanho em cada painel',
+  'monitor.organize.columns': 'colunas',
+  'monitor.organize.tooNarrow': 'não cabe: cada painel precisa de 300px',
+  'monitor.organize.restore': 'restaurar',
+  'monitor.organize.restoreHint': 'volta ao tamanho e à ordem padrão',
+  'monitor.organize.done': 'concluir',
   'monitor.side.from': 'do painel em foco', // #968
   'monitor.side.fromName': 'do painel em foco · {name}',
   'monitor.side.none': 'nenhum painel em foco',

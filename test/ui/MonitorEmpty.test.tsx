@@ -19,13 +19,13 @@ test('nothing pinned: where the pin is, with the sidebar\'s key as bound now, an
   const [one, other, asleep] = [liveTask('I1', 'W1', S1), liveTask('I2', 'W2', S2), asleepTask('I3', S1)];
   const { rerender } = render(empty('pinned', [asleep]));
   expect(screen.getByText('Nenhuma atividade fixada')).toBeInTheDocument();
-  expect(screen.getByText('fixe pelo alfinete na lateral (Ctrl+Shift+B).')).toBeInTheDocument();
+  expect(screen.getByText('fixe pelo alfinete na lateral (Ctrl+Shift+B) ou em organizar.')).toBeInTheDocument();
   expect(buttons()).toEqual(['fixar atividade', 'ver todas ativas']);
   rerender(empty('pinned', [one, asleep]));
-  expect(screen.getByText('fixe pelo alfinete na lateral (Ctrl+Shift+B). 1 atividade está ativa agora.')).toBeInTheDocument();
+  expect(screen.getByText('fixe pelo alfinete na lateral (Ctrl+Shift+B) ou em organizar. 1 atividade está ativa agora.')).toBeInTheDocument();
   setShortcuts({ toggleLeft: null });
   rerender(empty('pinned', [one, other, asleep]));
-  expect(screen.getByText('fixe pelo alfinete na lateral. 2 atividades estão ativas agora.')).toBeInTheDocument();
+  expect(screen.getByText('fixe pelo alfinete na lateral ou em organizar. 2 atividades estão ativas agora.')).toBeInTheDocument();
 });
 
 test('nothing needs the user, and nothing active: the title, the line and the way back to the pinned (#965)', () => {
@@ -57,6 +57,6 @@ test('the buttons act: ver todas ativas, ver fixadas, and fixar atividade opens 
 test('the same in English (#965)', () => {
   setLanguage('en');
   render(empty('pinned', [liveTask('I1', 'W1', S1)]));
-  expect(screen.getByText('pin with the pin in the sidebar (Ctrl+Shift+B). 1 activity is active now.')).toBeInTheDocument();
+  expect(screen.getByText('pin with the pin in the sidebar (Ctrl+Shift+B) or in organize. 1 activity is active now.')).toBeInTheDocument();
   expect(buttons()).toEqual(['pin activity', 'see all active']);
 });

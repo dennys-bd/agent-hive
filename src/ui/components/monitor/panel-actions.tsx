@@ -12,7 +12,7 @@ import { type Activity, activityKey } from '@/lib/activities';
 import { isSettingsClosed, onShortcutKey, swallowRepeats } from '@/lib/dock-layout';
 import { focusPanel, followFocus, isDomFocusOnNothing, readMonitorFocus, setExpanded } from '@/lib/monitor-focus';
 import type { PanelChip } from '@/lib/monitor-panel';
-import { type ShownSession, updateMonitorView, withShown } from '@/lib/monitor-view';
+import { type ShownSession, updateMonitorView, useIsOrganizing, withShown } from '@/lib/monitor-view';
 import { isInDialog } from '@/lib/shortcut-bindings';
 
 /** section: the panel's own element, which tells a focus inside it from one the user took elsewhere. */
@@ -133,6 +133,7 @@ export function usePanelActions(args: PanelActionArgs): PanelActions {
     ...(live === undefined || chip === undefined ? {} : { sleep: () => sleep(live, chip.shown) }),
     dialog: loss.dialog,
   };
-  usePanelShortcuts(actions, isFocused);
+  const isOrganizing = useIsOrganizing();
+  usePanelShortcuts(actions, isFocused && !isOrganizing); // none of them in organizar (#967)
   return actions;
 }
