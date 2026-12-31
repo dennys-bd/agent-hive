@@ -90,6 +90,19 @@ test('Ctrl+Shift+. sleeps the shown session and no other, with the sleep notice 
   await waitFor(() => expect(toast.custom).toHaveBeenCalled());
 });
 
+test('a second Ctrl+Shift+. never sleeps the activity\'s next session: with no session picked, the panel stays on the one it slept (#966)', () => {
+  const { rerender } = render(panel(two()));
+  hit(KEYS.sleep);
+  const second = runOf('W2');
+  rerender(panel(taskOf('I1', {
+    runs: [second], slept: [{ run: runOf('W1'), sessionId: S1 }],
+    sessions: [{ session: sessionOf(S1), status: 'empty' }, { session: sessionOf(S2), run: second, status: 'working' }],
+  })));
+  hit(KEYS.sleep);
+  expect(posts()).toEqual(['/ptys/W1/stop']);
+  expect(screen.getByRole('button', { name: 'continuar' })).toBeInTheDocument();
+});
+
 test('on a terminal with an agent the Hive did not start it asks first; cancelar sleeps nothing and gives the keyboard back (#966)', async () => {
   const user = userEvent.setup();
   serve(undefined, ['claude']);

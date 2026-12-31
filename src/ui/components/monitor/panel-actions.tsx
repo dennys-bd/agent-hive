@@ -1,5 +1,6 @@
 // What a monitor's panel can do with its activity (#966): its menu, its sleeping bar and the focused panel's keys all call these.
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
+import type { LiveRun } from '../../../task-runs';
 import type { OperationId } from '../../../types';
 import { useConfirmLoss } from '@/components/AgentLossConfirm';
 import { sleepTerminal } from '@/components/close-tab-notice';
@@ -118,11 +119,17 @@ export function usePanelActions(args: PanelActionArgs): PanelActions {
   const loss = useConfirmLoss(activity, () => focusPanel(key));
   const waking = useWake(args);
   const live = chip === undefined || chip.isAsleep ? undefined : activity.runs.find((run) => run.ptyId === chip.ptyId);
+  // The pick is stored first: once the shown run sleeps, a panel with none turns to the next live one, which a second press would sleep too
+  const sleep = (run: LiveRun, shown: ShownSession): void => {
+    updateMonitorView((view) => withShown(view, key, shown));
+    if (run.kind === 'terminal') sleepTerminal(run.ptyId, loss.confirm);
+    else sleepNow.one(run);
+  };
   const actions: PanelActions = {
     ...waking,
     open: () => { if (chip?.ptyId === undefined) openActivity(key); else openRun(key, chip.ptyId); }, // a kept session whose run is gone has no tab
     toggleExpand: () => toggleExpand(key),
-    ...(live === undefined ? {} : { sleep: () => { if (live.kind === 'terminal') sleepTerminal(live.ptyId, loss.confirm); else sleepNow.one(live); } }),
+    ...(live === undefined || chip === undefined ? {} : { sleep: () => sleep(live, chip.shown) }),
     dialog: loss.dialog,
   };
   usePanelShortcuts(actions, isFocused);
