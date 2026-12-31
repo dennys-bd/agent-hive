@@ -22,7 +22,8 @@ function nameRefusal(known: readonly Variable[], name: string, isNew: boolean): 
   return isNew || isKnown ? undefined : refusal('unknown', 'name', `no variable ${name}`);
 }
 
-const savedValues = (config: Config, name: string): Values => ({
+/** The variable's values as saved today: what a body must carry to leave them as they are. */
+export const savedValues = (config: Config, name: string): Values => ({
   global: ownOf(config.variables, name),
   workspaces: Object.fromEntries(config.comb.workspaces.flatMap((w) => (Object.hasOwn(w.variables, name) ? [[w.name, w.variables[name]]] : []))),
 });

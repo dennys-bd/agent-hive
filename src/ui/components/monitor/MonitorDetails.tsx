@@ -82,7 +82,7 @@ export function MonitorDetails({ activity, workers, openActivity, openRun }: Mon
       </div>
       <div className="shrink-0 border-t p-3">
         <Button type="button" variant="outline" size="xs" onClick={() => openInActivities(activity, { openActivity, openRun })}>
-          {t('monitor.side.open')}<ButtonKeyHint id="monitorOpenActivity" />
+          {t('monitor.side.open')}<ButtonKeyHint id="monitorOpen" />
         </Button>
       </div>
     </div>

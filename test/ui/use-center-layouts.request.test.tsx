@@ -5,29 +5,29 @@ import { useCenterLayouts } from '@/hooks/use-center-layouts';
 import type { Activity } from '@/lib/activities';
 import { type CenterLayout, groupsOf } from '@/lib/center-layout';
 import { resetViewState } from '@/lib/view-state';
-import { runOf, S1, taskOf } from './monitor-panel-harness';
+import { runOf, S1, S2, taskOf } from './monitor-panel-harness';
 
-// Which run a request opens (#968): a sleeping one's tab at once, a start's only once its stage run is live
+// A request (#457) for a run that sleeps (#966)
 beforeEach(() => resetViewState({}));
 
-const shownRun = (layout?: CenterLayout): string | undefined => {
+const SLEPT = [{ run: runOf('W1'), sessionId: S1 }, { run: runOf('W2', { kind: 'stage' }), sessionId: S2 }];
+const asleep = taskOf('I1', { slept: SLEPT });
+const active = (layout?: CenterLayout): unknown => {
   const group = layout === undefined ? undefined : groupsOf(layout.root)[0];
-  const tab = group?.tabs[group.active];
-  return tab?.kind === 'run' ? tab.ptyId : undefined;
+  return group?.tabs[group.active];
 };
-const mount = (activity: Activity, request: TabRequest) =>
-  renderHook(({ shown }: { shown: Activity }) => useCenterLayouts([shown], shown, request), { initialProps: { shown: activity } });
+const open = (list: Activity[], request: TabRequest) =>
+  renderHook((props: { list: Activity[]; request: TabRequest }) => useCenterLayouts(props.list, props.list[0], props.request), { initialProps: { list, request } });
 
-test('a request for a sleeping run opens its tab, not the live run\'s (#968)', () => {
-  const activity = taskOf('I1', { runs: [runOf('W2')], slept: [{ run: runOf('W1'), sessionId: S1 }] });
-  const { result } = mount(activity, { tab: { kind: 'run', ptyId: 'W1' } });
-  expect(shownRun(result.current.layout)).toBe('W1');
+test('a request for a sleeping run opens its tab at once (#966)', () => {
+  const { result } = open([asleep], { tab: { kind: 'run', ptyId: 'W2' } });
+  expect(active(result.current.layout)).toMatchObject({ kind: 'run', ptyId: 'W2' });
 });
 
-test('a start\'s request, which names no tab, leaves a sleeping stage run alone and waits for the live one (#968)', () => {
-  const asleep = { run: runOf('W1', { kind: 'stage' }), sessionId: S1 };
-  const { result, rerender } = mount(taskOf('I1', { runs: [runOf('W2')], slept: [asleep] }), {});
-  expect(shownRun(result.current.layout)).toBe('W2');
-  rerender({ shown: taskOf('I1', { runs: [runOf('W2'), runOf('W3', { kind: 'stage' })], slept: [asleep] }) });
-  expect(shownRun(result.current.layout)).toBe('W3');
+test('a start\'s request never takes a sleeping stage run: it waits for the live one (#457, #966)', () => {
+  const request = {};
+  const { result, rerender } = open([asleep], request);
+  expect(active(result.current.layout)).toMatchObject({ kind: 'run', ptyId: 'W1' }); // the activity's own first tab
+  rerender({ list: [taskOf('I1', { slept: SLEPT, runs: [runOf('W3', { kind: 'stage' })] })], request });
+  expect(active(result.current.layout)).toMatchObject({ kind: 'run', ptyId: 'W3' });
 });

@@ -4,10 +4,11 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { MonitorSlotProps } from '@/components/monitor/monitor-dock';
 import { MonitorSide } from '@/components/monitor/MonitorSide';
 import { FileOpenerContext, type OpenFile } from '@/components/terminal-tabs';
-import { focusPanel, setPanelsInView } from '@/lib/monitor-focus';
+import type { Activity } from '@/lib/activities';
+import { focusPanel, followFocus, readMonitorFocus, setPanelsInView } from '@/lib/monitor-focus';
 import { openSearch, setSearchPane, takeSearchFocus } from '@/lib/search-query';
 import { resetViewState } from '@/lib/view-state';
-import { answer, grid, liveTask, localOf, measure, NAV, pin, press, S1, S2, setUpPanels, tearDownPanels, typedInto } from './monitor-panel-harness';
+import { answer, grid, liveTask, localOf, measure, pin, press, S1, S2, setUpPanels, SLOT, tearDownPanels, typedInto } from './monitor-panel-harness';
 
 vi.mock('@xterm/xterm', async () => ({ Terminal: (await import('./xterm-fakes')).FocusTerminal }));
 vi.mock('@xterm/addon-fit', async () => ({ FitAddon: (await import('./xterm-fakes')).FakeFitAddon }));
@@ -32,7 +33,7 @@ const requests = (part: string): string[] => fetchMock.mock.calls.map(([url, ini
 const openFile = vi.fn<OpenFile>(() => true);
 const side = (props: Partial<MonitorSlotProps> = {}) => (
   <FileOpenerContext.Provider value={openFile}>
-    <MonitorSide isShown activities={ACTIVITIES} sideTab="files" workers={[]} fontFamily="ui-monospace, monospace" fileLinks={false} showTask={() => undefined} {...NAV} isSideOpen {...props} />
+    <MonitorSide isShown activities={ACTIVITIES} sideTab="files" {...SLOT} isSideOpen {...props} />
   </FileOpenerContext.Provider>
 );
 const region = (): HTMLElement => screen.getByRole('region', { name: 'Monitor' });
@@ -140,4 +141,74 @@ test('with busca open, a panel focused by the user has the keyboard, and ⌘⇧F
   expect(typedInto('W2')).toEqual(['x']);
   act(() => openSearch({ isReplace: false }));
   expect(within(region()).getByRole('textbox', { name: 'buscar nos arquivos' })).toHaveFocus();
+});
+
+const field = (): HTMLInputElement => screen.getByRole('textbox', { name: 'buscar nos arquivos' });
+
+test('a panel that leaves the grid by itself while the user types a query hands the keyboard to the next side\'s field, with the query (#968)', async () => {
+  inView('I1', 'I2');
+  render(side({ sideTab: 'search' }));
+  await userEvent.type(field(), 'po');
+  const left = field();
+  inView('I2');
+  await settle();
+  expect(left).not.toBeInTheDocument();
+  expect(field()).toHaveFocus();
+  await userEvent.keyboard('rt');
+  expect(field()).toHaveValue('port');
+});
+
+test('so does an activity that goes away altogether, whose key the focus holds until the grid settles (#968)', async () => {
+  pin('I1', 'I2');
+  const page = (activities: readonly Activity[]) => <>{grid(activities)}{side({ sideTab: 'search', activities })}</>;
+  const { rerender } = render(page(ACTIVITIES));
+  measure();
+  await userEvent.click(field());
+  await userEvent.keyboard('po');
+  rerender(page(ACTIVITIES.slice(1)));
+  await settle();
+  expect(readMonitorFocus().focused).toBe('I2');
+  expect(field()).toHaveFocus();
+  await userEvent.keyboard('rt');
+  expect(field()).toHaveValue('port');
+});
+
+test('the field takes no keyboard it did not have: not from the replace field, nor for a panel the user asked for, nor as the side opens again (#968)', async () => {
+  inView('I1', 'I2', 'local/hive');
+  const { rerender } = render(side({ sideTab: 'search' }));
+  act(() => { setSearchPane({ isReplaceOpen: true }); });
+  act(() => screen.getByRole('textbox', { name: 'substituir por' }).focus());
+  inView('I2', 'local/hive');
+  await settle();
+  expect(field()).not.toHaveFocus();
+  act(() => field().focus());
+  focusOn('local/hive');
+  await settle();
+  expect(field()).not.toHaveFocus();
+  act(() => field().focus());
+  rerender(side({ sideTab: 'search', isSideOpen: false }));
+  inView('I2');
+  rerender(side({ sideTab: 'search' }));
+  await settle();
+  expect(field()).not.toHaveFocus();
+});
+
+test('the replace field closes when the side moves to another worktree by itself, so no button of it writes there; a panel the user picks keeps it (#968)', async () => {
+  const replaceField = (): HTMLElement | null => screen.queryByRole('textbox', { name: 'substituir por' });
+  inView('I1', 'I2', 'local/hive');
+  render(side({ sideTab: 'search' }));
+  withQuery('port');
+  act(() => setSearchPane({ isReplaceOpen: true, replacement: 'door' }));
+  focusOn('I2');
+  await settle();
+  expect(replaceField()).toBeInTheDocument();
+  act(() => followFocus('I1'));
+  await settle();
+  expect(replaceField()).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: /substituir.*one\.txt/i })).toBeInTheDocument();
+  inView(); // out, and another one in later
+  inView('I2', 'local/hive');
+  expect(await screen.findByText('two.txt')).toBeInTheDocument();
+  expect(replaceField()).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /substituir.*two\.txt/i })).not.toBeInTheDocument();
 });

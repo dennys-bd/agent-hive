@@ -4,7 +4,7 @@ import type { MonitorSlotProps } from '@/components/monitor/monitor-dock';
 import { MonitorEmpty } from '@/components/monitor/MonitorEmpty';
 import { MonitorPanel } from '@/components/monitor/MonitorPanel';
 import type { Activity } from '@/lib/activities';
-import { focusPanel, readMonitorFocus, setPanelsInView, useMonitorFocus } from '@/lib/monitor-focus';
+import { focusPanel, isDomFocusOnNothing, readMonitorFocus, setPanelsInView, useMonitorFocus } from '@/lib/monitor-focus';
 import {
   columnsFor, GAP, type GridPanel, isBelow, matchingPanels, MAX_SHARED_ROWS, MIN_PANEL, type PackedGrid, packPanels, pinnedCounts, ROW_HEIGHT, settleOrder, SIDE_PADDING,
 } from '@/lib/monitor-grid';
@@ -48,8 +48,6 @@ function useScrollBox(scroller: RefObject<HTMLDivElement | null>): ScrollBox | u
   return box;
 }
 
-const isDomFocusOnNothing = (): boolean => document.activeElement === null || document.activeElement === document.body;
-
 // The drawn order goes to the focus store, whose only writer this is. A passive effect, after the panels' own on mount: a panel that arrives as the
 // focused one leaves would find itself focused there and take the user's typing (#964). Returns what a pick calls: its panel gets the keyboard
 // once it is in view, since the pick takes the picker away with the empty state
@@ -82,17 +80,21 @@ function useFocusedInSight(scroller: RefObject<HTMLDivElement | null>, keys: rea
   }, [scroller, keysRequest, at]);
 }
 
-interface PanelsProps extends Pick<MonitorSlotProps, 'workers' | 'fontFamily' | 'fileLinks' | 'showTask'> { panels: readonly GridPanel[]; cells: PackedGrid['cells'] }
+interface PanelsProps extends Omit<MonitorSlotProps, 'isShown' | 'activities' | 'sideTab' | 'isSideOpen'> { panels: readonly GridPanel[]; cells: PackedGrid['cells']; expanded?: string }
 
-// Keyed by activity, never by filter: a panel two filters show keeps its terminal
-const Panels = ({ panels, cells, ...rest }: PanelsProps) => panels.map(({ key, activity, isPinned }, i) => (
-  <div
-    key={key} className="grid min-h-0 min-w-0 scroll-m-3"
-    style={{ gridColumn: `${cells[i].column + 1} / span ${cells[i].columns}`, gridRow: `${cells[i].row + 1} / span ${cells[i].rows}` }}
-  >
-    <MonitorPanel activity={activity} position={i + 1} isPinned={isPinned} {...rest} />
-  </div>
-));
+// Keyed by activity, never by filter: a panel two filters show keeps its terminal. The expanded one (#966) hides the others and unmounts none, or each
+// ⌃N would connect and replay a terminal again. `hidden` takes the place of `grid`: together the later class in the sheet would win
+const Panels = ({ panels, cells, expanded, ...rest }: PanelsProps) => panels.map(({ key, activity, isPinned, size }, i) => {
+  const { column, columns, row, rows } = expanded === undefined ? cells[i] : { column: 0, columns: 1, row: 0, rows: 1 };
+  return (
+    <div
+      key={key} className={expanded === undefined || expanded === key ? 'grid min-h-0 min-w-0 scroll-m-3' : 'hidden'}
+      style={{ gridColumn: `${column + 1} / span ${columns}`, gridRow: `${row + 1} / span ${rows}` }}
+    >
+      <MonitorPanel activity={activity} position={i + 1} isPinned={isPinned} size={size} isExpanded={expanded === key} {...rest} />
+    </div>
+  );
+});
 
 // columnsFor drops a column before a panel goes under MIN_PANEL, so only a lone one can be short of room (#968). More of them take no minimum: the
 // measured width is rounded, and a fraction of a pixel would show a scrollbar
@@ -103,7 +105,7 @@ const gridStyle = (columns: number, rows: number) => ({
 });
 
 // Mounted only while the monitor shows, so coming back settles the order again
-function ShownGrid({ activities, workers, fontFamily, fileLinks, showTask }: MonitorSlotProps) {
+function ShownGrid({ activities, ...slot }: Omit<MonitorSlotProps, 'isShown' | 'sideTab' | 'isSideOpen'>) {
   const view = useMonitorView();
   const panels = useSettledPanels(activities, view);
   const scroller = useRef<HTMLDivElement>(null);
@@ -113,19 +115,23 @@ function ShownGrid({ activities, workers, fontFamily, fileLinks, showTask }: Mon
   // Before the first measure the store keeps its list: an empty one would lose the focus it holds
   const onPicked = usePanelsInView(keys, isEmpty || box !== undefined);
   useFocusedInSight(scroller, keys);
+  const { focused, isExpanded } = useMonitorFocus();
+  const expanded = isExpanded ? keys.find((key) => key === focused) : undefined;
   const columns = columnsFor(box?.width ?? 0, view.columns);
   const { cells, rows } = packPanels(panels.map(({ size }) => size), columns);
-  const below = new Set(box === undefined ? [] : keys.filter((_, i) => isBelow(cells[i], { rows, scrollTop: box.scrollTop, height: box.height })));
+  const isLone = columns === 1 || expanded !== undefined; // an expanded panel is the grid's one column
+  const isWhole = box === undefined || expanded !== undefined; // nothing is out of sight behind an expanded panel (#966)
+  const below = new Set(isWhole ? [] : keys.filter((_, i) => isBelow(cells[i], { rows, scrollTop: box.scrollTop, height: box.height })));
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <MonitorBar counts={pinnedCounts(activities, view, below)} />
       <div
-        ref={scroller} style={isEmpty ? undefined : gridStyle(columns, rows)}
-        className={`min-h-0 flex-1 overflow-y-auto ${columns === 1 && !isEmpty ? 'overflow-x-auto' : 'overflow-x-hidden'} ${isEmpty ? 'flex items-center justify-center' : 'grid'}`}
+        ref={scroller} style={isEmpty ? undefined : expanded === undefined ? gridStyle(columns, rows) : gridStyle(1, 1)}
+        className={`min-h-0 flex-1 overflow-y-auto ${isLone && !isEmpty ? 'overflow-x-auto' : 'overflow-x-hidden'} ${isEmpty ? 'flex items-center justify-center' : 'grid'}`}
       >
         {isEmpty && <MonitorEmpty filter={view.filter} activities={activities} onPicked={onPicked} />}
         {/* a first draw at the wrong column count would post a wrong size to every pty */}
-        {box !== undefined && <Panels panels={panels} cells={cells} workers={workers} fontFamily={fontFamily} fileLinks={fileLinks} showTask={showTask} />}
+        {box !== undefined && <Panels panels={panels} cells={cells} expanded={expanded} {...slot} />}
       </div>
     </div>
   );
@@ -133,6 +139,6 @@ function ShownGrid({ activities, workers, fontFamily, fileLinks, showTask }: Mon
 
 /** The monitor's centre (#963): mounted under every view, drawing nothing while hidden; the focus store's list stays as it was. Shown, the bar and
  * the filter's panels in their grid, or its empty state (#965). */
-export function MonitorGrid(props: MonitorSlotProps) {
-  return props.isShown ? <ShownGrid {...props} /> : null;
+export function MonitorGrid({ isShown, sideTab: _sideTab, isSideOpen: _isSideOpen, ...slot }: MonitorSlotProps) {
+  return isShown ? <ShownGrid {...slot} /> : null;
 }

@@ -34,7 +34,7 @@ import { SHARED_SIDEBARS, useDock } from '@/hooks/use-dock';
 import { type HeaderShell, useHeaderShell } from '@/hooks/use-header-shell';
 import { useWindowKeys } from '@/hooks/use-window-keys';
 import { t } from '@/i18n';
-import { type Activity, activitiesOf, activityKey, isTask, localKey, sleepingOf } from '@/lib/activities';
+import { type Activity, activitiesOf, activityKey, isTask, localKey, sleepingOf, type TaskActivity } from '@/lib/activities';
 import { shownFile, shownPath, shownRun } from '@/lib/center-layout';
 import type { FileAt } from '@/lib/editor-models';
 import { pendingSessions } from '@/lib/home';
@@ -77,6 +77,7 @@ export interface MainDockProps {
   // The activity's bar over the center (#536), from the Dashboard, which holds the State, handed the focused group's shown run; absent (the
   // terminal's harness): no bar
   activityBar?(activity: Activity, focusedRun: string | undefined, showFlow: () => void): ReactNode;
+  approvalBar?(activity: TaskActivity, otherwise: ReactNode): ReactNode; // #966: a monitor panel's, from the Dashboard as activityBar is; absent: `otherwise`
   // What the pane headers read beyond the activity (#536): the stage's model and the worktree's folder; absent (the terminal's harness): none
   paneContext?(activity: Activity): PaneContext; // #590: a local activity's too
   // The Start dialog in its Nova atividade mode (redesign 11), from the Dashboard; absent (the terminal's harness): nova atividade shows the flow
@@ -360,7 +361,7 @@ export function MainDock(props: MainDockProps) {
     id: 'automation', title: t('dock.automation'), ownHeader: true, body: <FlowShownContext.Provider value={isFlow}>{automation(open)}</FlowShownContext.Provider>,
   }];
   const benchmark = useBenchmarkDock({ isShown: selection.center === 'benchmark', experiments: props.experiments ?? NO_EXPERIMENTS, workspaces, activate, rateLimits: props.rateLimits, slots: { openFlowSettings: props.openFlowSettings } }); // #461: the fifth view
-  const monitor = useMonitorDock({ isShown: selection.center === 'monitor', activities, sideTab, isSideOpen: shown[detailSide] === 'detail', workers, fontFamily, fileLinks, showTask: showFlow, openActivity: open, openRun: openRunHere }); // #963: the third view
+  const monitor = useMonitorDock({ isShown: selection.center === 'monitor', activities, sideTab, isSideOpen: shown[detailSide] === 'detail', workers, fontFamily, fileLinks, showTask: showFlow, openActivity: open, openRun: openRunHere, ops: layouts, approvalBar: props.approvalBar }); // #963: the third view
   const viewRight = selection.center === 'monitor' ? monitor.right : selection.center === 'plugins' ? plugins.right : selection.center === 'benchmark' ? benchmark.right : undefined;
   const panels: DockPanel[] = [
     // First in the list, as in PANELS: the tab a shared side opens on (#457, #746)

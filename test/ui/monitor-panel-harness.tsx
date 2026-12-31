@@ -5,7 +5,8 @@ import type { LiveRun } from '../../src/task-runs';
 import type { Session } from '../../src/types';
 import type { MonitorSlotProps } from '@/components/monitor/monitor-dock';
 import { MonitorGrid } from '@/components/monitor/MonitorGrid';
-import { MonitorPanel } from '@/components/monitor/MonitorPanel';
+import { MonitorPanel, type MonitorPanelProps } from '@/components/monitor/MonitorPanel';
+import type { PanelActions } from '@/components/monitor/panel-actions';
 import { setLanguage } from '@/i18n';
 import type { Activity, KeptTerminal, LocalActivity, TaskActivity } from '@/lib/activities';
 import { resetMonitorFocus } from '@/lib/monitor-focus';
@@ -78,9 +79,37 @@ export function tearDownPanels(): void {
   vi.unstubAllGlobals();
 }
 
-const showTask = (): void => undefined;
-export const panel = (activity: Activity, props: { fileLinks?: boolean; position?: number; isPinned?: boolean; showTask?(taskId: string): void } = {}) =>
-  <MonitorPanel key={activity.activity.id} activity={activity} position={1} isPinned workers={[]} fontFamily="ui-monospace, monospace" fileLinks={false} showTask={showTask} {...props} />;
+const nothing = (): void => undefined;
+/** What the monitor's slots hand a panel beyond its activity, all of it doing nothing (#966). */
+export const SLOT: Omit<MonitorSlotProps, 'isShown' | 'activities' | 'sideTab'> = {
+  isSideOpen: false, workers: [], fontFamily: 'ui-monospace, monospace', fileLinks: false, showTask: nothing,
+  openActivity: nothing, openRun: nothing, ops: { holdRun: nothing, replaceRun: nothing, releaseRun: nothing },
+};
+export const noActions: PanelActions = { open: nothing, toggleExpand: nothing, isWaking: false, dialog: null };
+export const panel = (activity: Activity, props: Partial<MonitorPanelProps> = {}) =>
+  <MonitorPanel key={activity.activity.id} activity={activity} position={1} isPinned isExpanded={false} size="1x1" {...SLOT} {...props} />;
+
+/** The server: every GET an empty list, every other request what `answerOf` says of its url. */
+export function serve(answerOf: (url: string) => { status?: number; body: unknown } = () => ({ body: { ok: true } }), agents: string[] = []): void {
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    const read = { body: url.endsWith('/agents') ? { agents } : [] };
+    const { status = 200, body }: { status?: number; body: unknown } = init?.method === 'POST' || init?.method === 'DELETE' ? answerOf(url) : read;
+    return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  }));
+}
+/** What was posted to an activity, a pty or a terminal, in order; the view state's own saves are left out. */
+export const posts = (): string[] =>
+  vi.mocked(fetch).mock.calls.filter(([url, init]) => init?.method === 'POST' && /^\/(activities|ptys|terminals)\//.test(String(url))).map(([url]) => String(url));
+/** Radix hands the focus back in a timer. */
+export const afterRadix = (): Promise<void> => act(() => new Promise<void>((resolve) => { setTimeout(resolve, 5); }));
+
+/** The focused panel's keys off macOS, as the browser sends them. */
+export const KEYS = {
+  open: { key: 'Enter', code: 'Enter', ctrlKey: true, shiftKey: true },
+  expand: { key: 'Enter', code: 'Enter', ctrlKey: true, altKey: true, shiftKey: true },
+  sleep: { key: '>', code: 'Period', ctrlKey: true, shiftKey: true },
+} as const;
 
 const socketsOf = (ptyId: string): FakeWebSocket[] => FakeWebSocket.all.filter((socket) => socket.path === `/ptys/${ptyId}/pty`);
 /** The ptys a socket is open on, in the order they were dialled. */
@@ -126,12 +155,9 @@ export function fakeBridge(first: MovedTab[] = []) {
 /** Lets every answer already on its way land. */
 export const settle = (): Promise<void> => act(async () => undefined);
 
-// The slot props no panel reads (#968)
-export const NAV: Pick<MonitorSlotProps, 'isSideOpen' | 'openActivity' | 'openRun'> = { isSideOpen: false, openActivity: () => undefined, openRun: () => undefined };
-
 // The grid around the panels (#965)
 export const grid = (activities: readonly Activity[], props: Partial<MonitorSlotProps> = {}) =>
-  <MonitorGrid isShown activities={activities} sideTab="files" workers={[]} fontFamily="ui-monospace, monospace" fileLinks={false} showTask={showTask} {...NAV} {...props} />;
+  <MonitorGrid isShown activities={activities} sideTab="files" {...SLOT} {...props} />;
 
 /** The page gives every element this size, and the observers hear of it. */
 export function measure(width = 1400, height = 800): void {

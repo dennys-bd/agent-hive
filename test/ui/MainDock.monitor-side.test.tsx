@@ -97,9 +97,9 @@ test('the header\'s busca icon opens it with the field focused, and detalhes sho
   expect(screen.getByRole('button', { name: /^abrir em atividades/ })).toBeInTheDocument();
 });
 
-test('with the side open Ctrl+Shift+Enter opens the activity too (#968)', () => {
+test('detalhes\' abrir em atividades shows the panel\'s activity there (#968)', () => {
   drawMonitor();
   pick('details');
-  fireEvent.keyDown(window, { key: 'Enter', code: 'Enter', ctrlKey: true, shiftKey: true });
+  fireEvent.click(screen.getByRole('button', { name: /^abrir em atividades/ }));
   expect(railButton('atividades')).toHaveAttribute('aria-current', 'page');
 });

@@ -1,7 +1,7 @@
 import { fireEvent } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import {
-  CENTER_MIN, clampSideSize, DEFAULT_DOCK_LAYOUT, type DockLayout, inEveryView, isView, LOCKED_PANELS, onFixedKey, onPanelKey, onQuickKey, onShortcutKey, onViewKey, PANELS, readDockLayout, runShortcut, shownBySide, sideOf, syncSide,
+  CENTER_MIN, clampSideSize, DEFAULT_DOCK_LAYOUT, type DockLayout, inEveryView, isView, LOCKED_PANELS, onFixedKey, onPanelKey, onQuickKey, onShortcutKey, onViewKey, PANELS, readDockLayout, runShortcut, shownBySide, sideOf, swallowRepeats, syncSide,
   VIEW_SHORTCUTS, VIEWS, withSide, writeDockLayout,
 } from '@/lib/dock-layout';
 import { setShortcuts } from '@/lib/shortcut-bindings';
@@ -236,7 +236,7 @@ test('onShortcutKey with accepts acts only on a key it accepts, and leaves a ref
   stop();
   inside.remove();
   outside.remove();
-  expect(act.mock.calls).toEqual([['clear']]);
+  expect(act.mock.calls).toEqual([['clear', false]]);
 });
 
 test('onFixedKey names the key by its index; with accepts, a refused key goes on to the page, not prevented (#963)', () => {
@@ -303,4 +303,32 @@ test('monitor is the third view, docked on the left and locked there; a layout s
   expect(readStored({ ...LAYOUT, docks: { ...LAYOUT.docks, monitor: 'right' } })).toEqual(DEFAULT_DOCK_LAYOUT);
   expect(readStored({ ...LAYOUT, sizes: { ...LAYOUT.sizes, monitor: { left: 5, right: 30 } } })).toEqual(DEFAULT_DOCK_LAYOUT);
   expect(readStored({ ...LAYOUT, open: { ...LAYOUT.open, monitor: { left: 'yes' } } })).toEqual(DEFAULT_DOCK_LAYOUT);
+});
+
+test('onShortcutKey says whether the key is held; a shortcut run by its event is no repeat (#966)', () => {
+  const act = vi.fn();
+  const stop = onShortcutKey([['clear', 'clear']], act);
+  const clear = { key: 'K', code: 'KeyK', ctrlKey: true, shiftKey: true };
+  fireEvent.keyDown(window, clear);
+  fireEvent.keyDown(window, { ...clear, repeat: true });
+  runShortcut('clear');
+  stop();
+  expect(act.mock.calls).toEqual([['clear', false], ['clear', true], ['clear', false]]);
+});
+
+test('swallowRepeats keeps a held key from the page until it is released or another is pressed, and leaves nothing behind (#966)', () => {
+  const field = document.body.appendChild(document.createElement('textarea'));
+  const heard = vi.fn();
+  field.addEventListener('keydown', heard);
+  const held = { key: 'Enter', code: 'Enter', ctrlKey: true, repeat: true };
+  swallowRepeats();
+  expect(fireEvent.keyDown(field, held)).toBe(false);
+  expect(heard).not.toHaveBeenCalled();
+  expect(fireEvent.keyDown(field, { key: 'a', code: 'KeyA' })).toBe(true); // a fresh key goes through and ends it
+  expect(fireEvent.keyDown(field, held)).toBe(true);
+  expect(heard).toHaveBeenCalledTimes(2);
+  swallowRepeats();
+  fireEvent.keyUp(field, { key: 'Control', code: 'ControlLeft' }); // macOS sends no keyup for a key held with Cmd, but sends Cmd's own
+  expect(fireEvent.keyDown(field, held)).toBe(true);
+  field.remove();
 });
