@@ -2958,6 +2958,9 @@ const en = {
   'shortcuts.monitorPinned': 'show the pinned activities', // #965
   'shortcuts.monitorActive': 'show all active activities',
   'shortcuts.monitorNeedsYou': 'show the activities that need you',
+  'shortcuts.monitorOpen': 'open the focused panel in activities', // #966
+  'shortcuts.monitorExpand': 'expand the focused panel, or go back to the grid',
+  'shortcuts.monitorSleep': 'sleep what the focused panel shows',
   'shortcuts.benchmarkSearch': 'search experiments', // #458
   'shortcuts.askAgent': 'ask the agent', // #331
   'shortcuts.toggleEditorMode': 'switch visual and text', // #1233
@@ -3326,6 +3329,16 @@ const en = {
   'monitor.panel.noOutput': 'no output to show',
   'monitor.panel.noOutputWhy': 'its output was not kept. the conversation returns on continue.',
   'monitor.panel.focus': 'focus', // #965
+  'monitor.panel.sleepingFor': 'sleeping · last used {time}', // #966
+  'monitor.panel.sleepingSinceYesterday': 'sleeping · last used yesterday',
+  'monitor.panel.backToGrid': 'back to the grid',
+  'monitor.panel.menu': 'panel menu',
+  'monitor.panel.menuName': '{name} panel menu',
+  'monitor.panel.open': 'open in activities',
+  'monitor.panel.expand': 'expand',
+  'monitor.panel.size': 'size',
+  'monitor.panel.diff': 'see diff',
+  'monitor.panel.diffHint': 'opens the diff in activities',
   'monitor.sidebar.resizeHint': 'drag or use the arrow keys to resize', // #969
   'monitor.sidebar.activities': 'activities · {n}',
   'monitor.sidebar.workspace': '{name} activities',
@@ -7629,6 +7642,9 @@ const pt: Record<MessageKey, string> = {
   'shortcuts.monitorPinned': 'mostrar as atividades fixadas', // #965
   'shortcuts.monitorActive': 'mostrar todas as atividades ativas',
   'shortcuts.monitorNeedsYou': 'mostrar as atividades que precisam de você',
+  'shortcuts.monitorOpen': 'abrir o painel em foco em atividades', // #966
+  'shortcuts.monitorExpand': 'expandir o painel em foco, ou voltar à grade',
+  'shortcuts.monitorSleep': 'dormir o que o painel em foco exibe',
   'shortcuts.benchmarkSearch': 'buscar nos experimentos', // #458
   'shortcuts.askAgent': 'pedir ao agente', // #331
   'shortcuts.toggleEditorMode': 'alternar visual e texto', // #1233
@@ -7995,6 +8011,16 @@ const pt: Record<MessageKey, string> = {
   'monitor.panel.noOutput': 'sem saída para mostrar',
   'monitor.panel.noOutputWhy': 'a saída não foi guardada. a conversa volta ao continuar.',
   'monitor.panel.focus': 'focar', // #965
+  'monitor.panel.sleepingFor': 'dormindo {time}', // #966
+  'monitor.panel.sleepingSinceYesterday': 'dormindo desde ontem',
+  'monitor.panel.backToGrid': 'voltar à grade',
+  'monitor.panel.menu': 'menu do painel',
+  'monitor.panel.menuName': 'menu do painel de {name}',
+  'monitor.panel.open': 'abrir em atividades',
+  'monitor.panel.expand': 'expandir',
+  'monitor.panel.size': 'tamanho',
+  'monitor.panel.diff': 'ver diff',
+  'monitor.panel.diffHint': 'abre o diff em atividades',
   'monitor.sidebar.resizeHint': 'arraste ou use as setas para redimensionar', // #969
   'monitor.sidebar.activities': 'atividades · {n}',
   'monitor.sidebar.workspace': 'atividades de {name}',

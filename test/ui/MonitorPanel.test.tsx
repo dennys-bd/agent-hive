@@ -84,7 +84,7 @@ test('asleep with its output kept: the output, dimmed, and no key goes out (#964
   endOf('W1');
   expect(document.querySelector('[data-pty-id="W1"]')).toHaveAttribute('data-asleep', 'true');
   expect(FakeTerminal.all[0].options.disableStdin).toBe(true);
-  expect(within(region()).queryByRole('button', { name: 'continuar' })).not.toBeInTheDocument();
+  expect(within(region()).getByRole('button', { name: 'continuar' })).toBeInTheDocument(); // #966: in the bar under it, never over its output
   expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
   press('x');
   expect(typedInto('W1')).toEqual([]);

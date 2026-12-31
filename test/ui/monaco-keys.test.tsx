@@ -3,7 +3,10 @@ import { onShortcutKey } from '@/lib/dock-layout';
 import { isHiveKey, passHiveKeys } from '@/lib/monaco-keys';
 import { setShortcuts } from '@/lib/shortcut-bindings';
 
-afterEach(() => setShortcuts({}));
+afterEach(() => {
+  setShortcuts({});
+  vi.restoreAllMocks();
+});
 
 // jsdom runs as off macOS: CmdOrCtrl is Ctrl
 const key = (init: KeyboardEventInit): KeyboardEvent => new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
@@ -70,6 +73,15 @@ test('the sleep key stays Monaco\'s quick fix inside an editor and still sleeps 
   stop();
   editor.remove();
   outside.remove();
+});
+
+test('Monaco\'s insert-line keys stay in the editor on both platforms, though the monitor\'s panel keys bind them (#966)', () => {
+  const enter = { key: 'Enter', code: 'Enter' };
+  for (const [platform, mod] of [['MacIntel', { metaKey: true }], ['Linux x86_64', { ctrlKey: true }]] as const) {
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);
+    expect(isHiveKey(key({ ...enter, ...mod }))).toBe(false); // below
+    expect(isHiveKey(key({ ...enter, ...mod, shiftKey: true }))).toBe(false); // above
+  }
 });
 
 test('searchInFiles and replaceInFiles pass to the Hive over the editor: Monaco has no Ctrl+Shift+F or Ctrl+Shift+H of its own (#868)', () => {

@@ -22,6 +22,7 @@ export interface PanelChip {
   ptyId?: string; // the pty to attach
   run?: LiveRun; // live or sleeping, what the terminal's tab is built from
   isAsleep: boolean; // the run ended; never read from the status word, since a run held for approval reads sleeping and is live (#663)
+  lastUsedAt?: string; // its session's (#966); absent on a terminal and on a session with no id or no date
 }
 
 const MINUTE_MS = 60_000;
@@ -37,17 +38,21 @@ function heldOf(activity: Activity): Held[] {
   return [...activity.kept, ...activity.sessions.filter(({ run }) => !activity.kept.some((k) => k.run?.ptyId === run.ptyId))];
 }
 
+const usedAt = (session: Session | undefined): Pick<PanelChip, 'lastUsedAt'> =>
+  (session === undefined || session.lastUsedAt === '' ? {} : { lastUsedAt: session.lastUsedAt });
+
 function runChip(run: LiveRun, session: Session | undefined, isAsleep: boolean): PanelChip {
   const who = session === undefined ? runIdentity(run) : identityOf(session);
   const ptyId = ptyOf(run);
-  return { key: who.id ?? ptyId, who, shown: { ptyId, ...(who.id === undefined ? {} : { sessionId: who.id }) }, ptyId, run, isAsleep };
+  return { key: who.id ?? ptyId, who, shown: { ptyId, ...(who.id === undefined ? {} : { sessionId: who.id }) }, ptyId, run, isAsleep, ...usedAt(session) };
 }
 
 function sessionChips({ session, run }: Held, slept: readonly SleepingRun[]): PanelChip[] {
   if (run !== undefined) return [runChip(run, session, false)];
   if (session === undefined) return [];
   const last = slept.filter((s) => s.sessionId === session.id).at(-1);
-  return [last === undefined ? { key: session.id, who: identityOf(session), shown: { sessionId: session.id }, isAsleep: true } : runChip(last.run, session, true)];
+  if (last !== undefined) return [runChip(last.run, session, true)];
+  return [{ key: session.id, who: identityOf(session), shown: { sessionId: session.id }, isAsleep: true, ...usedAt(session) }];
 }
 
 const terminalChip = (terminal: KeptTerminal): PanelChip => ({
@@ -107,4 +112,11 @@ export function panelTime(activity: Activity, workers: Worker[], now: number): s
   }
   const total = taskTotals({ workers, activities: [activity.activity], activityRecords: activity.records }, activity.task, now);
   return compact(total.ms - total.waitingMs);
+}
+
+/** The sleeping bar's text (#966). When a run slept is not recorded, so it goes by its session's last use. */
+export function sleepingFor({ lastUsedAt }: PanelChip, now: number): string {
+  if (lastUsedAt === undefined || now - Date.parse(lastUsedAt) < MINUTE_MS) return t('session.sleeping');
+  const time = relativeTime(lastUsedAt, now);
+  return time === t('home.yesterday') ? t('monitor.panel.sleepingSinceYesterday') : t('monitor.panel.sleepingFor', { time });
 }

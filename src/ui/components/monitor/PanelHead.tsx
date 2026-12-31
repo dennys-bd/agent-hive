@@ -3,19 +3,23 @@ import { workersIn } from '../../../activities';
 import { displayBinding } from '../../../shortcuts';
 import type { Worker } from '../../../types';
 import { barTitle } from '@/components/ActivityBar';
+import { ButtonKeyHint } from '@/components/KeyHint';
+import type { PanelActions } from '@/components/monitor/panel-actions';
+import { PanelMenu } from '@/components/monitor/PanelMenu';
+import { Button } from '@/components/ui/button';
 import { WorkspaceSquare } from '@/components/WorkspaceSquare';
 import { statusText, t } from '@/i18n';
 import { type Activity, activityKey } from '@/lib/activities';
 import { focusPanel } from '@/lib/monitor-focus';
 import { panelStatus } from '@/lib/monitor-panel';
-import { updateMonitorView, withPin } from '@/lib/monitor-view';
+import { type PanelSize, updateMonitorView, withPin } from '@/lib/monitor-view';
 import { fixedKeyAt, isMac } from '@/lib/shortcut-bindings';
 import type { StateWord } from '@/lib/state-word';
 import { STATUS_DOT, STATUS_TEXT } from '@/lib/status';
 import { backoffLabel } from '@/lib/usage';
 
 /** position: from 1, the grid's order. */
-interface PanelHeadProps { activity: Activity; workers: Worker[]; position: number; isPinned: boolean }
+interface PanelHeadProps { activity: Activity; workers: Worker[]; position: number; isPinned: boolean; isExpanded: boolean; size: PanelSize; actions: PanelActions }
 
 // The sidebar's own word for a task that waits (#1313), then dormindo, then the status. A wait after an API error says how long is left (#805)
 function wordOf(activity: Activity, workers: Worker[]): StateWord {
@@ -48,9 +52,9 @@ function PinButton({ activity, name }: { activity: string; name: string }) {
   );
 }
 
-/** A panel's title row (#964): its position, its workspace, its activity and its status, then the pin while it is not pinned (#965). In a
- * narrow panel the word goes and its dot stays. */
-export function PanelHead({ activity, workers, position, isPinned }: PanelHeadProps) {
+/** A panel's title row (#964): its position, its workspace, its activity and its status, then the pin while it is not pinned (#965), then its menu. In a
+ * narrow panel the word goes and its dot stays. On the expanded panel, last, the way back to the grid (#966). */
+export function PanelHead({ activity, workers, position, isPinned, isExpanded, size, actions }: PanelHeadProps) {
   const { workspace } = activity.activity;
   const title = barTitle(activity);
   const word = wordOf(activity, workers);
@@ -64,6 +68,12 @@ export function PanelHead({ activity, workers, position, isPinned }: PanelHeadPr
         <span className={`min-w-0 truncate ${word.dot === undefined ? '' : '@max-[270px]:sr-only'}`}>{word.text}</span>
       </span>
       {!isPinned && <PinButton activity={activityKey(activity)} name={title} />}
+      <PanelMenu activity={activityKey(activity)} name={title} isPinned={isPinned} isExpanded={isExpanded} size={size} actions={actions} />
+      {isExpanded && (
+        <Button type="button" size="xs" variant="outline" className="shrink-0" onClick={actions.toggleExpand}>
+          {t('monitor.panel.backToGrid')}<ButtonKeyHint id="monitorExpand" />
+        </Button>
+      )}
     </div>
   );
 }

@@ -157,17 +157,17 @@ const RUN_EVENT = 'hive:run-shortcut';
 // #689: the dashboard stays mounted under the Settings page, whose own ⌘F searches the settings; a view's ⌘F leaves the key to it
 export const isSettingsClosed = (): boolean => document.querySelector('[data-settings-page]') === null;
 
-export function onShortcutKey<T>(shortcuts: ReadonlyArray<[T, OperationId]>, act: (value: T) => void, accepts: (event: KeyboardEvent) => boolean = () => true): () => void {
+export function onShortcutKey<T>(shortcuts: ReadonlyArray<[T, OperationId]>, act: (value: T, isRepeat: boolean) => void, accepts: (event: KeyboardEvent) => boolean = () => true): () => void {
   const listener = (event: KeyboardEvent): void => {
     const hit = isRecording(event.target) ? undefined : shortcuts.find(([, id]) => pressed(event, id) && !isEditorKey(id, event.target) && !yieldsToSearchPane(id, event)); // #780: ⌘. in the editor is its quick fix
     if (hit === undefined || !accepts(event)) return;
     event.preventDefault();
     event.stopPropagation();
-    act(hit[0]);
+    act(hit[0], event.repeat); // #966: a held key fires again and again, and only the caller knows whether that means anything
   };
   const run = (event: Event): void => {
     const hit = event instanceof CustomEvent ? shortcuts.find(([, id]) => id === event.detail) : undefined;
-    if (hit !== undefined) act(hit[0]);
+    if (hit !== undefined) act(hit[0], false);
   };
   window.addEventListener('keydown', listener, true);
   window.addEventListener(RUN_EVENT, run);
@@ -182,14 +182,33 @@ export const runShortcut = (id: OperationId): void => {
   window.dispatchEvent(new CustomEvent<OperationId>(RUN_EVENT, { detail: id }));
 };
 
+/** The key now held says nothing more until it is released (#966): for a shortcut that moves the keyboard, whose repeats would reach the terminal
+ * that takes it. Ends at the first keyup or fresh keydown, which go through. macOS sends no keyup for a key held with Cmd, but sends Cmd's own. */
+export function swallowRepeats(): void {
+  function end(): void {
+    window.removeEventListener('keydown', swallow, true);
+    window.removeEventListener('keyup', end, true);
+  }
+  function swallow(event: KeyboardEvent): void {
+    if (!event.repeat) {
+      end();
+      return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }
+  window.addEventListener('keydown', swallow, true);
+  window.addEventListener('keyup', end, true);
+}
+
 /** The toggleLeft and toggleRight shortcuts call `toggle` with their side (#452; rebindable, #449). */
-export const onPanelKey = (toggle: (side: Side) => void): (() => void) => onShortcutKey(SIDE_SHORTCUTS, toggle);
+export const onPanelKey = (toggle: (side: Side) => void): (() => void) => onShortcutKey(SIDE_SHORTCUTS, (side) => toggle(side));
 
 // The header's views (#533), activities first (#746): Cmd+1 atividades, the Atividades tab; Cmd+2 fluxo, the Automação tab; Cmd+3 monitor (#963), Cmd+4 plugins (#313), Cmd+5 benchmark (#461).
 export const VIEW_SHORTCUTS: ReadonlyArray<[PanelId, OperationId]> = [['activities', 'viewActivities'], ['automation', 'viewFlow'], ['monitor', 'viewMonitor'], ['plugins', 'viewPlugins'], ['benchmark', 'viewBenchmark']];
 
 /** Each view's shortcut calls `go` with its tab. */
-export const onViewKey = (go: (panel: PanelId) => void): (() => void) => onShortcutKey(VIEW_SHORTCUTS, go);
+export const onViewKey = (go: (panel: PanelId) => void): (() => void) => onShortcutKey(VIEW_SHORTCUTS, (panel) => go(panel));
 
 /** What the activities home's keys do (redesign 08): nova atividade, buscar, buscar comandos (#584), a new terminal, run a command (#585)
  * and the shortcut map (#639). */
@@ -200,7 +219,7 @@ const QUICK_SHORTCUTS: ReadonlyArray<[QuickAction, OperationId]> = [
 ];
 
 /** The newActivity, search, searchOperations, newTerminal, runCommand and shortcutMap shortcuts call `act` with their action. */
-export const onQuickKey = (act: (action: QuickAction) => void): (() => void) => onShortcutKey(QUICK_SHORTCUTS, act);
+export const onQuickKey = (act: (action: QuickAction) => void): (() => void) => onShortcutKey(QUICK_SHORTCUTS, (action) => act(action));
 
 /** A fixed row's keys (#585): `act` gets the index of the key pressed in this platform's list (the signal's rank, a source's digit). The same
  * capture-phase listener as a shortcut's, stopped there, so it works with the focus in a terminal; a key `accepts` refuses goes on untouched, as

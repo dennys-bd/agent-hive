@@ -1,5 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Worker } from '../../src/types';
 import { PanelHead } from '@/components/monitor/PanelHead';
@@ -7,7 +8,7 @@ import { PanelSessions } from '@/components/monitor/PanelSessions';
 import { setLanguage } from '@/i18n';
 import type { Activity } from '@/lib/activities';
 import { type PanelChip, panelChips } from '@/lib/monitor-panel';
-import { asleepTask, liveTask, localOf, runOf, S1, S2, sessionOf, taskOf, terminalOf } from './monitor-panel-harness';
+import { asleepTask, liveTask, localOf, noActions, runOf, S1, S2, sessionOf, taskOf, terminalOf } from './monitor-panel-harness';
 
 // A monitor's panel's title row and sessions row (#964)
 beforeEach(() => {
@@ -24,8 +25,8 @@ const sessions = (activity: Activity, shownKey?: string, onPick: (chip: PanelChi
   return <PanelSessions activity={activity} chips={chips} shown={chips.find((chip) => chip.key === shownKey)} workers={[]} onPick={onPick} />;
 };
 const two = taskOf('I1', { sessions: [{ session: sessionOf(S1), status: 'empty' }, { session: sessionOf(S2), status: 'empty' }], terminals: [terminalOf('T1')] });
-const head = (activity: Activity, workers: Worker[] = [], over: { position?: number; isPinned?: boolean } = {}) =>
-  <PanelHead activity={activity} workers={workers} position={1} isPinned {...over} />;
+const head = (activity: Activity, workers: Worker[] = [], over: Partial<ComponentProps<typeof PanelHead>> = {}) =>
+  <PanelHead activity={activity} workers={workers} position={1} isPinned isExpanded={false} size="1x1" actions={noActions} {...over} />;
 
 test('the title row: the workspace, the title whole in its tooltip, the status as a dot and its word (#964)', () => {
   render(head(liveTask('I1', 'W1', S1)));
@@ -122,9 +123,11 @@ test('the position comes first, for the eye alone, with its key in the tooltip u
   expect(screen.getByText('10')).not.toHaveAttribute('title');
 });
 
-test('only a panel that is not pinned has the pin (#965)', () => {
+test('only a panel that is not pinned has the pin; every one has the menu (#965, #966)', () => {
   const { rerender } = render(head(liveTask('I1', 'W1', S1)));
-  expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  const names = (): (string | null)[] => screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'));
+  expect(names()).toEqual(['menu do painel de #1 Task 1']);
   rerender(head(liveTask('I1', 'W1', S1), [], { isPinned: false }));
+  expect(names()).toEqual(['fixar #1 Task 1 no monitor', 'menu do painel de #1 Task 1']);
   expect(screen.getByRole('button', { name: 'fixar #1 Task 1 no monitor' })).toHaveAttribute('title', 'fixar no monitor');
 });
