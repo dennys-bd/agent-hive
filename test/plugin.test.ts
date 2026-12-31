@@ -12,7 +12,7 @@ import { renderedPlugin } from './rendered-plugin.js';
 import { HIVE_VARIABLES } from './variables.js';
 
 const PLUGIN = pluginSource(); // the very directory the Hive copies into the home: one resolution, no drift
-const SKILLS = ['benchmark', 'build', 'decomposition', 'plan', 'pr', 'spec'];
+const SKILLS = ['benchmark', 'build', 'decomposition', 'plan', 'pr', 'setup', 'spec'];
 // #430 to #434: every skill declares its own variables and reads no reference
 const AGENTS = ['architect', 'benchmark-reviewer', 'code-reviewer', 'decomposition-reviewer', 'design-reviewer', 'designer', 'plan-reviewer', 'planner', 'security-reviewer', 'spec-reviewer', 'system-design-reviewer', 'system-designer', 'tdd', 'template-reviewer'];
 
@@ -30,6 +30,7 @@ const VARIABLES: Record<string, string[]> = {
   'pr': ['specsDir', 'plansDir', 'walkthroughsDir', 'docsLanguage', 'chatLanguage'],
   decomposition: ['specsDir', 'docsLanguage', 'chatLanguage', 'decompositionLabel', 'reviewRounds', 'decompositionPauses', 'humanApproval', 'docsDelivery'],
   'benchmark': ['chatLanguage', 'reviewRounds', 'smokeRound'],
+  'setup': ['chatLanguage'],
 };
 // A template rendered for `workspace`, with its values (#621) and built-ins (#742); a failure names its first error
 function renderedFor(text: string, workspace = 'a', variables: Record<string, VariableValue> = {}, builtIns: BuiltIns = NO_BUILT_INS): string {
@@ -104,10 +105,11 @@ const CREDITED: Record<string, string[]> = {
   'skills/build/SKILL.md.liquid': ['ecc:build-error-resolver'],
   'skills/plan/SKILL.md.liquid': ['ecc:planner', 'superpowers:writing-plans'],
   'skills/pr/SKILL.md.liquid': ['ecc:pr'],
+  'skills/setup/SKILL.md.liquid': [],
   'skills/spec/SKILL.md.liquid': ['superpowers:brainstorming'],
 };
 
-test('the plugin ships the manifest, the six skills, the fourteen agents and the three references, the skeleton, the scripts and the changelog, and nothing else', async () => {
+test('the plugin ships the manifest, the seven skills, the fourteen agents and the three references, the skeleton, the scripts and the changelog, and nothing else', async () => {
   const manifest = JSON.parse(await readFile(join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')) as { name: string; description: string };
   assert.equal(manifest.name, 'hive', 'the namespace: /hive:spec and hive:tdd are built from it');
   assert.ok(manifest.description.length > 0);
