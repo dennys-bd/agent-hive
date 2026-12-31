@@ -6,7 +6,7 @@ import { MonitorPanel } from '@/components/monitor/MonitorPanel';
 import type { Activity } from '@/lib/activities';
 import { focusPanel, readMonitorFocus, setPanelsInView, useMonitorFocus } from '@/lib/monitor-focus';
 import {
-  columnsFor, GAP, type GridPanel, isBelow, matchingPanels, MAX_SHARED_ROWS, type PackedGrid, packPanels, pinnedCounts, ROW_HEIGHT, settleOrder, SIDE_PADDING,
+  columnsFor, GAP, type GridPanel, isBelow, matchingPanels, MAX_SHARED_ROWS, MIN_PANEL, type PackedGrid, packPanels, pinnedCounts, ROW_HEIGHT, settleOrder, SIDE_PADDING,
 } from '@/lib/monitor-grid';
 import { type MonitorFilter, type MonitorView, useMonitorView } from '@/lib/monitor-view';
 
@@ -94,8 +94,11 @@ const Panels = ({ panels, cells, ...rest }: PanelsProps) => panels.map(({ key, a
   </div>
 ));
 
+// columnsFor drops a column before a panel goes under MIN_PANEL, so only a lone one can be short of room (#968). More of them take no minimum: the
+// measured width is rounded, and a fraction of a pixel would show a scrollbar
+const trackOf = (columns: number): string => (columns === 1 ? `minmax(${MIN_PANEL}px, 1fr)` : 'minmax(0, 1fr)');
 const gridStyle = (columns: number, rows: number) => ({
-  gap: GAP, padding: `${GAP}px ${SIDE_PADDING}px`, gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+  gap: GAP, padding: `${GAP}px ${SIDE_PADDING}px`, gridTemplateColumns: `repeat(${columns}, ${trackOf(columns)})`,
   gridTemplateRows: `repeat(${rows}, ${rows > MAX_SHARED_ROWS ? `${ROW_HEIGHT}px` : 'minmax(0, 1fr)'})`,
 });
 
@@ -118,7 +121,7 @@ function ShownGrid({ activities, workers, fontFamily, fileLinks, showTask }: Mon
       <MonitorBar counts={pinnedCounts(activities, view, below)} />
       <div
         ref={scroller} style={isEmpty ? undefined : gridStyle(columns, rows)}
-        className={`min-h-0 flex-1 overflow-y-auto overflow-x-hidden ${isEmpty ? 'flex items-center justify-center' : 'grid'}`}
+        className={`min-h-0 flex-1 overflow-y-auto ${columns === 1 && !isEmpty ? 'overflow-x-auto' : 'overflow-x-hidden'} ${isEmpty ? 'flex items-center justify-center' : 'grid'}`}
       >
         {isEmpty && <MonitorEmpty filter={view.filter} activities={activities} onPicked={onPicked} />}
         {/* a first draw at the wrong column count would post a wrong size to every pty */}

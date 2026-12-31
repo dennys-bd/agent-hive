@@ -112,3 +112,15 @@ test('a panel posts its grid once, at the width it was drawn at (#965)', () => {
   layOut();
   expect(sizesOf('W1')).toHaveLength(1);
 });
+
+test('one column keeps 300px and the grid scrolls sideways; with more, neither (#968)', () => {
+  pin('I1', 'I2');
+  render(grid(manyTasks(2)));
+  measure(280);
+  const scroller = screen.getByRole('region', { name: '#1 Task 1' }).parentElement!.parentElement!;
+  expect(scroller.style.gridTemplateColumns).toBe('repeat(1, minmax(300px, 1fr))');
+  expect(scroller).toHaveClass('overflow-x-auto');
+  measure(1400);
+  expect(scroller.style.gridTemplateColumns).toMatch(/^repeat\([2-4], minmax\(0(px)?, 1fr\)\)$/);
+  expect(scroller).toHaveClass('overflow-x-hidden');
+});
