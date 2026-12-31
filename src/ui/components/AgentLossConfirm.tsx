@@ -17,13 +17,17 @@ function lossContext(activity: Activity | undefined, ptyId: string): string | un
 
 /** The agent confirm (#696): before a terminal sleeps from its tab, when an agent the shim missed runs in it. dormir sleeps it and loses the
  * conversation; cancelar leaves it running behind its closed tab. `activity` is the one the caller renders beside, which names the terminal
- * (#75). The caller renders `dialog` beside what it closes. */
-export function useConfirmLoss(activity: Activity | undefined): { confirm: ConfirmLoss; dialog: ReactNode } {
+ * (#75). The caller renders `dialog` beside what it closes. `onClose` (#966) hears it close, answered or not. */
+export function useConfirmLoss(activity: Activity | undefined, onClose?: () => void): { confirm: ConfirmLoss; dialog: ReactNode } {
   const [pending, setPending] = useState<PendingLoss>();
   const context = pending && lossContext(activity, pending.ptyId);
+  const close = (): void => {
+    setPending(undefined);
+    onClose?.();
+  };
   const dialog = (
     <Confirm
-      open={pending !== undefined} onOpenChange={(isOpen) => { if (!isOpen) setPending(undefined); }}
+      open={pending !== undefined} onOpenChange={(isOpen) => { if (!isOpen) close(); }}
       title={t('confirm.title.sleep')} context={context === undefined ? undefined : <span className="font-mono">{context}</span>}
       message={t('confirm.agentLost')} confirmLabel={t('session.sleep')} onConfirm={() => pending?.sleep()}
     />

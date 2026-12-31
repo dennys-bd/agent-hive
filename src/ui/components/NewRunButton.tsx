@@ -46,8 +46,9 @@ export const agentPicks = (agents: readonly AgentAvailability[]): AgentPick[] =>
 /** agentPicks of the agents App provides. */
 export const useAgentPicks = (): AgentPick[] => agentPicks(useContext(AgentsContext));
 
-// The diff the + offers (#591): the stage's while it has a recorded start, else the worktree's; none without a worktree
-const diffScopeOf = (task: Task, activity: LiveActivity | undefined): DiffScope | undefined =>
+/** The diff the + offers (#591), and a monitor panel's ver diff (#966): the stage's while it has a recorded start, else the worktree's; none without
+ * a worktree. */
+export const diffScopeOf = (task: Task, activity: LiveActivity | undefined): DiffScope | undefined =>
   (canDiff(task, activity, 'stage') ? 'stage' : canDiff(task, activity, 'worktree') ? 'worktree' : undefined);
 
 type NewRunAction = 'session' | 'diff' | 'dialog' | 'file';

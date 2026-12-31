@@ -11,7 +11,7 @@ export const widenedSize = (percent: number, frameWidth: number): number | undef
 
 interface SearchSideArgs { isOn: boolean; sideTab: SideTab; setSideTab(tab: SideTab): void; activate(id: PanelId): void; size: number; isShown: boolean; resize(side: Side, size: number): void }
 
-/** searchInFiles / replaceInFiles while an activity shows (#868): the right side opens on busca, the field focused, seeded with the editor's
+/** searchInFiles / replaceInFiles while an activity shows (#868), or the monitor (#968): the right side opens on busca, the field focused, seeded with the editor's
  * selection; replaceInFiles opens the replace field too. Once busca shows, a side under SEARCH_MIN_PX widens to it; leaving never shrinks it. */
 export function useSearchSide({ isOn, sideTab, setSideTab, activate, size, isShown, resize }: SearchSideArgs): void {
   useEffect(() => (isOn ? onShortcutKey<boolean>([[false, 'searchInFiles'], [true, 'replaceInFiles']], (isReplace) => {

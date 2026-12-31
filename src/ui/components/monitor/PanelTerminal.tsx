@@ -89,7 +89,7 @@ export function PanelTerminal({ activity, chip, fontFamily, fileLinks, showTask 
     (button.current ?? box.current)?.focus();
   }, [keysRequest, holdsKeys, isFocused, grant]);
   return (
-    <div ref={box} tabIndex={holdsKeys ? -1 : undefined} className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-b-[7px] outline-none">
+    <div ref={box} tabIndex={holdsKeys ? -1 : undefined} className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-b-[7px] outline-none not-last:rounded-b-none">
       {body.kind === 'none' && <NoOutput />}
       {body.kind === 'noOutput' && <NoOutput hasConversation />}
       {body.kind === 'detached' && <DetachedNote activityKey={key} ptyId={body.ptyId} button={button} />}

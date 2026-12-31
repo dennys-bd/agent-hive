@@ -47,5 +47,5 @@ export const isRecording = (target: EventTarget | null): boolean => target insta
 export const isTextField = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
 
-/** Whether a key lands inside an open dialog (#585): a flow key must not act behind it, even from one of the dialog's buttons. */
-export const isInDialog = (target: EventTarget | null): boolean => target instanceof Element && target.closest('[role="dialog"]') !== null;
+/** Whether a key lands inside an open dialog (#585) or confirm (#966): a flow key must not act behind it, even from one of the dialog's buttons. */
+export const isInDialog = (target: EventTarget | null): boolean => target instanceof Element && target.closest('[role="dialog"], [role="alertdialog"]') !== null;

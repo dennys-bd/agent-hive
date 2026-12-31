@@ -1,13 +1,14 @@
 // A workspace's proposal over today's config (#1405): what a save stamps and leaves out, why a Settings save would refuse an item, and the
 // proposal as the page reads it. Nothing here writes: the store keeps the file, and only the user's click applies an item.
 import { isDeepStrictEqual } from 'node:util';
+import { ranAgent } from './agents.js';
 import { parseConfig, workspaceByName } from './config.js';
 import type { MachineFor } from './machine.js';
 import { affectsOf, applyItem, stampItem, todayOf } from './proposal-items.js';
 import { isProblem, problemText } from './reason.js';
 import { forkRefusal, nestedRefusal, setupRefusal, workspacesRefusal } from './settings-save.js';
 import type { Variable } from './template-variables.js';
-import type { Config, ProposalItem, ProposedItem, ShownItem, ShownProposal, State, WorkspaceProposal } from './types.js';
+import type { Config, ProposalItem, ProposalSession, ProposedItem, ShownItem, ShownProposal, State, Worker, WorkspaceProposal } from './types.js';
 import { saveRefusal, savedValues } from './variable-save.js';
 import type { IsStopped } from './wsl/stopped.js';
 
@@ -100,3 +101,8 @@ export async function shown(context: ProposalContext, proposal: WorkspaceProposa
   const items = await Promise.all(proposal.items.map((item) => showItem(context, item, standing)));
   return { id: proposal.id, at: proposal.at, session: proposal.session, items };
 }
+
+/** The session a run is, as a proposal keeps it (#1407). A run that is live has its runId and its activity; its sessionId may come later (Codex). */
+export const sessionOf = (worker: Worker): ProposalSession => ({
+  runId: worker.runId ?? '', activityId: worker.activityId ?? '', agent: ranAgent(worker), ...(worker.sessionId === undefined ? {} : { sessionId: worker.sessionId }),
+});

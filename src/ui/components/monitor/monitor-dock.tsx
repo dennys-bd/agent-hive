@@ -5,24 +5,28 @@ import type { SideTab } from '@/components/FilesPanel';
 import { MonitorGrid } from '@/components/monitor/MonitorGrid';
 import { MonitorSide } from '@/components/monitor/MonitorSide';
 import { MonitorSidebar } from '@/components/monitor/MonitorSidebar';
+import { acceptsMonitorKey } from '@/components/monitor/panel-actions';
+import type { CenterOps } from '@/hooks/use-center-layouts';
 import { t } from '@/i18n';
-import type { Activity } from '@/lib/activities';
-import { isSettingsClosed, onFixedKey, onShortcutKey } from '@/lib/dock-layout';
+import type { Activity, TaskActivity } from '@/lib/activities';
+import { onFixedKey, onShortcutKey } from '@/lib/dock-layout';
 import { focusPanel, readMonitorFocus } from '@/lib/monitor-focus';
 import { FILTER_SHORTCUTS, type MonitorFilter, updateMonitorView, withFilter } from '@/lib/monitor-view';
-import { isInDialog } from '@/lib/shortcut-bindings';
 
 /** What every slot of the monitor gets (#963), so a leaf fills its slot without touching the wiring. sideTab: the right sidebar's picked tab,
- * which MainDock holds. workers to showTask: what a MonitorPanel needs beyond its activity (#964). The rest of the state is in monitor-view.ts
- * and monitor-focus.ts. */
+ * which MainDock holds; isSideOpen: whether that sidebar shows (#968). workers to approvalBar: what a MonitorPanel needs beyond its activity (#964, #966). The rest of the state is in
+ * monitor-view.ts and monitor-focus.ts. */
 export interface MonitorSlotProps {
-  isShown: boolean; activities: readonly Activity[]; sideTab: SideTab;
+  isShown: boolean; activities: readonly Activity[]; sideTab: SideTab; isSideOpen: boolean;
   workers: Worker[]; fontFamily: string; fileLinks: boolean; showTask(taskId: string): void;
+  openActivity(key: string): void; // the activities view on this activity
+  openRun(key: string, ptyId: string): void; // on this run's tab, or its detached window
+  ops: Pick<CenterOps, 'holdRun' | 'replaceRun' | 'releaseRun'>; // a continued session keeps its tab in activities
+  approvalBar?(activity: TaskActivity, otherwise: ReactNode): ReactNode; // `otherwise` while there is no approval to answer; absent (a harness): `otherwise`
 }
 export interface MonitorDock { panel: DockPanel; right: DockPanel; center: ReactNode }
 
-// The digit picks the panel at that position of the grid. Not behind the Settings page, under which the dock stays mounted, nor behind a dialog
-const accepts = (event: KeyboardEvent): boolean => isSettingsClosed() && !isInDialog(event.target);
+// The digit picks the panel at that position of the grid
 function focusAt(index: number): void {
   const key = readMonitorFocus().inView.at(index);
   if (key !== undefined) focusPanel(key);
@@ -34,9 +38,9 @@ const showFilter = (filter: MonitorFilter): void => updateMonitorView((view) => 
 export function useMonitorDock(props: MonitorSlotProps): MonitorDock {
   const { isShown } = props;
   // Here and not in the header's bar, which a benchmark run's Hive does not mount
-  useEffect(() => (isShown ? onFixedKey('focusPanel', focusAt, accepts) : undefined), [isShown]);
+  useEffect(() => (isShown ? onFixedKey('focusPanel', focusAt, acceptsMonitorKey) : undefined), [isShown]);
   // Not refused in a text field: xterm's input is one (#965)
-  useEffect(() => (isShown ? onShortcutKey(FILTER_SHORTCUTS, showFilter, accepts) : undefined), [isShown]);
+  useEffect(() => (isShown ? onShortcutKey(FILTER_SHORTCUTS, showFilter, acceptsMonitorKey) : undefined), [isShown]);
   const title = t('dock.monitor');
   return {
     panel: { id: 'monitor', title, ownHeader: true, body: <MonitorSidebar {...props} /> },

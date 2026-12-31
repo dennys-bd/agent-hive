@@ -73,13 +73,14 @@ function useFilesView(activityId: string): [FilesView, Dispatch<SetStateAction<F
   return [view, setView];
 }
 
-interface HeaderProps { tab: SideTab; activityId: string; view: FilesView; onView(view: FilesView): void }
+interface HeaderProps { tab: SideTab; activityId: string; view: FilesView; onView(view: FilesView): void; from?: string }
 
-// The 36px header: the files' ⋯ (recolher tudo, mostrar arquivos ocultos, mostrar na pasta) while they show. The window header's icons switch
-// arquivos and detalhes (#221): a second switch here would drift from them.
-function SideHeader({ tab, activityId, view, onView }: HeaderProps) {
+// The 36px header: whose sidebar it is, in the monitor alone (#968), then the files' ⋯ (recolher tudo, mostrar arquivos ocultos, mostrar na
+// pasta) while they show. The window header's icons switch arquivos and detalhes (#221): a second switch here would drift from them.
+function SideHeader({ tab, activityId, view, onView, from }: HeaderProps) {
   return (
     <div className="flex h-9 shrink-0 items-center gap-2 px-2">
+      {from !== undefined && <span title={from} className="min-w-0 truncate pl-1 text-muted-foreground text-xs">{from}</span>}
       {tab === 'files' && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -291,24 +292,26 @@ function FilesBody({ target, view, isShown, activeFile, onView, onOpen }: FilesB
   );
 }
 
-export interface ActivitySideProps { target: Activity; tab: SideTab; isShown: boolean; activeFile?: string; details?: ReactNode }
+/** from (#968): the header row's text, which the activities view leaves out: its own header already names the activity. */
+export interface ActivitySideProps { target: Activity; tab: SideTab; isShown: boolean; activeFile?: string; details?: ReactNode; from?: string }
 
-/** The right sidebar under Atividades with an activity open (redesign 07): arquivos, the activity's worktree (the workspace checkout for a
- *  local run, or for a workspace's local activity, #633) as a tree that follows git status, or detalhes, the task's detail. A local activity
- *  has no task to detail, so it shows arquivos alone, whatever tab a task left. MainDock keys it by activity, so each switch remounts it
- *  and useFilesView starts from that activity's open folders (#947). `activeFile`, the file the center shows (#718), is revealed in arquivos. */
-export function ActivitySide({ target, tab, isShown, activeFile, details }: ActivitySideProps) {
+/** The right sidebar under Atividades with an activity open (redesign 07), and the monitor's for its focused panel (#968): arquivos, the
+ *  activity's worktree (the workspace checkout for a local run, or for a workspace's local activity, #633) as a tree that follows git status, or
+ *  detalhes, what its owner passes. The activities view has no task to detail on a local activity and passes none, so it shows arquivos there,
+ *  whatever tab a task left. Its owner keys it by activity, so each switch remounts it and useFilesView starts from that activity's open folders
+ *  (#947). `activeFile`, the file the center shows (#718), is revealed in arquivos. */
+export function ActivitySide({ target, tab, isShown, activeFile, details, from }: ActivitySideProps) {
   const [view, setView] = useFilesView(target.activity.id);
-  const task = isTask(target) ? target.task : undefined;
   const openFile = useOpenFile();
   const onOpen = (path: string): void => { openFile?.(activityKey(target), path); }; // a click or abrir: the editor pane (#717)
-  const shown: SideTab = task || tab !== 'details' ? tab : 'files'; // the stored tab may be a task's detalhes; read shown, never tab, below
+  const hasDetails = isTask(target) || details !== undefined;
+  const shown: SideTab = hasDetails || tab !== 'details' ? tab : 'files'; // the stored tab may be a task's detalhes; read shown, never tab, below
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
-      <SideHeader tab={shown} activityId={target.activity.id} view={view} onView={setView} />
+      <SideHeader tab={shown} activityId={target.activity.id} view={view} onView={setView} from={from} />
       {shown === 'files' && <FilesBody target={target} view={view} isShown={isShown} activeFile={activeFile} onView={setView} onOpen={onOpen} />}
       {shown === 'search' && <SearchPane target={target} isShown={isShown} />}
-      {task && <div style={shown === 'details' ? SHOWN : COLLAPSED} inert={shown !== 'details'} className="flex min-h-0 min-w-0 flex-col overflow-hidden">{details}</div>}
+      {hasDetails && <div style={shown === 'details' ? SHOWN : COLLAPSED} inert={shown !== 'details'} className="flex min-h-0 min-w-0 flex-col overflow-hidden">{details}</div>}
     </div>
   );
 }

@@ -71,14 +71,19 @@ test('Ctrl+3 and the rail\'s button show the monitor: its title in the header, t
   expect(within(head()).getByText('monitor')).toBeInTheDocument();
 });
 
-test('in the monitor every pane is off, and panel-right opens an empty right column, never the task details (#963)', () => {
+test('in the monitor arquivos, busca and detalhes are on, and panel-right opens and closes the sidebar, never the picked task\'s details (#963, #968)', () => {
   render(<Window />);
   key('3');
-  for (const pane of ['files', 'search', 'details', 'variables']) expect(screen.getByRole('button', { name: `pane ${pane}` })).toBeDisabled();
-  fireEvent.keyDown(document.body, { key: 'B', code: 'KeyB', ctrlKey: true, shiftKey: true, altKey: true }); // toggleRight off macOS
+  for (const pane of ['files', 'search', 'details']) expect(screen.getByRole('button', { name: `pane ${pane}` })).toBeEnabled();
+  expect(screen.getByRole('button', { name: 'pane variables' })).toBeDisabled();
+  const toggleRight = (): void => { fireEvent.keyDown(document.body, { key: 'B', code: 'KeyB', ctrlKey: true, shiftKey: true, altKey: true }); }; // off macOS
+  toggleRight();
   expect(region('right')).toBeVisible();
-  expect(region('right')).toBeEmptyDOMElement();
+  expect(region('right')).toHaveTextContent('nenhum painel em foco');
   expect(screen.queryByText('detalhes')).not.toBeInTheDocument();
+  toggleRight();
+  expect(region('right')).not.toBeVisible();
+  expect(region('right')).toBeEmptyDOMElement();
 });
 
 test('panel-left opens the monitor\'s own sidebar on atividades, every activity under its workspace (#969)', () => {

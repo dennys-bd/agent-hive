@@ -2958,6 +2958,9 @@ const en = {
   'shortcuts.monitorPinned': 'show the pinned activities', // #965
   'shortcuts.monitorActive': 'show all active activities',
   'shortcuts.monitorNeedsYou': 'show the activities that need you',
+  'shortcuts.monitorOpen': 'open the focused panel in activities', // #966
+  'shortcuts.monitorExpand': 'expand the focused panel, or go back to the grid',
+  'shortcuts.monitorSleep': 'sleep what the focused panel shows',
   'shortcuts.benchmarkSearch': 'search experiments', // #458
   'shortcuts.askAgent': 'ask the agent', // #331
   'shortcuts.toggleEditorMode': 'switch visual and text', // #1233
@@ -3326,6 +3329,16 @@ const en = {
   'monitor.panel.noOutput': 'no output to show',
   'monitor.panel.noOutputWhy': 'its output was not kept. the conversation returns on continue.',
   'monitor.panel.focus': 'focus', // #965
+  'monitor.panel.sleepingFor': 'sleeping · last used {time}', // #966
+  'monitor.panel.sleepingSinceYesterday': 'sleeping · last used yesterday',
+  'monitor.panel.backToGrid': 'back to the grid',
+  'monitor.panel.menu': 'panel menu',
+  'monitor.panel.menuName': '{name} panel menu',
+  'monitor.panel.open': 'open in activities',
+  'monitor.panel.expand': 'expand',
+  'monitor.panel.size': 'size',
+  'monitor.panel.diff': 'see diff',
+  'monitor.panel.diffHint': 'opens the diff in activities',
   'monitor.sidebar.resizeHint': 'drag or use the arrow keys to resize', // #969
   'monitor.sidebar.activities': 'activities · {n}',
   'monitor.sidebar.workspace': '{name} activities',
@@ -3340,6 +3353,14 @@ const en = {
   'monitor.pinActivity': 'pin activity', // #965
   'monitor.picker.search': 'search activity',
   'monitor.picker.none': 'no activity to pin',
+  'monitor.side.from': 'from the focused panel', // #968
+  'monitor.side.fromName': 'from the focused panel · {name}',
+  'monitor.side.none': 'no focused panel',
+  'monitor.side.status': 'status', // #968
+  'monitor.side.stage': 'stage',
+  'monitor.side.time': 'time',
+  'monitor.side.shown': 'shown',
+  'monitor.side.open': 'open in activities',
   'plugins.search': 'search',
   'plugins.loadFailed': 'could not read the plugins; see hive.log',
   'plugins.legend': 'states',
@@ -3756,6 +3777,8 @@ const en = {
   'settings.mcp.tool.hive_create_task': 'creates a task in the source',
   'settings.mcp.tool.hive_task': "reads the session's own task",
   'settings.mcp.tool.hive_update': 'reports what the session is doing',
+  'settings.mcp.tool.hive_settings': "reads the workspace's settings",
+  'settings.mcp.tool.hive_propose': 'proposes settings changes for review',
   'settings.mcp.tool.benchmark_list': 'lists the benchmark experiments',
   'settings.mcp.tool.benchmark_get': "reads an experiment's config",
   'settings.mcp.tool.benchmark_draft': 'saves an experiment as a draft',
@@ -7629,6 +7652,9 @@ const pt: Record<MessageKey, string> = {
   'shortcuts.monitorPinned': 'mostrar as atividades fixadas', // #965
   'shortcuts.monitorActive': 'mostrar todas as atividades ativas',
   'shortcuts.monitorNeedsYou': 'mostrar as atividades que precisam de você',
+  'shortcuts.monitorOpen': 'abrir o painel em foco em atividades', // #966
+  'shortcuts.monitorExpand': 'expandir o painel em foco, ou voltar à grade',
+  'shortcuts.monitorSleep': 'dormir o que o painel em foco exibe',
   'shortcuts.benchmarkSearch': 'buscar nos experimentos', // #458
   'shortcuts.askAgent': 'pedir ao agente', // #331
   'shortcuts.toggleEditorMode': 'alternar visual e texto', // #1233
@@ -7995,6 +8021,16 @@ const pt: Record<MessageKey, string> = {
   'monitor.panel.noOutput': 'sem saída para mostrar',
   'monitor.panel.noOutputWhy': 'a saída não foi guardada. a conversa volta ao continuar.',
   'monitor.panel.focus': 'focar', // #965
+  'monitor.panel.sleepingFor': 'dormindo {time}', // #966
+  'monitor.panel.sleepingSinceYesterday': 'dormindo desde ontem',
+  'monitor.panel.backToGrid': 'voltar à grade',
+  'monitor.panel.menu': 'menu do painel',
+  'monitor.panel.menuName': 'menu do painel de {name}',
+  'monitor.panel.open': 'abrir em atividades',
+  'monitor.panel.expand': 'expandir',
+  'monitor.panel.size': 'tamanho',
+  'monitor.panel.diff': 'ver diff',
+  'monitor.panel.diffHint': 'abre o diff em atividades',
   'monitor.sidebar.resizeHint': 'arraste ou use as setas para redimensionar', // #969
   'monitor.sidebar.activities': 'atividades · {n}',
   'monitor.sidebar.workspace': 'atividades de {name}',
@@ -8009,6 +8045,14 @@ const pt: Record<MessageKey, string> = {
   'monitor.pinActivity': 'fixar atividade', // #965
   'monitor.picker.search': 'buscar atividade',
   'monitor.picker.none': 'nenhuma atividade para fixar',
+  'monitor.side.from': 'do painel em foco', // #968
+  'monitor.side.fromName': 'do painel em foco · {name}',
+  'monitor.side.none': 'nenhum painel em foco',
+  'monitor.side.status': 'status', // #968
+  'monitor.side.stage': 'etapa',
+  'monitor.side.time': 'tempo',
+  'monitor.side.shown': 'exibida',
+  'monitor.side.open': 'abrir em atividades',
   'plugins.search': 'buscar',
   'plugins.loadFailed': 'não foi possível ler os plugins; veja o hive.log',
   'plugins.legend': 'estados',
@@ -8425,6 +8469,8 @@ const pt: Record<MessageKey, string> = {
   'settings.mcp.tool.hive_create_task': 'cria uma tarefa na source',
   'settings.mcp.tool.hive_task': 'lê a tarefa da própria sessão',
   'settings.mcp.tool.hive_update': 'conta o que a sessão está fazendo',
+  'settings.mcp.tool.hive_settings': 'lê as configurações do workspace',
+  'settings.mcp.tool.hive_propose': 'propõe mudanças nas configurações para revisão',
   'settings.mcp.tool.benchmark_list': 'lista os experimentos do benchmark',
   'settings.mcp.tool.benchmark_get': 'lê a configuração de um experimento',
   'settings.mcp.tool.benchmark_draft': 'salva um experimento como rascunho',

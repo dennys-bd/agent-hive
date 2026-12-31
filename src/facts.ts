@@ -24,7 +24,7 @@ export type FinishVia = 'move' | 'archive' | 'remove' | 'delete' | 'none';
 export type StageOutcome = 'done' | 'approval' | 'stop' | 'agent_stop' | 'killed' | 'failed' | 'exit';
 export type RefusalCode = 'unknown_worker' | 'bad_result' | 'bad_document' | 'bad_verdict' | 'bad_url' | 'bad_question' | 'bad_progress' | 'duplicate_of' | 'cannot_close' | 'no_session'
   | 'bad_reply' | 'unknown_thread' | 'not_participant' | 'thread_resolved' | 'event' | 'block_with_reason' | 'cannot_block' | 'not_blocked' | 'block_refused' | 'no_transition'
-  | 'unknown_experiment' | 'bad_draft' | MemoryRefusalCode; // #478: the benchmark tools'; #797, #681, #683: hive_remember's, hive_recall's, hive_revise's and hive_forget's
+  | 'unknown_experiment' | 'bad_draft' | 'bad_proposal' | MemoryRefusalCode; // #478: the benchmark tools'; #1407: hive_propose's; #797, #681, #683: hive_remember's, hive_recall's, hive_revise's and hive_forget's
 export type StepKind = 'COPY' | 'RUN' | 'LOAD' | 'DEL';
 
 /** What joins a record to the rest (#742): each present only when it applies. session_id is Claude Code's, so its transcript joins by it.

@@ -229,7 +229,7 @@ test('dividir o terminal na vertical and na horizontal list while the shown acti
   const stop = onShortcutKey([['vertical', 'splitTerminalVertical'], ['horizontal', 'splitTerminalHorizontal']], pressed);
   for (const op of ops) op.run?.(ctx);
   stop();
-  expect(pressed.mock.calls).toEqual([['vertical'], ['horizontal']]);
+  expect(pressed.mock.calls).toEqual([['vertical', false], ['horizontal', false]]);
   expect(operationsFor(ctxOf(state, { activity, isShown: true })).some((op) => op.id.startsWith('activity.splitTerminal'))).toBe(false); // a diff or the console shown
 });
 

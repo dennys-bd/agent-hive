@@ -20,12 +20,14 @@ test('the first read shows a loading line; a failed one says so (#334)', async (
   expect(await screen.findByText('não foi possível ler as ferramentas e os servidores')).toBeInTheDocument();
 });
 
-test('the route lists the sixteen tools and the servers: a locked tool with its lock, an optional one with its switch, each server with its state (#334)', async () => {
+test('the route lists the eighteen tools and the servers: a locked tool with its lock, an optional one with its switch, each server with its state (#334)', async () => {
   stubMcp();
   render(<Screen />);
   const tools = await screen.findByRole('region', { name: 'ferramentas do Hive' });
-  expect(within(tools).getAllByRole('listitem')).toHaveLength(16);
-  expect(within(tools).getAllByRole('switch').map((s) => s.getAttribute('aria-label'))).toEqual(['hive_remember', 'hive_recall', 'hive_revise', 'hive_forget', 'hive_create_task', 'hive_task', 'hive_update', 'benchmark_list', 'benchmark_get', 'benchmark_draft']);
+  expect(within(tools).getAllByRole('listitem')).toHaveLength(18);
+  expect(within(tools).getAllByRole('switch').map((s) => s.getAttribute('aria-label'))).toEqual(['hive_remember', 'hive_recall', 'hive_revise', 'hive_forget', 'hive_create_task', 'hive_task', 'hive_update', 'hive_settings', 'hive_propose', 'benchmark_list', 'benchmark_get', 'benchmark_draft']);
+  expect(within(tools).getByText('lê as configurações do workspace')).toBeInTheDocument();
+  expect(within(tools).getByText('propõe mudanças nas configurações para revisão')).toBeInTheDocument();
   expect(within(tools).getByRole('img', { name: 'sem ela a sessão para sem avisar' })).toBeInTheDocument();
   const servers = screen.getByRole('region', { name: 'servidores externos' });
   expect(within(servers).getByRole('button', { name: 'editar playwright' })).toHaveTextContent('npx @playwright/mcp@latest');

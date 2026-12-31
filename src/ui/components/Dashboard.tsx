@@ -14,6 +14,7 @@ import { OutsideFlow } from '@/components/tasks/OutsideFlow';
 import { CopySessionHost } from '@/components/CopySession';
 import { ConsoleChip } from '@/components/ConsoleDrawer';
 import { RunBand } from '@/components/benchmark/run-mode/RunChrome';
+import { ApprovalBar } from '@/components/monitor/PanelBars';
 import { RunModeHost } from '@/components/benchmark/run-mode/RunModeHost';
 import { CrashDialog } from '@/components/CrashDialog';
 import { DetailPanel, type Selection } from '@/components/DetailPanel';
@@ -182,6 +183,7 @@ function DashboardView({ state, effective, picks = NO_PICKS, selected, locale, h
             newActivity={(dialog) => <StartDialog state={state} {...dialog} />}
             activityMenu={(task, showFlow, row) => <ActivityMenu task={task} state={state} onShowFlow={showFlow}>{row}</ActivityMenu>}
             activityBar={(activity, focusedRun, showFlow) => <ActivityBar activity={activity} state={state} focusedRun={focusedRun} onShowFlow={showFlow} />}
+            approvalBar={(activity, otherwise) => <ApprovalBar activity={activity} state={state} otherwise={otherwise} />}
             paneContext={(activity) => activityPane(activity, state)}
             copySession={(shown, children) => <CopySessionHost state={state} shown={shown}>{children}</CopySessionHost>}
             detail={(view) => <DetailPanel state={state} selected={selected} locale={locale} isShown={view.isShown} onClose={view.onClose} nav={view.nav} onOpenTask={(taskId) => onSelect({ taskId })} page={view.nav.center === 'automation' ? centerNav.page : undefined} onOpenIssue={centerNav.openIssueUrl} />}

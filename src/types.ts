@@ -1753,7 +1753,7 @@ export const REVIEWER_DEFAULTS: ReviewerConfig = { on: true, when: 'save', agent
 /** The Hive's MCP tools no config can turn off (#333): the stages and the skills depend on them. */
 export const LOCKED_TOOLS = ['hive_done', 'hive_ask', 'hive_stop', 'hive_pr', 'hive_reply', 'hive_handoff'] as const;
 /** The tools mcp.off may turn off for the whole Hive (#333, screen 11f). */
-export const OPTIONAL_TOOLS = ['hive_remember', 'hive_recall', 'hive_revise', 'hive_forget', 'hive_create_task', 'hive_task', 'hive_update', 'benchmark_list', 'benchmark_get', 'benchmark_draft'] as const;
+export const OPTIONAL_TOOLS = ['hive_remember', 'hive_recall', 'hive_revise', 'hive_forget', 'hive_create_task', 'hive_task', 'hive_update', 'hive_settings', 'hive_propose', 'benchmark_list', 'benchmark_get', 'benchmark_draft'] as const;
 export type OptionalTool = (typeof OPTIONAL_TOOLS)[number];
 interface McpServerBase { name: string; workspace: string | null; on: boolean }
 export type ExternalMcpServer =
@@ -1882,6 +1882,7 @@ export type OperationId =
   | 'treeNewFile' | 'treeNewFolder' | 'treeRename' | 'treeDelete' | 'treeReveal' | 'treeOpenTerminal' | 'treeCopyPath' | 'treeCopyRelativePath' | 'treeCopyCheckoutPath' // #818, #131
   | 'searchInFiles' | 'replaceInFiles' | 'searchMatchCase' | 'searchWholeWord' | 'searchRegex' | 'searchReplaceAll' // #868
   | 'monitorPinned' | 'monitorActive' | 'monitorNeedsYou' // #965: the monitor's filters
+  | 'monitorOpen' | 'monitorExpand' | 'monitorSleep' // #966: the monitor's focused panel
   | 'foldAll' | 'unfoldAll' // a markdown preview's and editor's sections
   | 'confirm' | 'feedbackQueue' | 'switchStartMode' | 'searchSettings' | 'searchPlugins' | 'askAgent' | 'toggleEditorMode' | 'viewBenchmark' | 'benchmarkSearch'; // #689, #313, #331, #1233, #458
 /** Only the user's changes (#449): a normalized Electron accelerator rebinds, null turns off, a missing id is the registry's default. */
