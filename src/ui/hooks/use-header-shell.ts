@@ -3,6 +3,7 @@ import type { CenterMode } from '@/hooks/use-activity';
 import type { MessageKey } from '@/i18n';
 import type { Activity } from '@/lib/activities';
 import type { PanelId, Side, ViewLayout } from '@/lib/dock-layout';
+import { openSearch } from '@/lib/search-query';
 
 /** A pane the right side shows (#221): the activity sidebar's arquivos, busca (#868) and detalhes, and plugins' variáveis (#313). */
 export type RightPane = 'files' | 'search' | 'details' | 'variables';
@@ -53,6 +54,7 @@ export function useHeaderShell({ center, current, layout, isRightHidden, bar, si
     }
     activateTab('detail');
     if (pane !== 'variables') setSideTab(pane);
+    if (pane === 'search') openSearch({ isReplace: false }); // the field no longer focuses itself as it mounts (#968)
   };
   const hasWork = isActivities && current !== undefined;
   const enabled = { files: hasWork, search: hasWork, details: center === 'automation' || (isActivities && current?.kind === 'task'), variables: center === 'plugins' };

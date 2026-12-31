@@ -1,11 +1,11 @@
 import { GitBranchIcon, LoaderCircleIcon } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useOpenFile } from '@/components/terminal-tabs';
 import { formatCount, t, tPlural } from '@/i18n';
 import { type Activity, activityKey } from '@/lib/activities';
 import type { FileAt } from '@/lib/editor-models';
 import { SEARCH_PANE_ATTR, type SearchKey, useSearchPaneKeys } from '@/lib/search-keys';
-import { setSearchPane, type SearchPaneState, useSearchPane } from '@/lib/search-query';
+import { setSearchPane, type SearchPaneState, takeSearchFocus, useSearchPane } from '@/lib/search-query';
 import { type SearchView, useSearch } from '@/lib/search-stream';
 import { SEARCH_CAP } from '../../../types';
 import { CapNote, EmptyNote, NoResultsNote, NoWorktreeNote } from './SearchNotes';
@@ -54,6 +54,12 @@ function runKey(key: SearchKey, pane: SearchPaneState, canReplaceAll: boolean, o
 export function SearchPane({ target, isShown, onReplaceAll }: { target: Activity; isShown: boolean; onReplaceAll?: () => void }) {
   const root = useRef<HTMLDivElement>(null);
   const pane = useSearchPane();
+  const field = useRef<HTMLInputElement>(null);
+  // Taken here and not in the form, which is not drawn without a worktree: the request would wait for the next activity (#968)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: focusAt is the trigger of a focus (⌘⇧F), not a value it uses
+  useEffect(() => {
+    if (takeSearchFocus()) field.current?.focus();
+  }, [pane.focusAt]);
   const openFile = useOpenFile();
   const [runId, setRunId] = useState(0);
   const { view: found, isCurrent } = useSearch(target.activity.id, pane.query, runId);
@@ -73,7 +79,7 @@ export function SearchPane({ target, isShown, onReplaceAll }: { target: Activity
       {view.kind === 'unavailable' ? <NoWorktreeNote /> : (
         <>
           <Scope target={target} repos={reposOf(view)} />
-          <SearchForm pane={pane} error={view.kind === 'error' ? view.message : undefined} canReplaceAll={canReplaceAll} onReplaceAll={askReplaceAll} />
+          <SearchForm pane={pane} field={field} error={view.kind === 'error' ? view.message : undefined} canReplaceAll={canReplaceAll} onReplaceAll={askReplaceAll} />
           {summary !== undefined && (
             <div role="status" className="flex min-h-[30px] items-center gap-1.5 px-3 py-1.5 text-muted-foreground text-xs">
               {view.kind === 'running' && <LoaderCircleIcon aria-hidden="true" className="size-3.5 shrink-0 motion-safe:animate-spin" />}
