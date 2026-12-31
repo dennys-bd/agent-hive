@@ -107,6 +107,7 @@ import { createWingetJobs, findWinget, isFound } from './machine-local-winget.js
 import { registerInstallRoutes, type WingetHost } from './server-installs.js';
 import { createDistroInstalls } from './server-installs-distro.js';
 import { distroRefusal, type MachineRouteDeps, nodeTeller, registerMachineRoutes } from './server-machines.js';
+import { registerNewWorkspaceRoutes } from './server-new-workspace.js';
 import { registerRepoRoutes } from './server-repos.js';
 import { accessFor, gitlabSourceOf, type ReadAccess } from './read-model/access.js';
 import type { ReadModel, SyncKind } from './read-model/db.js';
@@ -440,10 +441,14 @@ export function createServer(deps: ServerDeps): HiveServer {
   const isStopped = unlessHeld(deps.isStopped ?? createIsStopped({ platform: process.platform, wsl: wslDeps }), nodes.stateOf); // #1320, #1314
   // #945: a distro's machine on win32 only; every process dependency is the server's, the env lent is the chosen login's (#961, #1329), and the
   // shims and the language are read at each start from the live config
+  const creatingOn = new Set<{ machine: MachineId }>(); // #1400: the distros new workspaces' folders are being made on, before any saved workspace names them; one entry per creation
   const wsl = wslFactory(process.platform, {
     ...wslDeps, spawn: (file, args, opts) => spawn(file, args, opts),
     helperFile: helperBundle(), node: 'node', hivePort, secret: deps.secret, language: () => effectiveLanguage(),
-    hiveNodes: nodes, isUsed: (distro) => live?.runtime.config.comb.workspaces.some((w) => w.machine === `${WSL_MACHINE_PREFIX}${distro}`) ?? false,
+    hiveNodes: nodes, isUsed: (distro) => {
+      const id: MachineId = `${WSL_MACHINE_PREFIX}${distro}`;
+      return [...creatingOn].some(({ machine }) => machine === id) || (live?.runtime.config.comb.workspaces.some((w) => w.machine === id) ?? false);
+    },
     claudePlanSidebar: () => live?.runtime.config.claudePlanSidebar ?? false, // #1261: read before each agent run too
     editor: () => live?.runtime.config.editor, lspMuxFile: lspMuxBundle(), // #1348: read before each agent run
     shimWords: () => (live === undefined ? [] : shimWords(live.runtime.config, 'linux')), plugins: pluginRender, host: localMachine, ptys,
@@ -1772,6 +1777,15 @@ export function createServer(deps: ServerDeps): HiveServer {
     language: () => effectiveLanguage(), onDetected: writeLateShell, hasWinget: installs.isAvailable,
   };
   registerMachineRoutes(app, machineDeps);
+  registerNewWorkspaceRoutes(app, { // #1400
+    requireLive, queueSave, saveSettings, log,
+    folder: {
+      machineFor, facts: () => wslHost({ platform: process.platform, wsl: wslDeps }), workspaces: () => live?.runtime.config.comb.workspaces ?? [],
+      refusalOf: (machine) => distroRefusal(machineDeps, machine),
+      hold: (machine) => { const held = { machine }; creatingOn.add(held); return () => { creatingOn.delete(held); }; },
+    },
+    remote: { tokenOf: account.tokenOf, ghOf, gitlabHosts: () => live?.runtime.config.gitlabHosts ?? [], credentialsEnv: deps.credentialsEnv },
+  });
   const teller = nodeTeller({ machines: machineDeps, isClosing: () => closing, send: notifyMachines, fail: (line) => log.error(line) });
   tellNode = (machine) => void teller(machine); // #1314: the machines card changes by itself
   registerInstallRoutes(app, { platform: wingetHost.platform, jobs: installs, language: () => effectiveLanguage() }); // #1337: in setup mode too, as GET /machines

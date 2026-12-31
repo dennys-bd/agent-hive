@@ -23,6 +23,7 @@ interface ActivityCenterProps { activity: Activity; layout?: CenterLayout; ops: 
   onDock?(item: CenterTabRef): void; // a detached window's dock (#553): its tab menu's Voltar para a janela principal
   onMove?(item: CenterTabRef): void; // the main window's move (#554): its tab menu's Mover para uma janela
   onOpenRun(ptyId: string): void; // #759: what the home's rows open, as the sidebar's lines open them
+  onNewActivity?(workspace: string): void; // #1400: a new workspace's home starts its first activity in it; a detached window has no Start dialog
 }
 
 // What every node of the tree hands down: the activity, the whole layout's groups and focus, the operations and the drag
@@ -100,7 +101,7 @@ function useCloseKey(activity: Activity, layout: CenterLayout | undefined, ops: 
  * side and one above the other by the tab menu or a drag, each group a tab strip over its tabs' views (runs' terminals and the task's diffs).
  * With no tab left, the strip keeps only its + over the activity's home (#759). A run's terminal is an attach of its own, so the Terminal panel may show the same run at
  * once. A tab moved to another group remounts there, still one attach per run in the layout. */
-export function ActivityCenter({ activity: given, layout, ops, fileLinks, fontFamily, pane = NO_CONTEXT, onDock, onMove, onOpenRun }: ActivityCenterProps) {
+export function ActivityCenter({ activity: given, layout, ops, fileLinks, fontFamily, pane = NO_CONTEXT, onDock, onMove, onOpenRun, onNewActivity }: ActivityCenterProps) {
   const activity = withRestored(given, layout); // #696: the sleeping tabs a restart left
   const latest = useRef({ ops, activity });
   useEffect(() => {
@@ -128,7 +129,7 @@ export function ActivityCenter({ activity: given, layout, ops, fileLinks, fontFa
     ? (
       <>
         <div className="flex h-[34px] shrink-0 items-stretch border-b"><NewRunButton activity={activity} onNewFile={newFile} /></div>
-        <ActivityHome activity={activity} onOpenRun={onOpenRun} />
+        <ActivityHome activity={activity} onOpenRun={onOpenRun} onNewActivity={onNewActivity} />
       </>
     )
     : (

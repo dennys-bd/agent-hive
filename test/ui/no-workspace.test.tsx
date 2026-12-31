@@ -39,14 +39,14 @@ test('with no workspace, nova atividade and the new terminal toast add a workspa
   expect(vi.mocked(toast).mock.calls).toEqual([[REASON()], [REASON()]]);
 });
 
-test('the + menu disables nova atividade with the reason while there is no workspace, and keeps adicionar workspace (#657)', async () => {
+test('the + menu disables nova atividade with the reason while there is no workspace, and keeps adicionar pasta (#657)', async () => {
   const user = userEvent.setup();
   render(<PlusMenu nav={{ newActivity: vi.fn(), addWorkspace: vi.fn() }} label="plus" hasWorkspace={false} />);
   await user.click(screen.getByRole('button', { name: 'plus' }));
   const item = await screen.findByRole('menuitem', { name: named(t('activities.new')) });
   expect(item).toHaveAttribute('aria-disabled', 'true');
   expect(item).toHaveTextContent(REASON());
-  expect(screen.getByRole('menuitem', { name: t('activities.addWorkspaceMenu') })).not.toHaveAttribute('aria-disabled');
+  expect(screen.getByRole('menuitem', { name: t('workspace.addFolder') })).not.toHaveAttribute('aria-disabled');
 });
 
 test('the create-task dialog keeps create disabled and says why with no workspace (#657)', () => {

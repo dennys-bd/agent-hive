@@ -3,6 +3,7 @@ import { toast } from '@/lib/toast';
 import { DecompositionHost } from '@/components/DecompositionDialog';
 import { CopyToastHost } from '@/components/CopyToastHost';
 import { MergeToastHost } from '@/components/MergeToastHost';
+import { NewWorkspaceHost } from '@/components/new-workspace/NewWorkspaceHost';
 import { ReportHost } from '@/components/ReportDialog';
 import { Toaster } from '@/components/ui/sonner';
 import { FullScreenContext, useFullScreen } from '@/hooks/use-full-screen';
@@ -22,6 +23,7 @@ import type { FlowPickState } from '@/hooks/use-flow-pick';
 import { useSettingsInfo } from '@/hooks/use-settings-info';
 import { LOCALE } from '@/i18n';
 import { OpenSettingsContext } from '@/lib/open-settings';
+import { askForWorkspace, isSettingsHeld } from '@/lib/open-workspace';
 import { languageView, type SettingsView } from '@/lib/settings-sections';
 import { listenFrameKeys, runShortcut } from '@/lib/dock-layout';
 import { isViewStateLoaded } from '@/lib/view-state';
@@ -68,7 +70,15 @@ export function App() {
   const leaveSettings = useCallback((): void => {
     if (isSettingsOpen.current) reload().catch((err: Error) => { toast.error(err.message); });
     setSettingsOpen(false);
+    setSettingsView(undefined); // #1400: a folder to add is asked for once
   }, [reload]);
+  // #1400: a new workspace shows on its local activity, unless an open Settings page would lose something; isForced: the user asked for it
+  const openWorkspace = useCallback((name: string, isForced = false): boolean => {
+    if (!isForced && isSettingsHeld()) return false;
+    leaveSettings();
+    askForWorkspace(name);
+    return true;
+  }, [leaveSettings]);
   // The panel follows its task: gone from the Hive → closed. A task id is never reused by another task, so a stale selection can never open
   // on someone else's task.
   useEffect(() => {
@@ -122,7 +132,6 @@ export function App() {
   // #937: every step again, over the activities view, where the first of them point
   function replayTour(): void {
     leaveSettings();
-    setSettingsView(undefined);
     setReplay(TOUR_STEPS[0]);
     runShortcut('viewActivities');
   }
@@ -154,7 +163,7 @@ export function App() {
         </SetupProviders>
       </div>
       </FullScreenContext.Provider>
-      {settingsOpen && <Settings info={info} state={state} view={settingsView} tours={{ devTools, telemetry, onReplay: replayTour }} onSaved={onSaved} onCancel={() => { leaveSettings(); setSettingsView(undefined); }} />}
+      {settingsOpen && <Settings info={info} state={state} view={settingsView} tours={{ devTools, telemetry, onReplay: replayTour }} onSaved={onSaved} onCancel={leaveSettings} />}
       {/* #657: over the dashboard, never over Settings: the workspace step's own click opens Settings, and the card waits until it closes */}
       {!settingsOpen && isViewStateLoaded() && <Tour info={info} facts={factsOf(info, state, selected?.fromActivity === true)} agents={info.agents} tools={info.tools} onChecked={reload} devTools={devTools} telemetry={telemetry} replay={replay} onReplay={setReplay} flowPick={flowPick} onShown={turnTipOff}>{!isTipOff && devTools.known && <DevToolsTip devTools={devTools} onClose={turnTipOff} />}</Tour>}
       {/* #1342: a refused run's toast leads to Settings, so the toasts get the way there too */}
@@ -162,6 +171,10 @@ export function App() {
       <DecompositionHost state={state} />
       <MergeToastHost state={state} openTask={openTask} />
       <CopyToastHost state={state} />
+      <NewWorkspaceHost
+        workspaces={info.config?.comb.workspaces ?? []} onOpen={openWorkspace} onAddFolder={(folder) => openSettings({ section: 'workspaces', folder })} onOpenAccounts={() => openSettings({ section: 'execution' })}
+        onSaved={() => { if (!settingsOpen) reload().catch((err: Error) => { toast.error(err.message); }); }}
+      />
       <ReportHost />
     </>
   );

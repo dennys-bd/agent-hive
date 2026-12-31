@@ -83,13 +83,13 @@ test('the keys row shows each shortcut\'s current binding with its label (redesi
   }
 });
 
-test('with no workspace yet, the home only offers adicionar workspace… (redesign 08)', async () => {
+test('with no workspace yet, the home only offers the two ways to a workspace (redesign 08)', async () => {
   const user = userEvent.setup();
   const nav = navOf();
   render(<Home tasks={[]} liveActivities={[]} activityRecords={[]} workers={[]} workspaces={[]} nav={nav} />);
   expect(screen.getByRole('heading', { name: 'Nenhum workspace ainda' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /nova atividade/ })).not.toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: 'adicionar workspace…' }));
+  await user.click(screen.getByRole('button', { name: 'adicionar pasta…' }));
   expect(nav.addWorkspace).toHaveBeenCalled();
 });
 

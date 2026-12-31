@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { type MessageKey, t } from '@/i18n';
 import { sessionPath } from '@/lib/copy-targets';
 import { type PendingRow, pendingSessions, type RecentRow, recentActivities, relativeTime } from '@/lib/home';
+import { openNewWorkspace } from '@/lib/new-workspace';
 import { binding, isMac } from '@/lib/shortcut-bindings';
 import { STATUS_BORDER } from '@/lib/status';
 import { WorkspaceSquare } from '@/components/WorkspaceSquare';
@@ -154,7 +155,10 @@ export function Home({ tasks, stages, workers, liveActivities, activityRecords, 
         {isFirstRun
           ? (
             <Header title={t('home.noWorkspace.title')} text={t('home.noWorkspace.text')}>
-              <Button type="button" size="sm" data-tour="workspace" onClick={nav.addWorkspace}>{t('home.noWorkspace.add')}</Button>
+              <div className="flex gap-2" data-tour="workspace">
+                <Button type="button" size="sm" onClick={nav.addWorkspace}>{t('workspace.addFolder')}</Button>
+                <Button type="button" size="sm" variant="outline" onClick={openNewWorkspace}>{t('workspace.newEmpty')}</Button>
+              </div>
             </Header>
           )
           : <Header title={t('home.title')} text={t('home.subtitle')}><Actions nav={nav} /></Header>}
