@@ -31,7 +31,7 @@ const isOnControl = (target: EventTarget): boolean => target instanceof Element 
 const isOwn = (event: SyntheticEvent<HTMLElement>): boolean => event.target instanceof Node && event.currentTarget.contains(event.target);
 
 /** One activity in the monitor (#964): its title and status, its sessions, and the terminal of the one it shows, one more viewer of its pty. */
-export function MonitorPanel({ activity, position, isPinned, size, isExpanded, workers, fontFamily, fileLinks, showTask, approvalBar, ...openers }: MonitorPanelProps) {
+export function MonitorPanel({ activity, position, isPinned, size, isExpanded, commandRuns, workers, fontFamily, fileLinks, showTask, approvalBar, ...openers }: MonitorPanelProps) {
   const key = activityKey(activity);
   const section = useRef<HTMLElement>(null);
   const stored = useMonitorView().shown[key];
@@ -61,7 +61,7 @@ export function MonitorPanel({ activity, position, isPinned, size, isExpanded, w
       className={`@container flex min-h-0 min-w-0 flex-col rounded-lg border bg-card ${BORDERED.includes(status) ? STATUS_BORDER[status] : 'border-border'} ${isFocused ? RING : ''}`}
     >
       <PanelHead activity={activity} workers={workers} position={position} isPinned={isPinned} isExpanded={isExpanded} size={size} actions={actions} />
-      <PanelSessions activity={activity} chips={chips} shown={shown} workers={workers} onPick={pick} />
+      <PanelSessions activity={activity} chips={chips} shown={shown} workers={workers} commandRuns={commandRuns} onPick={pick} />
       <PanelTerminal activity={activity} chip={shown} fontFamily={fontFamily} fileLinks={fileLinks} showTask={showTask} />
       {activity.kind === 'task' && approvalBar !== undefined ? approvalBar(activity, sleepingBar) : sleepingBar}
       {actions.dialog}

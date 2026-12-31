@@ -8,7 +8,7 @@ import { PanelSessions } from '@/components/monitor/PanelSessions';
 import { setLanguage } from '@/i18n';
 import type { Activity } from '@/lib/activities';
 import { type PanelChip, panelChips } from '@/lib/monitor-panel';
-import { asleepTask, liveTask, localOf, noActions, runOf, S1, S2, sessionOf, taskOf, terminalOf } from './monitor-panel-harness';
+import { asleepTask, liveTask, localOf, noActions, NO_RUNS, runOf, S1, S2, sessionOf, taskOf, terminalOf } from './monitor-panel-harness';
 
 // A monitor's panel's title row and sessions row (#964)
 beforeEach(() => {
@@ -22,7 +22,7 @@ afterEach(() => {
 
 const sessions = (activity: Activity, shownKey?: string, onPick: (chip: PanelChip) => void = vi.fn()) => {
   const chips = panelChips(activity);
-  return <PanelSessions activity={activity} chips={chips} shown={chips.find((chip) => chip.key === shownKey)} workers={[]} onPick={onPick} />;
+  return <PanelSessions activity={activity} chips={chips} shown={chips.find((chip) => chip.key === shownKey)} workers={[]} commandRuns={NO_RUNS} onPick={onPick} />;
 };
 const two = taskOf('I1', { sessions: [{ session: sessionOf(S1), status: 'empty' }, { session: sessionOf(S2), status: 'empty' }], terminals: [terminalOf('T1')] });
 const head = (activity: Activity, workers: Worker[] = [], over: Partial<ComponentProps<typeof PanelHead>> = {}) =>
