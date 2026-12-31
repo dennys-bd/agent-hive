@@ -938,12 +938,12 @@ test('taskWorkspace resolves a task against the config\'s workspaces and source 
   const config = parseConfig(github({ workspaces: TWO, source: { ...GITHUB_SOURCE, taskProps: { defaults: { workspace: 'site', auto: true, entry: { flow: 'main' } }, rules: [] } } }));
   const task = { item: { itemId: 'I1', id: '1', title: 'T', body: '', url: '', source: 'board' } };
   assert.deepEqual(taskWorkspace(config, task), { name: 'site', path: '/site', env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 70)' }, 'the source default');
-  assert.deepEqual(workspaceScope(config), { workspaces: ['hive', 'site'], sourceWorkspaces: { board: 'site' }, commands: { hive: [], site: [] }, workspaceColors: { hive: 'oklch(0.72 0.12 25)', site: 'oklch(0.72 0.12 70)' }, workspaceMachines: {}, readBeforeStart: [], end: { sources: {}, deleteActivity: false } });
+  assert.deepEqual(workspaceScope(config), { workspaces: ['hive', 'site'], sourceWorkspaces: { board: 'site' }, commands: { hive: [], site: [] }, workspaceColors: { hive: 'oklch(0.72 0.12 25)', site: 'oklch(0.72 0.12 70)' }, workspaceMachines: {}, workspaceCaps: {}, readBeforeStart: [], end: { sources: {}, deleteActivity: false } });
   const routed = parseConfig(github({ workspaces: TWO, source: { ...GITHUB_SOURCE, taskProps: DYNAMIC } }));
   assert.deepEqual(workspaceScope(routed).sourceWorkspaces, {}, 'no default workspace: its rules route through the hint (#293)');
   const both = parseConfig(github({ workspaces: TWO, source: { ...GITHUB_SOURCE, taskProps: { ...DYNAMIC, defaults: { workspace: 'hive', auto: true, entry: { flow: 'main' } } } } }));
   assert.deepEqual(workspaceScope(both).sourceWorkspaces, { board: 'hive' }, 'a default next to rules is still the fallback (#688)');
-  assert.deepEqual(workspaceScope(parseConfig(GITHUB)), { workspaces: ['hive'], sourceWorkspaces: { board: 'hive' }, commands: { hive: [] }, workspaceColors: { hive: 'oklch(0.72 0.12 25)' }, workspaceMachines: {}, readBeforeStart: [], end: { sources: {}, deleteActivity: false } }, 'the default source is fixed on the Comb\'s only workspace');
+  assert.deepEqual(workspaceScope(parseConfig(GITHUB)), { workspaces: ['hive'], sourceWorkspaces: { board: 'hive' }, commands: { hive: [] }, workspaceColors: { hive: 'oklch(0.72 0.12 25)' }, workspaceMachines: {}, workspaceCaps: {}, readBeforeStart: [], end: { sources: {}, deleteActivity: false } }, 'the default source is fixed on the Comb\'s only workspace');
   assert.deepEqual(workspaceScope(parseConfig(github({ commands: [FRONT] }))).commands, { hive: ['Run Frontend'] }, 'names only: never the line nor the env (#300)');
   assert.throws(() => requireWorkspace(config, { ...task, workspace: 'gone' }), { message: 'workspace gone is gone' });
   assert.throws(() => requireWorkspace(routed, task), { message: 'choose a workspace' });
@@ -955,6 +955,25 @@ test('workspaceScope lists the machine of each workspace not on local, and nothi
   const config = parseConfig(github({ workspaces: [hive, { ...site, machine: 'wsl:Debian-13' }] }));
   assert.deepEqual(workspaceScope(config).workspaceMachines, { site: 'wsl:Debian-13' });
   assert.deepEqual(workspaceScope(parseConfig(github({ workspaces: TWO }))).workspaceMachines, {});
+});
+
+test('a workspace\'s maxWorkers is a non-negative integer, 0 included, absent when unset; anything else is refused (#1401)', () => {
+  const [hive, site] = TWO;
+  const parsed = (maxWorkers?: unknown) => parseConfig(github({ workspaces: [hive, { ...site, ...(maxWorkers === undefined ? {} : { maxWorkers }) }] }));
+  assert.equal('maxWorkers' in parsed().comb.workspaces[1], false, 'absent stays absent: no cap of its own');
+  assert.equal(parsed(0).comb.workspaces[1].maxWorkers, 0, '0 is kept: it pauses the workspace');
+  assert.equal(parsed(3).comb.workspaces[1].maxWorkers, 3);
+  for (const bad of [-1, 1.5, '2', null]) {
+    assert.throws(() => parsed(bad), { message: 'hive.config.json: "comb.workspaces[1].maxWorkers" must be a non-negative integer' }, JSON.stringify(bad));
+  }
+});
+
+test('workspaceScope lists the cap of each capped workspace, 0 included, and an empty map when none has one (#1401)', () => {
+  const [hive, site] = TWO;
+  const caps = (workspaces: unknown[]) => workspaceScope(parseConfig(github({ workspaces }))).workspaceCaps;
+  assert.deepEqual(caps([hive, { ...site, maxWorkers: 0 }]), { site: 0 });
+  assert.deepEqual(caps([{ ...hive, maxWorkers: 2 }, { ...site, maxWorkers: 0 }]), { hive: 2, site: 0 });
+  assert.deepEqual(caps(TWO), {}, 'always a map, so removing the last cap clears it');
 });
 
 test('workspaceScope lists, per workspace, only what the task menu offers there: menu on and a line that resolves, in comb.commands order (#511, #755)', () => {

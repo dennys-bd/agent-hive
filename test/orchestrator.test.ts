@@ -2481,6 +2481,15 @@ test('setWorkspaces carries the machines of the workspaces not on local into the
   assert.deepEqual(state.workspaceMachines, { site: 'wsl:X' });
 });
 
+test('setWorkspaces stores the workspaces\' caps, replaces them with an empty map and keeps them when the event has none (#1401)', () => {
+  const saved = (state: State, caps: { workspaceCaps?: Record<string, number> }): State =>
+    reduce(state, { type: 'setWorkspaces', workspaces: ['hive', 'site'], sourceWorkspaces: {}, commands: {}, workspaceColors: {}, workspaceMachines: {}, ...caps }).state;
+  const capped = saved(base(0), { workspaceCaps: { site: 0 } });
+  assert.deepEqual(capped.workspaceCaps, { site: 0 });
+  assert.deepEqual(saved(capped, {}).workspaceCaps, { site: 0 }, 'an event without the map');
+  assert.deepEqual(saved(capped, { workspaceCaps: {} }).workspaceCaps, {});
+});
+
 const onWsl = (): State => ({ ...base(0), workspaceMachines: { hive: 'wsl:X' } });
 const SAVED_LOCAL = { type: 'setWorkspaces', workspaces: ['hive'], sourceWorkspaces: {}, commands: {}, workspaceColors: {}, workspaceMachines: {} } satisfies HiveEvent;
 

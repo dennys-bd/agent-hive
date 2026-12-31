@@ -206,6 +206,7 @@ function normalize(parsed: State, hiveDir: string, scope?: WorkspaceNames): Stat
     semaphores: {}, // #798: never saved; the module rebuilds it free
     workspaceColors: {}, // idem (#78)
     workspaceMachines: {}, // idem (#931)
+    workspaceCaps: {}, // idem (#1401)
     syncs: isJsonObject(parsed.syncs) ? Object.fromEntries(Object.entries(parsed.syncs).map(([name, sync]) => [name, syncOf(sync)])) : {}, // the keys are overwritten by the config on boot (#180)
     trees: loadTrees(parsed.trees), // #1213: none in a file from before it; the next poll fills it
     ...loadKeptOut(savedKeptOut), // #1392: none in a file from before it
