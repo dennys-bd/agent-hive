@@ -2947,6 +2947,9 @@ const en = {
   'shortcuts.searchTasks': 'search tasks', // #542
   'shortcuts.searchSettings': 'search settings', // #689
   'shortcuts.searchPlugins': 'search plugins or the open item', // #313, #1233
+  'shortcuts.monitorPinned': 'show the pinned activities', // #965
+  'shortcuts.monitorActive': 'show all active activities',
+  'shortcuts.monitorNeedsYou': 'show the activities that need you',
   'shortcuts.benchmarkSearch': 'search experiments', // #458
   'shortcuts.askAgent': 'ask the agent', // #331
   'shortcuts.toggleEditorMode': 'switch visual and text', // #1233
@@ -3029,6 +3032,7 @@ const en = {
   'shortcuts.fixed.pickSource': 'open source 1–9, 0 for the list',
   'shortcuts.fixed.zoomFit': 'fit the flow', // #910
   'shortcuts.fixed.focusPanel': 'focus the panel by its position', // #963
+  'shortcuts.focusPanel.macNote': 'does not reach the Hive if macOS\'s "switch to desktop N" shortcuts are on', // #965
   'shortcuts.fixed.cancel': 'cancel',
   'shortcuts.fixed.treeCut': 'cut',
   'shortcuts.fixed.treeCopy': 'copy',
@@ -3287,13 +3291,33 @@ const en = {
   'dock.plugins': 'Plugins',
   'dock.benchmark': 'Benchmark',
   'dock.monitor': 'Monitor', // #963
+  'monitor.filter': 'show', // #965: names the group of the header's three filters
+  'monitor.filter.pinned': 'pinned',
+  'monitor.filter.active': 'all active',
+  'monitor.filter.needsYou': 'need you',
+  'monitor.summary.pinned.one': '{n} pinned',
+  'monitor.summary.pinned.other': '{n} pinned',
+  'monitor.summary.below': '{n} below',
+  'monitor.summary.waiting': '{n} waiting for you',
+  'monitor.summary.approval': '{n} in review',
+  'monitor.summary.none': 'no pinned activity',
   'monitor.empty.pinned': 'No pinned activity',
+  'monitor.empty.pinnedHint': 'pin with the pin in the sidebar{key}.', // #965: {key} is " (⌘B)", or nothing while it is off
+  'monitor.empty.activeNow.one': '{n} activity is active now.',
+  'monitor.empty.activeNow.other': '{n} activities are active now.',
+  'monitor.empty.needsYou': 'Nothing needs you now',
+  'monitor.empty.needsYouHint': 'a question or an approval shows up here, pinned or not.',
+  'monitor.empty.active': 'No active activity',
+  'monitor.empty.activeHint': 'all of them are sleeping.',
+  'monitor.showActive': 'see all active',
+  'monitor.showPinned': 'see pinned',
   'monitor.panel.sessions': 'shown session', // #964: names the group of a panel's session chips
   'monitor.panel.checkout': 'checkout',
   'monitor.panel.detached': 'open in another window',
   'monitor.panel.showWindow': 'show window',
   'monitor.panel.noOutput': 'no output to show',
   'monitor.panel.noOutputWhy': 'its output was not kept. the conversation returns on continue.',
+  'monitor.panel.focus': 'focus', // #965
   'monitor.sidebar.resizeHint': 'drag or use the arrow keys to resize', // #969
   'monitor.sidebar.activities': 'activities · {n}',
   'monitor.sidebar.workspace': '{name} activities',
@@ -3305,6 +3329,9 @@ const en = {
   'monitor.pin': 'pin to the monitor',
   'monitor.unpin': 'unpin',
   'monitor.pinName': 'pin {name} to the monitor',
+  'monitor.pinActivity': 'pin activity', // #965
+  'monitor.picker.search': 'search activity',
+  'monitor.picker.none': 'no activity to pin',
   'plugins.search': 'search',
   'plugins.loadFailed': 'could not read the plugins; see hive.log',
   'plugins.legend': 'states',
@@ -7583,6 +7610,9 @@ const pt: Record<MessageKey, string> = {
   'shortcuts.searchTasks': 'buscar tarefas', // #542
   'shortcuts.searchSettings': 'buscar configuração', // #689
   'shortcuts.searchPlugins': 'buscar nos plugins ou no item aberto', // #313, #1233
+  'shortcuts.monitorPinned': 'mostrar as atividades fixadas', // #965
+  'shortcuts.monitorActive': 'mostrar todas as atividades ativas',
+  'shortcuts.monitorNeedsYou': 'mostrar as atividades que precisam de você',
   'shortcuts.benchmarkSearch': 'buscar nos experimentos', // #458
   'shortcuts.askAgent': 'pedir ao agente', // #331
   'shortcuts.toggleEditorMode': 'alternar visual e texto', // #1233
@@ -7665,6 +7695,7 @@ const pt: Record<MessageKey, string> = {
   'shortcuts.fixed.pickSource': 'abrir source 1–9, 0 para a lista',
   'shortcuts.fixed.zoomFit': 'ajustar o fluxo',
   'shortcuts.fixed.focusPanel': 'focar o painel pela posição', // #963
+  'shortcuts.focusPanel.macNote': 'não chega ao Hive se os atalhos "alternar para a mesa N" do macOS estiverem ligados', // #965
   'shortcuts.fixed.cancel': 'cancelar',
   'shortcuts.fixed.treeCut': 'recortar',
   'shortcuts.fixed.treeCopy': 'copiar',
@@ -7921,13 +7952,33 @@ const pt: Record<MessageKey, string> = {
   'dock.plugins': 'Plugins',
   'dock.benchmark': 'Benchmark',
   'dock.monitor': 'Monitor', // #963
+  'monitor.filter': 'mostrar', // #965
+  'monitor.filter.pinned': 'fixadas',
+  'monitor.filter.active': 'todas ativas',
+  'monitor.filter.needsYou': 'precisam de você',
+  'monitor.summary.pinned.one': '{n} fixada',
+  'monitor.summary.pinned.other': '{n} fixadas',
+  'monitor.summary.below': '{n} abaixo',
+  'monitor.summary.waiting': '{n} esperando você',
+  'monitor.summary.approval': '{n} em review',
+  'monitor.summary.none': 'nenhuma atividade fixada',
   'monitor.empty.pinned': 'Nenhuma atividade fixada',
+  'monitor.empty.pinnedHint': 'fixe pelo alfinete na lateral{key}.', // #965
+  'monitor.empty.activeNow.one': '{n} atividade está ativa agora.',
+  'monitor.empty.activeNow.other': '{n} atividades estão ativas agora.',
+  'monitor.empty.needsYou': 'Nada precisa de você agora',
+  'monitor.empty.needsYouHint': 'uma pergunta ou uma aprovação aparece aqui, fixada ou não.',
+  'monitor.empty.active': 'Nenhuma atividade ativa',
+  'monitor.empty.activeHint': 'todas estão dormindo.',
+  'monitor.showActive': 'ver todas ativas',
+  'monitor.showPinned': 'ver fixadas',
   'monitor.panel.sessions': 'sessão exibida',
   'monitor.panel.checkout': 'checkout',
   'monitor.panel.detached': 'aberta em outra janela',
   'monitor.panel.showWindow': 'mostrar janela',
   'monitor.panel.noOutput': 'sem saída para mostrar',
   'monitor.panel.noOutputWhy': 'a saída não foi guardada. a conversa volta ao continuar.',
+  'monitor.panel.focus': 'focar', // #965
   'monitor.sidebar.resizeHint': 'arraste ou use as setas para redimensionar', // #969
   'monitor.sidebar.activities': 'atividades · {n}',
   'monitor.sidebar.workspace': 'atividades de {name}',
@@ -7939,6 +7990,9 @@ const pt: Record<MessageKey, string> = {
   'monitor.pin': 'fixar no monitor',
   'monitor.unpin': 'desafixar',
   'monitor.pinName': 'fixar {name} no monitor',
+  'monitor.pinActivity': 'fixar atividade', // #965
+  'monitor.picker.search': 'buscar atividade',
+  'monitor.picker.none': 'nenhuma atividade para fixar',
   'plugins.search': 'buscar',
   'plugins.loadFailed': 'não foi possível ler os plugins; veja o hive.log',
   'plugins.legend': 'estados',
@@ -9338,7 +9392,7 @@ export const statusText = (status: TaskState): string => t(STATUS_KEY[status]);
 
 /** A family with a `.one` / `.other` variant: the open work's sessions and terminals (#1201), or a diff's file count (#270), or how many tasks a stage's
  *  view filter hides (#374), or a run command's own variables (#511), or the commits a Restart discards (#580), or the report tab's counts (#467), or the wake dialog's sleeps (#468), or the memory history's changes (#684). */
-export type PluralFamily = 'pick.startsAfter' | 'hold.ahead' | 'approval.merge.already' | 'approval.recover.conflict' | 'decomposition.createdIssues' | 'decomposition.createdTasks' | 'decomposition.createdLeft' | 'decomposition.createdLeftTasks' | 'decomposition.keptIssues' | 'decomposition.keptTasks' | 'checkpoints.summary' | 'settings.stages.wait.tries' | 'settings.stages.meta.evaluate' | 'settings.flows.holdsTasks' | 'template.target.tasks' | 'template.target.renamed' | 'template.move.count' | 'settings.stages.deleteMoves.move' | 'openWork.session' | 'openWork.terminal' | 'review.comments' | 'review.openThreads' | 'diff.files' | 'stage.hidden' | 'settings.commands.vars' | 'worktrees.count' | 'worktrees.orphanCount' | 'copy.messages' | 'copy.uncommitted' | 'search.count' | 'search.results' | 'search.files' | 'search.confirm.title' | 'search.occurrences' | 'search.done.title' | 'restart.commits' | 'editor.diag.errors' | 'editor.diag.warnings' | 'editor.diag.infos' | 'settings.memory.lessons' | 'settings.memory.readTimes' | 'settings.memory.lessonsRead' | 'settings.memory.days' | 'settings.memory.historyCount' | 'pr.commits' | 'pr.review.along' | 'pr.merge.facts.approvals' | 'pr.merge.conflictsN' | 'pr.description.moreLines' | 'decomposition.issues' | 'decomposition.tasks' | 'stageEvaluate.reviewing' | 'decomposition.blockers' | 'decomposition.suggestions' | 'pr.block.base.merged' | 'design.send.all' | 'usage.panel.count' | 'plugins.update.clean' | 'plugins.update.passages' | 'plugins.update.left' | 'plugins.delete.kept' | 'plugins.delete.callers' | 'plugins.head.reviewer' | 'plugins.head.reviewerOff' | 'benchmark.pr.commitsLine' | 'benchmark.config.scenarios' | 'benchmark.config.eval.rejudgeRuns' | 'benchmark.compare.tasks' | 'benchmark.compare.hidden' | 'benchmark.report.rounds' | 'benchmark.report.runs' | 'benchmark.report.medianOf' | 'benchmark.report.intervenedCol' | 'benchmark.report.sleptCol' | 'benchmark.report.files' | 'benchmark.report.evaluateText' | 'benchmark.result.waitingTasks' | 'benchmark.result.scenarioCount' | 'benchmark.result.walks' | 'benchmark.result.collectorCount' | 'benchmark.result.findings' | 'benchmark.result.interventionCount' | 'benchmark.result.sleepCount' | 'benchmark.sleep.slept' | 'benchmark.header.archiveText' | 'benchmark.clean.done' | 'settings.telemetry.history.count';
+export type PluralFamily = 'pick.startsAfter' | 'hold.ahead' | 'approval.merge.already' | 'approval.recover.conflict' | 'decomposition.createdIssues' | 'decomposition.createdTasks' | 'decomposition.createdLeft' | 'decomposition.createdLeftTasks' | 'decomposition.keptIssues' | 'decomposition.keptTasks' | 'checkpoints.summary' | 'settings.stages.wait.tries' | 'settings.stages.meta.evaluate' | 'settings.flows.holdsTasks' | 'template.target.tasks' | 'template.target.renamed' | 'template.move.count' | 'settings.stages.deleteMoves.move' | 'openWork.session' | 'openWork.terminal' | 'review.comments' | 'review.openThreads' | 'diff.files' | 'stage.hidden' | 'settings.commands.vars' | 'worktrees.count' | 'worktrees.orphanCount' | 'copy.messages' | 'copy.uncommitted' | 'search.count' | 'search.results' | 'search.files' | 'search.confirm.title' | 'search.occurrences' | 'search.done.title' | 'restart.commits' | 'editor.diag.errors' | 'editor.diag.warnings' | 'editor.diag.infos' | 'settings.memory.lessons' | 'settings.memory.readTimes' | 'settings.memory.lessonsRead' | 'settings.memory.days' | 'settings.memory.historyCount' | 'pr.commits' | 'pr.review.along' | 'pr.merge.facts.approvals' | 'pr.merge.conflictsN' | 'pr.description.moreLines' | 'decomposition.issues' | 'decomposition.tasks' | 'stageEvaluate.reviewing' | 'decomposition.blockers' | 'decomposition.suggestions' | 'pr.block.base.merged' | 'design.send.all' | 'usage.panel.count' | 'plugins.update.clean' | 'plugins.update.passages' | 'plugins.update.left' | 'plugins.delete.kept' | 'plugins.delete.callers' | 'plugins.head.reviewer' | 'plugins.head.reviewerOff' | 'benchmark.pr.commitsLine' | 'benchmark.config.scenarios' | 'benchmark.config.eval.rejudgeRuns' | 'benchmark.compare.tasks' | 'benchmark.compare.hidden' | 'benchmark.report.rounds' | 'benchmark.report.runs' | 'benchmark.report.medianOf' | 'benchmark.report.intervenedCol' | 'benchmark.report.sleptCol' | 'benchmark.report.files' | 'benchmark.report.evaluateText' | 'benchmark.result.waitingTasks' | 'benchmark.result.scenarioCount' | 'benchmark.result.walks' | 'benchmark.result.collectorCount' | 'benchmark.result.findings' | 'benchmark.result.interventionCount' | 'benchmark.result.sleepCount' | 'benchmark.sleep.slept' | 'benchmark.header.archiveText' | 'benchmark.clean.done' | 'settings.telemetry.history.count' | 'monitor.empty.activeNow' | 'monitor.summary.pinned';
 
 /** Picks the `.one` / `.other` variant of `family` by `count`, then fills it like `t`. */
 export function tPlural(family: PluralFamily, count: number, vars?: Record<string, string | number>): string {

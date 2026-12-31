@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, expect, test } from 'vitest';
-import { focusPanel, readMonitorFocus, resetMonitorFocus, setExpanded, setPanelsInView, takeKeys, useMonitorFocus } from '@/lib/monitor-focus';
+import { focusPanel, followFocus, readMonitorFocus, resetMonitorFocus, setExpanded, setPanelsInView, takeKeys, useMonitorFocus } from '@/lib/monitor-focus';
 
 // Which panel of the monitor has the focus (#963): always one in view, none only with no panel in view.
 afterEach(() => resetMonitorFocus());
@@ -78,4 +78,19 @@ test('a request not taken yet goes when the focus moves by itself, and stays whi
   setPanelsInView(['C']);
   expect(readMonitorFocus().focused).toBe('C');
   expect(takeKeys('C')).toBe(false);
+});
+
+test('followFocus moves the focus with no request, drops a pending one, keeps the expansion, and ignores the focused key and one out of view (#965)', () => {
+  setPanelsInView(['A', 'B']);
+  focusPanel('A');
+  setExpanded(true);
+  followFocus('B');
+  expect(readMonitorFocus()).toEqual({ inView: ['A', 'B'], focused: 'B', isExpanded: true, keysRequest: 1 });
+  expect(takeKeys('B')).toBe(false);
+  focusPanel('B');
+  const before = readMonitorFocus();
+  followFocus('B');
+  followFocus('Z');
+  expect(readMonitorFocus()).toBe(before);
+  expect(takeKeys('B')).toBe(true);
 });

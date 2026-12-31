@@ -35,6 +35,9 @@ export function pressed(event: KeyLike, id: OperationId): boolean {
 export const pressedFixed = (event: KeyLike, id: FixedShortcutId): number =>
   fixedKeys(fixedShortcut(id), isMac()).findIndex((key) => matches(event, key, isMac()));
 
+/** A fixed row's key at `index` of this platform's list (#965): pressedFixed's inverse; undefined past its end. */
+export const fixedKeyAt = (id: FixedShortcutId, index: number): string | undefined => fixedKeys(fixedShortcut(id), isMac())[index];
+
 /** Whether a Settings key field is recording at `target` (#449). The page's own shortcuts that run before the field sees the key (the dock's panel keys on
  * window's capture phase, the dialog's Escape on the document's) leave it to the field. */
 export const isRecording = (target: EventTarget | null): boolean => target instanceof Element && target.closest('[data-shortcut-recording]') !== null;

@@ -3,10 +3,13 @@ import { vi } from 'vitest';
 import type { MovedTab } from '../../src/tab-carry';
 import type { LiveRun } from '../../src/task-runs';
 import type { Session } from '../../src/types';
+import type { MonitorSlotProps } from '@/components/monitor/monitor-dock';
+import { MonitorGrid } from '@/components/monitor/MonitorGrid';
 import { MonitorPanel } from '@/components/monitor/MonitorPanel';
 import { setLanguage } from '@/i18n';
 import type { Activity, KeptTerminal, LocalActivity, TaskActivity } from '@/lib/activities';
 import { resetMonitorFocus } from '@/lib/monitor-focus';
+import { type MonitorView, updateMonitorView, withPin } from '@/lib/monitor-view';
 import { localPairOf, taskPairOf } from '../fixtures/work';
 import { FakeTerminal, FakeWebSocket, resetFakes } from './xterm-fakes';
 
@@ -76,8 +79,8 @@ export function tearDownPanels(): void {
 }
 
 const showTask = (): void => undefined;
-export const panel = (activity: Activity, props: { fileLinks?: boolean; showTask?(taskId: string): void } = {}) =>
-  <MonitorPanel key={activity.activity.id} activity={activity} workers={[]} fontFamily="ui-monospace, monospace" fileLinks={false} showTask={showTask} {...props} />;
+export const panel = (activity: Activity, props: { fileLinks?: boolean; position?: number; isPinned?: boolean; showTask?(taskId: string): void } = {}) =>
+  <MonitorPanel key={activity.activity.id} activity={activity} position={1} isPinned workers={[]} fontFamily="ui-monospace, monospace" fileLinks={false} showTask={showTask} {...props} />;
 
 const socketsOf = (ptyId: string): FakeWebSocket[] => FakeWebSocket.all.filter((socket) => socket.path === `/ptys/${ptyId}/pty`);
 /** The ptys a socket is open on, in the order they were dialled. */
@@ -122,3 +125,25 @@ export function fakeBridge(first: MovedTab[] = []) {
 }
 /** Lets every answer already on its way land. */
 export const settle = (): Promise<void> => act(async () => undefined);
+
+// The grid around the panels (#965)
+export const grid = (activities: readonly Activity[], props: Partial<MonitorSlotProps> = {}) =>
+  <MonitorGrid isShown activities={activities} sideTab="files" workers={[]} fontFamily="ui-monospace, monospace" fileLinks={false} showTask={showTask} {...props} />;
+
+/** The page gives every element this size, and the observers hear of it. */
+export function measure(width = 1400, height = 800): void {
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(width);
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(height);
+  layOut();
+}
+
+/** #1 to #count, each with one live session in W1 to W<count>. */
+export const manyTasks = (count: number): TaskActivity[] =>
+  Array.from({ length: count }, (_, i) => liveTask(`I${i + 1}`, `W${i + 1}`, `${String(i + 1).repeat(8)}-0000-4000-8000-000000000000`));
+
+export const pin = (...keys: string[]): void =>
+  act(() => updateMonitorView((view) => keys.reduce<MonitorView>((next, key) => withPin(next, key), view)));
+
+/** The panels on the page, in their order. A terminal's own region has another name. */
+export const drawn = (): string[] =>
+  [...document.querySelectorAll('section')].map((section) => section.getAttribute('aria-label') ?? '').filter((name) => /^#\d+ Task \d+$/.test(name));

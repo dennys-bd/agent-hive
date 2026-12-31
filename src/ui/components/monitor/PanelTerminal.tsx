@@ -84,7 +84,9 @@ export function PanelTerminal({ activity, chip, fontFamily, fileLinks, showTask 
   // here, so it is never granted later to a session that wakes
   const holdsKeys = body.kind === 'run' ? body.isAsleep : body.kind !== 'unknown';
   useEffect(() => {
-    if (keysRequest > 0 && holdsKeys && isFocused && grant()) (button.current ?? box.current)?.focus();
+    if (keysRequest === 0 || !holdsKeys || !isFocused || !grant()) return;
+    if (box.current?.contains(document.activeElement)) return; // a click in a sleeping terminal: it reads copy and find only with the focus (#965)
+    (button.current ?? box.current)?.focus();
   }, [keysRequest, holdsKeys, isFocused, grant]);
   return (
     <div ref={box} tabIndex={holdsKeys ? -1 : undefined} className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-b-[7px] outline-none">

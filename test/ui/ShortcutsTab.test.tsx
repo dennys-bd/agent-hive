@@ -192,3 +192,16 @@ test('recording this platform\'s default drops the change: reset compares to the
   await user.keyboard('{Control>}{Alt>}{Shift>}b{/Shift}{/Alt}{/Control}');
   expect(onChange).toHaveBeenLastCalledWith({});
 });
+
+test('on macOS alone the monitor\'s focus key says when it does not reach the Hive (#965)', () => {
+  const NOTE = 'não chega ao Hive se os atalhos "alternar para a mesa N" do macOS estiverem ligados';
+  const name = 'focar o painel pela posição';
+  const { unmount } = render(<ShortcutsTab shortcuts={{}} onChange={vi.fn()} />);
+  expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
+  unmount();
+  const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+  onTestFinished(() => platform.mockRestore());
+  render(<ShortcutsTab shortcuts={{}} onChange={vi.fn()} />);
+  expect(row(name).getByText(NOTE)).toHaveClass('text-muted-foreground');
+  expect(screen.getAllByText(NOTE)).toHaveLength(1);
+});

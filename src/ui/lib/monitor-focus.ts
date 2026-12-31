@@ -37,6 +37,14 @@ export function focusPanel(key: string): void {
   set({ ...current, focused: key, keysRequest: current.keysRequest + 1 });
 }
 
+/** The DOM focus entered this panel by itself (#965): Tab into a chip, a mousedown on its terminal. No request, and one not taken yet goes: the
+ * terminal would take it and pull the user off what they just reached. */
+export function followFocus(key: string): void {
+  if (key === current.focused || !current.inView.includes(key)) return;
+  isRequested = false;
+  set({ ...current, focused: key });
+}
+
 /** True once per request, for the focused panel (#964): whoever gets it takes the DOM focus. */
 export function takeKeys(key: string): boolean {
   if (!isRequested || key !== current.focused) return false;

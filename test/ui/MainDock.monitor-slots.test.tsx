@@ -8,7 +8,7 @@ import { FakeWebSocket, resetFakes } from './xterm-fakes';
 
 vi.mock('@xterm/xterm', async () => ({ Terminal: (await import('./xterm-fakes')).FakeTerminal }));
 vi.mock('@xterm/addon-fit', async () => ({ FitAddon: (await import('./xterm-fakes')).FakeFitAddon }));
-// The grid draws no panel until #965: a stand-in that says what its slot got
+// A stand-in for the grid, that says what its slot got
 vi.mock('@/components/monitor/MonitorGrid', () => ({
   MonitorGrid: ({ isShown, workers, fontFamily, fileLinks, showTask }: MonitorSlotProps) =>
     (isShown ? <button type="button" onClick={() => showTask('board:I7')}>{`${workers.length} ${fontFamily} ${fileLinks}`}</button> : null),

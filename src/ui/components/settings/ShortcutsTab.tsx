@@ -72,11 +72,15 @@ function KeyField({ def, binding, onRecord }: KeyFieldProps) {
 const ROW_GRID = 'm-0 grid grid-cols-[minmax(0,1fr)_10rem_auto_2.5rem] items-center gap-3 border-0 border-b px-5 py-2 last:border-b-0';
 
 // A row whose keys cannot change here (#585): a fixed key, or a soon shortcut's planned key. Its name (with "(soon)" while the operation does
-// not exist yet) and its keys; no record, reset or off. A soon row is muted whole, so its key reads as reserved, not live.
-function StaticRow({ name, anchor, keys, isSoon }: { name: string; anchor: string; keys: string; isSoon: boolean }) {
+// not exist yet) and its keys; no record, reset or off. A soon row is muted whole, so its key reads as reserved, not live. note: a line under
+// the name (#965).
+function StaticRow({ name, anchor, keys, isSoon, note }: { name: string; anchor: string; keys: string; isSoon: boolean; note?: string }) {
   return (
     <fieldset id={anchor} aria-label={name} className={`${ROW_GRID} ${isSoon ? 'text-muted-foreground' : ''}`}>
-      <span className="text-sm">{isSoon ? `${name} ${t('shortcuts.soon')}` : name}</span>
+      <div className="flex flex-col">
+        <span className="text-sm">{isSoon ? `${name} ${t('shortcuts.soon')}` : name}</span>
+        {note !== undefined && <span className="text-muted-foreground text-xs">{note}</span>}
+      </div>
       <span className="justify-self-start px-2.5 py-1 font-mono text-xs tracking-widest">{keys}</span>
       <span />
       <span />
@@ -114,7 +118,10 @@ export function ShortcutsTab({ shortcuts, onChange }: ShortcutsTabProps) {
   const mac = isMac();
   const bindings = effectiveBindings(shortcuts, mac);
   const rowOf = (row: ShortcutDef | FixedShortcut): ReactNode => {
-    if ('keys' in row) return <StaticRow key={`fixed:${row.id}`} name={t(row.label)} anchor={settingAnchor(row.label)} keys={displayKeys(fixedKeys(row, mac), mac)} isSoon={row.soon === true} />;
+    if ('keys' in row) {
+      const note = mac && row.macNote !== undefined ? t(row.macNote) : undefined;
+      return <StaticRow key={`fixed:${row.id}`} name={t(row.label)} anchor={settingAnchor(row.label)} keys={displayKeys(fixedKeys(row, mac), mac)} isSoon={row.soon === true} note={note} />;
+    }
     if (row.soon) return <StaticRow key={row.id} name={t(row.label)} anchor={settingAnchor(row.label)} keys={displayBinding(defaultBinding(row, mac) ?? '', mac)} isSoon />;
     return <ShortcutRow key={row.id} def={row} binding={bindings[row.id]} onSet={(next) => onChange(withBinding(shortcuts, row.id, next, mac))} />;
   };

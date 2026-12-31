@@ -20,8 +20,9 @@ export type FixedShortcutId =
   | 'signal' | 'settings' | 'quit' | 'goToTab' | 'copy' | 'paste' | 'selectAll' | 'moveFocus' | 'openDetails' | 'closeDetails' | 'runStages' | 'freeSession' | 'approve'
   | 'feedback' | 'openActivity' | 'autoTask' | 'taskMenu' | 'pickSource' | 'cancel' | 'treeCut' | 'treeCopy' | 'treePaste' | 'zoomFit' | 'focusPanel';
 
-/** A key that is no binding (#481, #585): listed read only, never in the config. keys: every key it acts on per platform, a range expanded. */
-export interface FixedShortcut { id: FixedShortcutId; label: MessageKey; scope: ShortcutScope; keys: { mac: string[]; other: string[] }; soon?: true }
+/** A key that is no binding (#481, #585): listed read only, never in the config. keys: every key it acts on per platform, a range expanded.
+ * macNote (#965): a line under its row in Settings, on macOS only. */
+export interface FixedShortcut { id: FixedShortcutId; label: MessageKey; scope: ShortcutScope; keys: { mac: string[]; other: string[] }; soon?: true; macNote?: MessageKey }
 
 export const FLOW_ENTRY_IDS = ['flowEntry0', 'flowEntry1', 'flowEntry2', 'flowEntry3', 'flowEntry4', 'flowEntry5', 'flowEntry6', 'flowEntry7', 'flowEntry8', 'flowEntry9'] as const satisfies readonly OperationId[];
 
@@ -34,7 +35,7 @@ const digits = (prefix: string, from: number, to: number): string[] => Array.fro
 // label a key tsc checks against i18n.ts
 const row = (id: OperationId, defaults: PlatformKeys, scope: ShortcutScope, extra: { soon?: true } = {}): ShortcutDef =>
   ({ id, defaults, inTerminal: scope === 'global' || scope === 'activities' || scope === 'monitor', label: `shortcuts.${id}` as const, scope, ...extra });
-const fixed = (id: FixedShortcutId, scope: ShortcutScope, keys: FixedShortcut['keys'], extra: { soon?: true } = {}): FixedShortcut =>
+const fixed = (id: FixedShortcutId, scope: ShortcutScope, keys: FixedShortcut['keys'], extra: { soon?: true; macNote?: MessageKey } = {}): FixedShortcut =>
   ({ id, label: `shortcuts.fixed.${id}` as const, scope, keys, ...extra });
 
 /** Every row of the map (#585), scope by scope in its order. Off macOS a key the terminal reads moves to Ctrl+Shift, and the diff takes
@@ -138,8 +139,12 @@ export const SHORTCUT_MAP: readonly (ShortcutDef | FixedShortcut)[] = [
   row('zoomReset', both('CmdOrCtrl+0'), 'flow'),
   // The handoff's ⇧1: Shift+digit types and is no binding (#585), so fit is a fixed key the flow matches by hand, as it does I, L and A
   fixed('zoomFit', 'flow', same(['Shift+1'])),
+  // #965: the monitor's filters, in the header's order. Off macOS Alt+1–9 focus the panels, so they start unbound there
+  row('monitorPinned', { mac: 'Alt+1', other: null }, 'monitor'),
+  row('monitorActive', { mac: 'Alt+2', other: null }, 'monitor'),
+  row('monitorNeedsYou', { mac: 'Alt+3', other: null }, 'monitor'),
   // #963: the monitor's panels by position. macOS: loses to "switch to desktop N" when the user turns it on, as goToTab
-  fixed('focusPanel', 'monitor', { mac: digits('Ctrl+', 1, 9), other: digits('Alt+', 1, 9) }),
+  fixed('focusPanel', 'monitor', { mac: digits('Ctrl+', 1, 9), other: digits('Alt+', 1, 9) }, { macNote: 'shortcuts.focusPanel.macNote' }),
   row('searchPlugins', both('CmdOrCtrl+F'), 'plugins'), // #313, #1233: the open item's find, or the plugins sidebar's search with none open; it acts only with that view shown, so it meets no other ⌘F
   // #331: the editor footer's field. From the capture phase it wins over Monaco's own ⌘I (trigger suggest), which stays on Ctrl+Space
   row('askAgent', both('CmdOrCtrl+I'), 'plugins'),
