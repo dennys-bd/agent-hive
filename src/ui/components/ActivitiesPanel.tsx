@@ -11,6 +11,7 @@ import { LocalRunLine, LocalSessionLines, localLines, TaskSessionLine } from '@/
 import { StatusWord } from '@/components/StatusWord';
 import { TerminalLines } from '@/components/TerminalLines';
 import { WorkspaceMenu } from '@/components/WorkspaceMenu';
+import { WorkspaceFoot, WorkspaceItems } from '@/components/WorkspaceWays';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { t } from '@/i18n';
@@ -52,7 +53,7 @@ function NewKey() {
 }
 
 /** The + of the sidebar's header and of each workspace (redesign 03): nova atividade… opens the Start dialog, a task created there running
- * in the + 's workspace, and adicionar workspace… opens Settings on workspaces. With no workspace yet (#657), nova atividade… is disabled with
+ * in the + 's workspace, then the two ways to a workspace (#1400). With no workspace yet (#657), nova atividade… is disabled with
  * the reason. */
 export function PlusMenu({ nav, label, workspace, hasWorkspace = true }: { nav: ActivitiesNav; label: string; workspace?: string; hasWorkspace?: boolean }) {
   return (
@@ -68,7 +69,7 @@ export function PlusMenu({ nav, label, workspace, hasWorkspace = true }: { nav: 
         {nav.addWorkspace && (
           <>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={nav.addWorkspace}>{t('activities.addWorkspaceMenu')}</DropdownMenuItem>
+            <WorkspaceItems onAddFolder={nav.addWorkspace} />
           </>
         )}
       </DropdownMenuContent>
@@ -385,15 +386,7 @@ export function ActivitiesPanel({ activities: all, workspaces, sourceWorkspaces,
         ))}
         <div className="flex flex-col gap-0.5 empty:hidden">{of(undefined).map(entryOf(rows, { showWorktree: true }))}</div>
       </nav>
-      {rest.nav.addWorkspace && (
-        <button
-          type="button" onClick={rest.nav.addWorkspace}
-          className="flex shrink-0 cursor-pointer items-center gap-1.5 border-t px-3 py-2 text-muted-foreground text-xs hover:text-foreground"
-        >
-          <PlusIcon className="size-3" />
-          {t('activities.addWorkspace')}
-        </button>
-      )}
+      {rest.nav.addWorkspace && <WorkspaceFoot onAddFolder={rest.nav.addWorkspace} />}
     </div>
   );
 }

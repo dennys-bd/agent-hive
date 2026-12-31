@@ -687,7 +687,6 @@ const en = {
   'activities.new': 'new activity…', // redesign 03: the sidebar's + menus
   'activities.newHint': 'pick a task or create one',
   'activities.newIn': 'new activity in {name}',
-  'activities.addWorkspaceMenu': 'add workspace…',
   'activities.addWorkspace': 'add workspace',
   'activities.workspaceMenu': '{name} options',
   'activities.workspaceSettings': 'workspace settings…',
@@ -845,8 +844,7 @@ const en = {
   'home.search': 'search', // #584: the ⌘P hint
   'home.flow': 'tasks',
   'home.noWorkspace.title': 'No workspace yet',
-  'home.noWorkspace.text': 'add a repository folder to get started.',
-  'home.noWorkspace.add': 'add workspace…',
+  'home.noWorkspace.text': 'add the folder of a repository you already have, or start one from scratch.',
   'workspace.addFirst': 'add a workspace first', // #657: an action that needs a workspace while there is none
   // #1400: a new empty workspace. `code` is monospaced and [text] is a link (components/new-workspace/Rich.tsx)
   'workspace.addFolder': 'add folder…',
@@ -976,7 +974,7 @@ const en = {
   'tour.tools.install.distroCommand': 'for workspaces on {distro}, install {name}, running inside it:',
   'tour.tools.install.nodeNpm': 'for language servers from npm on {distro}, install {name}:',
   'tour.workspace.title': 'add a workspace',
-  'tour.workspace.text': 'the folder of the repository where the code lives. each task runs in a new worktree of it.',
+  'tour.workspace.text': 'the folder of the repository where the code lives, or a new one the Hive starts for you. each task runs in a new worktree of it.',
   'tour.source.title': 'connect a source',
   'tour.source.text': 'where tasks come from: click + and pick a GitHub Project or Jira. without one, you create tasks in the Hive itself.',
   'tour.source.skip': 'not now',
@@ -5324,7 +5322,6 @@ const pt: Record<MessageKey, string> = {
   'activities.new': 'nova atividade…', // redesign 03: the sidebar's + menus
   'activities.newHint': 'escolha uma tarefa ou crie uma nova',
   'activities.newIn': 'nova atividade em {name}',
-  'activities.addWorkspaceMenu': 'adicionar workspace…',
   'activities.addWorkspace': 'adicionar workspace',
   'activities.workspaceMenu': 'opções de {name}',
   'activities.workspaceSettings': 'configurações do workspace…',
@@ -5482,8 +5479,7 @@ const pt: Record<MessageKey, string> = {
   'home.search': 'buscar',
   'home.flow': 'tarefas',
   'home.noWorkspace.title': 'Nenhum workspace ainda',
-  'home.noWorkspace.text': 'adicione a pasta de um repositório para começar.',
-  'home.noWorkspace.add': 'adicionar workspace…',
+  'home.noWorkspace.text': 'adicione a pasta de um repositório que você já tem, ou comece um do zero.',
   'workspace.addFirst': 'adicione um workspace primeiro', // #657
   'workspace.addFolder': 'adicionar pasta…', // #1400
   'workspace.newEmpty': 'novo workspace vazio…',
@@ -5610,7 +5606,7 @@ const pt: Record<MessageKey, string> = {
   'tour.tools.install.distroCommand': 'para workspaces em {distro}, instale o {name}, executando dentro dela:',
   'tour.tools.install.nodeNpm': 'para language servers do npm em {distro}, instale o {name}:',
   'tour.workspace.title': 'adicione um workspace',
-  'tour.workspace.text': 'a pasta do repositório onde o código fica. cada tarefa executa numa worktree nova dele.',
+  'tour.workspace.text': 'a pasta do repositório onde o código fica, ou uma nova que o Hive começa para você. cada tarefa executa numa worktree nova dele.',
   'tour.source.title': 'conecte uma source',
   'tour.source.text': 'de onde vêm as tarefas: clique no + e escolha um GitHub Project ou um Jira. sem uma, você cria tarefas no próprio Hive.',
   'tour.source.skip': 'agora não',

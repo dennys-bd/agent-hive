@@ -174,7 +174,7 @@ test('a closed workspace is still closed when the panel mounts again, its state 
   expect(readView('activitiesView')).toMatchObject({ site: { isOpen: false }, hive: { isOpen: true } });
 });
 
-test('the + menu offers nova atividade… with its hint and adicionar workspace…; the footer and ⋯ open Settings on workspaces (redesign 03)', async () => {
+test('the + menu offers nova atividade… with its hint; the footer opens the two ways to a workspace and ⋯ Settings on workspaces (redesign 03)', async () => {
   const user = userEvent.setup();
   const newActivity = vi.fn();
   const addWorkspace = vi.fn();
@@ -184,6 +184,7 @@ test('the + menu offers nova atividade… with its hint and adicionar workspace�
   await user.click(screen.getByRole('menuitem', { name: /nova atividade…/ }));
   expect(newActivity).toHaveBeenCalledTimes(1);
   await user.click(screen.getByRole('button', { name: 'adicionar workspace' }));
+  await user.click(await screen.findByRole('menuitem', { name: 'adicionar pasta…' }));
   await openMenu(user, 'opções de site');
   await user.click(screen.getByRole('menuitem', { name: 'configurações do workspace…' }));
   expect(addWorkspace).toHaveBeenCalledTimes(2);
