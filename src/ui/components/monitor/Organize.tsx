@@ -1,11 +1,17 @@
-// The parts of the monitor's organizar mode (#967): its bar in the header and the key that drops it.
-import { useEffect } from 'react';
+// The parts of the monitor's organizar mode (#967): its bar in the header, what a panel's head shows, the cell that pins, and the key that drops it.
+import { GripVerticalIcon, PlusIcon } from 'lucide-react';
+import { type KeyboardEvent as ReactKeyboardEvent, useEffect } from 'react';
 import { OWNS_ESCAPE } from '@/components/DetailPanel';
 import { acceptsMonitorKey } from '@/components/monitor/panel-actions';
+import { SIZES } from '@/components/monitor/PanelMenu';
+import { PinPicker } from '@/components/monitor/PinPicker';
+import type { PanelOrganize } from '@/components/monitor/use-organize-grid';
 import { Button } from '@/components/ui/button';
 import { t } from '@/i18n';
+import type { Activity } from '@/lib/activities';
+import type { PanelCell } from '@/lib/monitor-grid';
 import { restoredLayout } from '@/lib/monitor-organize';
-import { cancelOrganizing, finishOrganizing, type MonitorColumns, updateMonitorView, withLayout } from '@/lib/monitor-view';
+import { cancelOrganizing, finishOrganizing, type MonitorColumns, type PanelSize, updateMonitorView, withLayout, withSize } from '@/lib/monitor-view';
 
 /** fitting: the columns that fit, absent before the grid's first measure. columns: the ones drawn. listed: the activities' keys in the sidebar's
  * order, which restaurar gives back. */
@@ -57,6 +63,47 @@ export function OrganizeBar({ fitting, columns, listed }: OrganizeBarProps) {
       </Button>
       <Button type="button" size="xs" className="shrink-0 [-webkit-app-region:no-drag]" onClick={finishOrganizing}>{t('monitor.organize.done')}</Button>
     </>
+  );
+}
+
+const STEPS: Readonly<Partial<Record<string, -1 | 1>>> = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 };
+
+/** The grip at the start of a panel's head. position: from 1. */
+export function OrganizeHandle({ name, position, organize }: { name: string; position: number; organize: PanelOrganize }) {
+  const { total, move } = organize;
+  const onKeyDown = (event: ReactKeyboardEvent): void => {
+    const step = STEPS[event.key];
+    if (step === undefined || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault(); // the grid would scroll
+    move(step);
+  };
+  return (
+    <button
+      type="button" data-organize-focus="" title={t('monitor.organize.moveHint')} aria-label={t('monitor.organize.move', { name, n: position, total })} onKeyDown={onKeyDown}
+      className="-ml-1 flex size-[22px] shrink-0 cursor-grab touch-none items-center justify-center rounded-sm text-muted-foreground hover:text-foreground active:cursor-grabbing"
+    >
+      <GripVerticalIcon aria-hidden="true" className="size-3.5" />
+    </button>
+  );
+}
+
+/** A panel's size, columns × rows. */
+export function SizePicker({ activity, size }: { activity: string; size: PanelSize }) {
+  const options = SIZES.map((value) => ({ value, text: value.replace('x', '×') }));
+  return <Choice label={t('monitor.organize.size')} options={options} picked={size} onPick={(next) => updateMonitorView((view) => withSize(view, activity, next))} />;
+}
+
+/** fixar atividade, the grid's last cell. */
+export function PinCell({ activities, cell, onPicked }: { activities: readonly Activity[]; cell: PanelCell; onPicked(key: string): void }) {
+  return (
+    <div
+      style={{ gridColumn: `${cell.column + 1} / span 1`, gridRow: `${cell.row + 1} / span 1` }}
+      className="flex min-h-0 min-w-0 scroll-m-3 items-start justify-center rounded-lg border border-empty border-dashed pt-4"
+    >
+      <PinPicker activities={activities} onPicked={onPicked}>
+        <Button type="button" size="sm" variant="outline" data-organize-focus=""><PlusIcon aria-hidden="true" />{t('monitor.pinActivity')}</Button>
+      </PinPicker>
+    </div>
   );
 }
 

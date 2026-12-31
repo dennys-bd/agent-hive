@@ -3363,6 +3363,10 @@ const en = {
   'monitor.organize.restore': 'restore',
   'monitor.organize.restoreHint': 'back to the default size and order',
   'monitor.organize.done': 'done',
+  'monitor.organize.move': 'move {name}, {n} of {total}',
+  'monitor.organize.moveHint': 'drag or use the arrows',
+  'monitor.organize.size': 'panel size',
+  'monitor.organize.unpinName': 'unpin {name}',
   'monitor.side.from': 'from the focused panel', // #968
   'monitor.side.fromName': 'from the focused panel · {name}',
   'monitor.side.none': 'no focused panel',
@@ -8065,6 +8069,10 @@ const pt: Record<MessageKey, string> = {
   'monitor.organize.restore': 'restaurar',
   'monitor.organize.restoreHint': 'volta ao tamanho e à ordem padrão',
   'monitor.organize.done': 'concluir',
+  'monitor.organize.move': 'mover {name}, {n} de {total}',
+  'monitor.organize.moveHint': 'arraste ou use as setas',
+  'monitor.organize.size': 'tamanho do painel',
+  'monitor.organize.unpinName': 'desafixar {name}',
   'monitor.side.from': 'do painel em foco', // #968
   'monitor.side.fromName': 'do painel em foco · {name}',
   'monitor.side.none': 'nenhum painel em foco',

@@ -13,7 +13,7 @@ import { type PanelSize, updateMonitorView, withoutPin, withSize } from '@/lib/m
 /** activity: its key. size: its pin's. */
 interface PanelMenuProps { activity: string; name: string; isPinned: boolean; isExpanded: boolean; size: PanelSize; actions: PanelActions }
 
-const SIZES: readonly PanelSize[] = ['1x1', '2x1', '1x2', '2x2'];
+export const SIZES: readonly PanelSize[] = ['1x1', '2x1', '1x2', '2x2'];
 
 // Radix picks the focused item on Enter whatever is held with it, so the panel's keys would run one (#966: they do nothing in the menu)
 const holdModifiedEnter = (event: KeyboardEvent): void => {

@@ -9,6 +9,7 @@ import { type Activity, activityKey } from '@/lib/activities';
 import { isDetached, refreshDetachedTabs, useDetachedTabs } from '@/lib/detached-tabs';
 import { takeKeys, useMonitorFocus } from '@/lib/monitor-focus';
 import type { PanelChip } from '@/lib/monitor-panel';
+import { readIsOrganizing } from '@/lib/monitor-view';
 
 interface TerminalProps { activity: Activity; fontFamily: string; fileLinks: boolean }
 interface PanelTerminalProps extends TerminalProps { chip?: PanelChip; showTask(taskId: string): void }
@@ -79,7 +80,8 @@ export function PanelTerminal({ activity, chip, fontFamily, fileLinks, showTask 
   const box = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const isFocused = focused === key;
-  const grant = useCallback(() => takeKeys(key), [key]);
+  // In organizar the terminals are inert (#967): a request spent on one would be lost, so it waits for the way out
+  const grant = useCallback(() => !readIsOrganizing() && takeKeys(key), [key]);
   // A live terminal takes the keyboard itself, and an unknown body leaves the request for what comes next. A note or a sleeping terminal takes it
   // here, so it is never granted later to a session that wakes
   const holdsKeys = body.kind === 'run' ? body.isAsleep : body.kind !== 'unknown';
@@ -89,7 +91,7 @@ export function PanelTerminal({ activity, chip, fontFamily, fileLinks, showTask 
     (button.current ?? box.current)?.focus();
   }, [keysRequest, holdsKeys, isFocused, grant]);
   return (
-    <div ref={box} tabIndex={holdsKeys ? -1 : undefined} className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-b-[7px] outline-none not-last:rounded-b-none">
+    <div ref={box} tabIndex={holdsKeys ? -1 : undefined} className="flex min-h-0 flex-1 flex-col overflow-hidden outline-none">
       {body.kind === 'none' && <NoOutput />}
       {body.kind === 'noOutput' && <NoOutput hasConversation />}
       {body.kind === 'detached' && <DetachedNote activityKey={key} ptyId={body.ptyId} button={button} />}
