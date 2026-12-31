@@ -9,13 +9,13 @@ import { withColumnWrite } from './column-write.js';
 import { taskId, closeWait, onSource, resolveWorkspace, sourceOf, runningFirst, runTime, sessionsOf, slugFor, slugOwner, slugTakenMessage, withoutEnding } from './tasks.js';
 import { unprioritized } from './priority.js';
 import { isLeaving } from './types.js';
-import { stageWorkerCount, workerCount } from './worker-count.js';
+import { stageWorkerCount, workerCount, workspaceWorkerCount } from './worker-count.js';
 import type { Activity, ActivityRecord, AgentId, SourceAction, Task, Stage, Effect, SessionPolicy, Worker, WorkerEventKind, SpawnRun, State, Status } from './types.js';
 
 // The reducer's building blocks, shared by orchestrator.ts and runs.ts (#283): orchestrator.ts was over 800 lines, and the rules this issue adds
 // live in runs.ts. Every function here is pure and returns new objects.
 
-export { stageWorkerCount, workerCount } from './worker-count.js';
+export { stageWorkerCount, workerCount, workspaceWorkerCount } from './worker-count.js';
 
 export interface Reduced {
   state: State;
@@ -44,6 +44,13 @@ export const hasRoom = (workers: Worker[], limit?: number): boolean => workers.s
 /** Room under the stage's cap (#475): no key in `caps` is no cap. */
 export const stageHasRoom = (state: State, stage: string, caps: Record<string, number>): boolean =>
   !Object.hasOwn(caps, stage) || stageWorkerCount(state, stage) < caps[stage];
+
+/** Room under the cap of the task's workspace (#1401): a task with no workspace, or a workspace with no cap, is held by none. */
+export function workspaceHasRoom(state: State, task: Task): boolean {
+  const workspace = resolveWorkspace(task, state.workspaces, state.sourceWorkspaces, state.tasks);
+  const caps = state.workspaceCaps ?? {};
+  return workspace === undefined || !Object.hasOwn(caps, workspace) || workspaceWorkerCount(state, workspace) < caps[workspace];
+}
 
 export function emptyWorker(): Worker {
   return { id: randomUUID(), status: 'empty' };
