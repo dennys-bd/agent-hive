@@ -2,14 +2,18 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
 import { MachineError } from '../src/machine.js';
 import type { Exec } from '../src/types.js';
 import { STOP_SCRIPT, stopInDistro } from '../src/wsl/distro-stop.js';
+import { stopOnWindows } from '../src/win-stop.js';
 import { fakeMachine } from './fake-machine.js';
-import { ONLY_LINUX } from './posix-only.js';
+import { NO_SH_SCRIPT, ONLY_LINUX } from './posix-only.js';
 import { gone, isAlive } from './process-probe.js';
+import { tempDir } from './temp-dir.js';
 
 const realExec: Exec = promisify(execFile);
 const SHORT_CAP_MS = 20;
@@ -25,7 +29,21 @@ test('a distro that never answers is given up at the cap; the script\'s own fail
   await assert.rejects(stopInDistro({ exec: () => new Promise(() => {}) }, 'P1', SHORT_CAP_MS), { message: `no answer within ${SHORT_CAP_MS} ms` });
   const failing = (err: Error) => ({ exec: async () => { throw err; } });
   await assert.rejects(stopInDistro(failing(new MachineError('Command failed: sh -c found() ...', { code: 1 })), 'P1'), { message: 'some outlived SIGKILL' });
+  await assert.rejects(stopInDistro(failing(new MachineError('Command failed: sh -c found() ...', { code: 127 })), 'P1'), { message: 'the stop script failed with 127' });
   await assert.rejects(stopInDistro(failing(new MachineError('the helper is gone')), 'P1'), { message: 'the helper is gone' });
+});
+
+test('a grep that cannot search for the processes is told, never read as nothing left (#971)', { skip: NO_SH_SCRIPT }, async (t) => {
+  const bin = await tempDir(t, 'no-grep-');
+  await writeFile(join(bin, 'grep'), '#!/bin/sh\nexit 2\n', { mode: 0o755 }); // BusyBox's, which has no -z
+  const failing: Exec = async (file, args) => {
+    const { code } = await new Promise<{ code: unknown }>((resolve) => {
+      execFile(file, args, { env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } }, (err) => resolve({ code: err?.code }));
+    });
+    throw new MachineError('Command failed', { code: typeof code === 'number' ? code : -1 });
+  };
+  await assert.rejects(stopInDistro({ exec: failing }, randomUUID()), { message: 'it has no GNU grep to find them with' });
+  await assert.rejects(stopOnWindows(randomUUID(), failing, '/bin/sh'), { message: /the listing failed/ });
 });
 
 const ended = new Set<number>(); // proved gone: their numbers may be another process's by the cleanup

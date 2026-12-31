@@ -51,7 +51,8 @@ export async function killTree(pid: number | undefined, platform: NodeJS.Platfor
 
 /** Ends `pid`'s tree as a stop does (#971): off win32 a hangup to its group, then SIGKILL to what is still there after STOP_GRACE_MS, which
  *  reaches a `nohup` child too. The group's number cannot be reused while a member lives. win32 has no gentle equivalent: killTree. Never
- *  rejects. Known limit: a child that left the group (`setsid`) is not reached. */
+ *  rejects. Known limits: a child that left the group (`setsid`) is not reached, and one of another user (`sudo`) cannot
+ *  be signalled, which reads as gone. */
 export async function stopTree(pid: number | undefined, platform: NodeJS.Platform, exec: Exec = hiddenExec): Promise<void> {
   if (!isKillable(pid)) return;
   if (platform === 'win32') return killTree(pid, platform, exec);

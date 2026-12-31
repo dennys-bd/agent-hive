@@ -3,11 +3,15 @@
 import { type Machine, MachineError } from '../machine.js';
 
 export const DISTRO_STOP_CAP_MS = 5_000;
-const LEFT_OVER_EXIT = 1; // the script's own: something is still alive after its last SIGKILL
+// The script's own exits. NO_TOOLS_EXIT: no grep that reads /proc's NUL-separated lines (BusyBox's), whose empty answer would read as nothing left
+const LEFT_OVER_EXIT = 1;
+const NO_TOOLS_EXIT = 2;
+const REASONS: Readonly<Record<string, string>> = { [LEFT_OVER_EXIT]: 'some outlived SIGKILL', [NO_TOOLS_EXIT]: 'it has no GNU grep to find them with' };
 
 /** $1 is the pty id. A hangup to all of them, up to 2 s to end by themselves, then SIGKILL in up to five passes, which catch a child started
  *  during a search. $p is unquoted on purpose: a list of pids. No backslash: Git for Windows' sh.exe collapses a doubled one. */
-export const STOP_SCRIPT = `found() { p=$(grep -lzxF "HIVE_PTY_ID=$1" /proc/[0-9]*/environ 2>/dev/null | cut -d/ -f3); [ -n "$p" ]; }
+export const STOP_SCRIPT = `printf x | grep -qzxF x 2>/dev/null && command -v cut >/dev/null || exit ${NO_TOOLS_EXIT}
+found() { p=$(grep -lzxF "HIVE_PTY_ID=$1" /proc/[0-9]*/environ 2>/dev/null | cut -d/ -f3); [ -n "$p" ]; }
 found "$1" || exit 0
 kill -HUP $p 2>/dev/null
 n=0
@@ -27,7 +31,7 @@ export async function stopInDistro(machine: Pick<Machine, 'exec'>, ptyId: string
     await Promise.race([machine.exec('sh', ['-c', STOP_SCRIPT, 'sh', ptyId]), cap]);
   } catch (err) {
     // execFile's message is the whole script, which says nothing on the error bar
-    if (err instanceof MachineError && err.code === LEFT_OVER_EXIT) throw new Error('some outlived SIGKILL', { cause: err });
+    if (err instanceof MachineError && typeof err.code === 'number') throw new Error(REASONS[err.code] ?? `the stop script failed with ${err.code}`, { cause: err });
     throw err;
   } finally {
     clearTimeout(timer);
