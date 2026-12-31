@@ -1623,6 +1623,11 @@ export interface AffectedWorkspace { workspace: string; reach: { kind: 'commands
 /** An item as the page reads it. today: absent when there is no value. refusal: the save's own words; absent = valid. */
 export type ShownItem = ProposalItem & { today?: ProposalItem['value']; refusal?: string; isOutOfDate: boolean; affects: AffectedWorkspace[] };
 export interface ShownProposal { id: string; at: string; session: ProposalSession; items: ShownItem[] }
+/** A workspace's proposal in the list of all (#1408): it counts, and never checks an item. Neither key: a quiet workspace. left: items not applied yet. */
+export interface ProposalSummary {
+  workspace: string; asked?: ProposalAsked;
+  proposal?: { id: string; at: string; session: ProposalSession; left: number; applied: number };
+}
 
 /** One line of a command (#755): the workspace it runs in, by its comb.workspaces name, or null for every workspace with no line of its own. */
 export interface CommandImpl {
