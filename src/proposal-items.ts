@@ -42,6 +42,10 @@ export const PROPOSED_ITEM = z.discriminatedUnion('kind', [
   SCHEMAS.setup, SCHEMAS.teardown, SCHEMAS.setupTimeout, SCHEMAS.teardownTimeout, SCHEMAS.baseBranch, SCHEMAS.nestedRepo, SCHEMAS.variable,
 ]);
 
+const { $schema: _dialect, ...itemsSchema } = z.toJSONSchema(z.array(PROPOSED_ITEM).min(1).max(ITEMS_MAX), { io: 'input' });
+/** What hive_propose publishes as its list's shape (#1407). It checks nothing: parseItems does, with the item's index in its words. */
+export const ITEMS_SCHEMA = itemsSchema;
+
 const KEPT = { id: z.string().min(1), applied: z.boolean() };
 const KEPT_TEXT = { ...KEPT, was: z.string().optional() }; // the plain type: a config may hold a text the item's schema refuses (`setup: ""`)
 /** An item as the store keeps it. */
@@ -162,3 +166,6 @@ export function affectsOf(config: Config, workspace: string, item: ProposedItem)
 /** A sent item as the Hive keeps it. The cast: `was` is the item's own kind's value, a link the union loses. */
 export const stampItem = (item: ProposedItem, id: string, was: ProposedItem['value'] | undefined): ProposalItem =>
   ({ ...item, id, ...(was === undefined ? {} : { was }), applied: false }) as ProposalItem;
+
+/** A kept item back in the shape a session sends (#1407), whose schema refuses what the Hive stamped. */
+export const sentItem = ({ id: _id, was: _was, applied: _applied, ...item }: ProposalItem): ProposedItem => item;

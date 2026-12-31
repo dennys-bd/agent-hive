@@ -1,14 +1,15 @@
-// The tools the Hive's config may turn off (#333): hive_create_task, hive_remember, hive_recall, hive_revise, hive_forget (#683), hive_task, hive_update (F5F62API-3), and the benchmark's three (#478). Registered per request, only those mcp.off leaves on.
+// The tools the Hive's config may turn off (#333): hive_create_task, hive_remember, hive_recall, hive_revise, hive_forget (#683), hive_task, hive_update (F5F62API-3), hive_settings and hive_propose (#1407), and the benchmark's three (#478). Registered per request, only those mcp.off leaves on.
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { localWorkspaceOf, taskOfWorker } from './activities.js';
-import { taskWorkspace, workspaceByName } from './config.js';
+import { taskOfWorker } from './activities.js';
 import { createTask } from './create-task.js';
 import { correlationOf } from './fact-derive.js';
 import type { Correlation } from './facts.js';
 import { forgetRefusal, isMemoryRefusal, lessonRefusal, memoryCounts, recalledOf, revisionRefusal, unknownMemoryMessage, withEntry, withForgotten, withRevision, withUse } from './memory.js';
 import { registerBenchmarkDraftTool, registerBenchmarkGetTool, registerBenchmarkListTool } from './mcp-benchmark.js';
+import { callerOf } from './mcp-caller.js';
 import { livePtyId, type McpDeps, OK, recorded, refuse, reply, UNKNOWN_WORKER_MESSAGE } from './mcp-kit.js';
+import { registerProposeTool, registerSettingsTool } from './mcp-proposal.js';
 import { readTaskAnswer } from './mcp-task.js';
 import { MEMORY_KINDS, type MemoryOrigin, type MemoryUse, OPTIONAL_TOOLS, type OptionalTool, PROGRESS_TEXT_MAX, type WorkerProgress } from './types.js';
 
@@ -36,22 +37,14 @@ function registerCreateTaskTool(server: McpServer, deps: McpDeps, header: string
  * stage only for a stage run, 'local' for a local session) and the ids its records join by. */
 export interface MemoryCaller { workspace: string; cap: number; origin: Exclude<MemoryOrigin, 'user'>; correlation: Correlation }
 
-// None for an unknown worker, a task whose workspace no longer resolves or a local activity whose workspace a save removed: the tools answer
-// unknown_worker
 export function memoryCaller(deps: McpDeps, header: string | undefined): MemoryCaller | undefined {
-  const ptyId = livePtyId(deps, header);
-  const current = deps.live();
-  const worker = ptyId === undefined ? undefined : current?.state.workers.find((s) => s.runId === ptyId);
-  if (!current || !worker) return undefined;
-  const correlation = correlationOf(current.state, worker);
-  const task = taskOfWorker(current.state, worker);
-  if (!task) {
-    // #256: a local session's lessons are its activity's workspace's, under that workspace's cap
-    const local = workspaceByName(current.config, localWorkspaceOf(worker.activityId ?? ''));
-    return local ? { workspace: local.name, cap: local.memoryCap, origin: 'local', correlation } : undefined;
-  }
-  const workspace = taskWorkspace(current.config, task);
-  if (!workspace) return undefined;
+  const caller = callerOf(deps, header);
+  if (!caller) return undefined;
+  const { state, worker, workspace } = caller;
+  const correlation = correlationOf(state, worker);
+  const task = taskOfWorker(state, worker);
+  // #256: a local session's lessons are its activity's workspace's, under that workspace's cap
+  if (!task) return { workspace: workspace.name, cap: workspace.memoryCap, origin: 'local', correlation };
   const stage = worker.freeSession ? {} : { stage: task.stage };
   return { workspace: workspace.name, cap: workspace.memoryCap, origin: { task: task.item.id, ...stage }, correlation };
 }
@@ -181,6 +174,7 @@ function registerUpdateTool(server: McpServer, deps: McpDeps, header: string | u
 
 const REGISTER: Record<OptionalTool, Register> = {
   hive_remember: registerRememberTool, hive_recall: registerRecallTool, hive_revise: registerReviseTool, hive_forget: registerForgetTool, hive_create_task: registerCreateTaskTool, hive_task: registerTaskTool, hive_update: registerUpdateTool,
+  hive_settings: registerSettingsTool, hive_propose: registerProposeTool, // #1407
   benchmark_list: registerBenchmarkListTool, benchmark_get: registerBenchmarkGetTool, benchmark_draft: registerBenchmarkDraftTool, // #478
 };
 

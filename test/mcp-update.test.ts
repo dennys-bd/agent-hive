@@ -45,7 +45,7 @@ async function harness(t: TestContext, state: State, off: OptionalTool[] = [], p
     machineFor: () => fakeMachine(), live: () => ({ state, config: configWith(off), sources: new Map() }), poll: async () => undefined,
     dispatch: async (event) => { events.push(event); return []; },
     canClose: () => false, relate: unused, canRelate: () => false, facts, memory: { read: unused, update: unused },
-    reviews: { read: unused, update: unused }, notifyReview: () => undefined, localReviews: { read: unused, update: unused }, notifyLocalReview: () => undefined, benchmark: { draft: unused },
+    reviews: { read: unused, update: unused }, notifyReview: () => undefined, localReviews: { read: unused, update: unused }, notifyLocalReview: () => undefined, benchmark: { draft: unused }, proposals: { read: unused, save: unused }, hiveVariables: [],
   });
   const http = app.listen(0);
   t.after(() => http.close());

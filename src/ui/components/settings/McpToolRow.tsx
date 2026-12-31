@@ -14,6 +14,7 @@ const DESCRIPTION: Record<LockedTool | OptionalTool, MessageKey> = {
   hive_pr: 'settings.mcp.tool.hive_pr', hive_reply: 'settings.mcp.tool.hive_reply', hive_handoff: 'settings.mcp.tool.hive_handoff',
   hive_remember: 'settings.mcp.tool.hive_remember', hive_recall: 'settings.mcp.tool.hive_recall',
   hive_revise: 'settings.mcp.tool.hive_revise', hive_forget: 'settings.mcp.tool.hive_forget', hive_create_task: 'settings.mcp.tool.hive_create_task', hive_task: 'settings.mcp.tool.hive_task', hive_update: 'settings.mcp.tool.hive_update',
+  hive_settings: 'settings.mcp.tool.hive_settings', hive_propose: 'settings.mcp.tool.hive_propose',
   benchmark_list: 'settings.mcp.tool.benchmark_list', benchmark_get: 'settings.mcp.tool.benchmark_get', benchmark_draft: 'settings.mcp.tool.benchmark_draft',
 };
 const LOCK_REASON: Record<LockedTool, MessageKey> = {
@@ -21,10 +22,11 @@ const LOCK_REASON: Record<LockedTool, MessageKey> = {
   hive_pr: 'settings.mcp.locked.hive_pr', hive_reply: 'settings.mcp.locked.hive_reply', hive_handoff: 'settings.mcp.locked.hive_handoff'
 };
 // What a tool turned off drops: a fixed count per tool, the passages src/protocol.ts gives it (REMEMBER_LINE, TASK_LINE, UPDATE_LINE, the memory section, which hive_recall off drops whole, #681, and its correcting line, which names only the tools of hive_revise and hive_forget that are on, #683);
-// hive_create_task and the benchmark's three have none. #336 makes the protocol drop them
+// hive_create_task, hive_settings, hive_propose and the benchmark's three have none. #336 makes the protocol drop them
 const EFFECT: Record<OptionalTool, MessageKey> = {
   hive_remember: 'settings.mcp.effect.passage', hive_recall: 'settings.mcp.effect.passage',
   hive_revise: 'settings.mcp.effect.passage', hive_forget: 'settings.mcp.effect.passage', hive_create_task: 'settings.mcp.effect.off', hive_task: 'settings.mcp.effect.passage', hive_update: 'settings.mcp.effect.passage',
+  hive_settings: 'settings.mcp.effect.off', hive_propose: 'settings.mcp.effect.off',
   benchmark_list: 'settings.mcp.effect.off', benchmark_get: 'settings.mcp.effect.off', benchmark_draft: 'settings.mcp.effect.off',
 };
 
