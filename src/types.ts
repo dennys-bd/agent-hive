@@ -1583,6 +1583,47 @@ export interface PrReviewFile { reviewed: { path: string; hash: string }[]; draf
 /** The longest review summary or general comment of a PR (#592, #758): GitHub's own body limit. Comments and replies take REVIEW_TEXT_MAX. */
 export const PR_BODY_MAX = 65_536;
 
+/** What each kind of a proposal's item names and proposes (#1405). The Hive-wide kinds' values are #1406's to narrow. */
+export interface ProposalItems {
+  setup: { value: string };
+  teardown: { value: string };
+  setupTimeout: { value: string };
+  teardownTimeout: { value: string };
+  baseBranch: { value: string };
+  nestedRepo: { value: string }; // one path added
+  variable: { name: string; value: VariableValue };
+  command: { name: string; value: ProposedCommand };
+  semaphore: { name: string; value: ProposedSemaphore };
+  formatter: { language: LanguageId; tool: FormatterId; value: ProposedTool };
+  checker: { language: LanguageId; tool: CheckerId; value: ProposedTool };
+  languageServer: { language: LanguageId; value: { here: boolean } };
+}
+export type ProposalKind = keyof ProposalItems;
+/** This workspace's line; semaphore names one, newSemaphore creates it with the item. menu and timeout are a new command's. */
+export interface ProposedCommand { command: string; semaphore?: string; newSemaphore?: Omit<CommandSemaphore, 'name'>; menu?: boolean; timeout?: string }
+export interface ProposedSemaphore { limit?: number; reservation?: string }
+/** here: whether this workspace is in the tool's scope. */
+export interface ProposedTool { enabled?: boolean; args?: string[]; here?: boolean }
+export interface ProposalReason { text: string; source: { file: string } | 'session' } // 'session': answered in the session
+/** An item as a session sends it. */
+export type ProposedItemOf<K extends ProposalKind> = { kind: K; reason: ProposalReason } & ProposalItems[K];
+export type ProposedItem = { [K in ProposalKind]: ProposedItemOf<K> }[ProposalKind];
+/** An item as the Hive keeps it. was: the value when it was saved; absent when there was none. */
+export type ProposalItemOf<K extends ProposalKind> = ProposedItemOf<K> & { id: string; was?: ProposalItems[K]['value']; applied: boolean };
+export type ProposalItem = { [K in ProposalKind]: ProposalItemOf<K> }[ProposalKind];
+export interface ProposalSession { runId: string; activityId: string; agent: AgentId; sessionId?: string }
+/** The settings changes one session suggests for one workspace (#1405). at: ISO. */
+export interface WorkspaceProposal { id: string; at: string; session: ProposalSession; items: ProposalItem[] }
+/** The session the workspace's row started, until a proposal is saved. */
+export interface ProposalAsked { at: string; session: ProposalSession }
+/** <home>/proposals/<workspace>.json, outside State and the reducer. {}: a quiet workspace. */
+export interface ProposalFile { asked?: ProposalAsked; proposal?: WorkspaceProposal }
+/** Another workspace an item changes, and what of it. */
+export interface AffectedWorkspace { workspace: string; reach: { kind: 'commands'; names: string[] } | { kind: 'scope' } }
+/** An item as the page reads it. today: absent when there is no value. refusal: the save's own words; absent = valid. */
+export type ShownItem = ProposalItem & { today?: ProposalItem['value']; refusal?: string; isOutOfDate: boolean; affects: AffectedWorkspace[] };
+export interface ShownProposal { id: string; at: string; session: ProposalSession; items: ShownItem[] }
+
 /** One line of a command (#755): the workspace it runs in, by its comb.workspaces name, or null for every workspace with no line of its own. */
 export interface CommandImpl {
   workspace: string | null;
