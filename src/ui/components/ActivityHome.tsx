@@ -13,7 +13,6 @@ import { type MessageKey, t } from '@/i18n';
 import type { Activity, LocalActivity } from '@/lib/activities';
 import { type HomeSession, homeSessions, homeTerminals } from '@/lib/activity-home';
 import { keptRef } from '@/lib/copy-targets';
-import { runShortcut } from '@/lib/dock-layout';
 import { useIsFresh } from '@/lib/new-workspace';
 
 const MUTED = 'text-muted-foreground text-xs';
@@ -21,7 +20,7 @@ const ROW = 'flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-md 
 const ACTION = buttonVariants({ variant: 'outline', size: 'xs' });
 const SESSION_ACTION: Record<HomeSession['action'], MessageKey> = { open: 'home.open', continue: 'session.continue' };
 
-interface ActivityHomeProps { activity: Activity; onOpenRun(ptyId: string): void }
+interface ActivityHomeProps { activity: Activity; onOpenRun(ptyId: string): void; onNewActivity?(workspace: string): void }
 interface RowProps { mark: ReactNode; name: string; title?: string; meta?: string; status?: ReactNode; action: string; onRun(): void }
 
 // One row (#759): its mark in a fixed 14px slot (so names align, an agent with no logo included), its name, its meta, its status and its
@@ -132,16 +131,18 @@ function NewRunRow({ activity }: { activity: Activity }) {
 }
 
 // A workspace the Hive just created (#1400): a first activity, then a session on the folder
-function FreshHome({ activity }: { activity: LocalActivity }) {
+function FreshHome({ activity, onNewActivity }: { activity: LocalActivity; onNewActivity?(workspace: string): void }) {
   return (
     <>
       <div className="flex flex-col gap-2">
         <h2 className="font-semibold text-lg leading-none">{t('activityHome.fresh.title', { workspace: activity.workspace })}</h2>
         <p className="text-pretty text-[13px] text-muted-foreground">{t('activityHome.fresh.text')}</p>
       </div>
-      <div className="flex">
-        <Button type="button" size="sm" onClick={() => runShortcut('newActivity')}>{t('home.newActivity')}<ButtonKeyHint id="newActivity" /></Button>
-      </div>
+      {onNewActivity && (
+        <div className="flex">
+          <Button type="button" size="sm" onClick={() => onNewActivity(activity.workspace)}>{t('home.newActivity')}<ButtonKeyHint id="newActivity" /></Button>
+        </div>
+      )}
       <NewRunRow activity={activity} />
     </>
   );
@@ -149,12 +150,12 @@ function FreshHome({ activity }: { activity: LocalActivity }) {
 
 /** The picked activity's center with no tab open (#759), shaped like the global home (redesign 08): a title and a subtitle saying that
  * closing a tab left the session alive, the activity's sessions and kept terminals with an action each, and the + menu's ways to start a run. */
-export function ActivityHome({ activity, onOpenRun }: ActivityHomeProps) {
+export function ActivityHome({ activity, onOpenRun, onNewActivity }: ActivityHomeProps) {
   const isFresh = useIsFresh(activity.activity.workspace ?? '');
   return (
     <section aria-label={t('center.empty')} className="flex min-h-0 min-w-0 flex-1 justify-center overflow-y-auto bg-background px-12 py-16">
       <div className="flex w-full max-w-[520px] flex-col gap-7">
-        {isFresh && activity.kind === 'local' ? <FreshHome activity={activity} /> : (
+        {isFresh && activity.kind === 'local' ? <FreshHome activity={activity} onNewActivity={onNewActivity} /> : (
           <>
             <div className="flex flex-col gap-2">
               <h2 className="font-semibold text-lg leading-none">{t('center.empty')}</h2>

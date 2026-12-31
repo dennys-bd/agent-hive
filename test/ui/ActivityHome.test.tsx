@@ -5,13 +5,11 @@ import { ActivityHome } from '@/components/ActivityHome';
 import { DiffOpenerContext, RunOpenerContext } from '@/components/terminal-tabs';
 import { setLanguage, statusText } from '@/i18n';
 import type { Activity, LocalActivity, TaskActivity } from '@/lib/activities';
-import { runShortcut } from '@/lib/dock-layout';
 import { forgetFresh, openNewWorkspace, resetNewWorkspace, startCreation } from '@/lib/new-workspace';
 import type { LiveRun } from '../../src/task-runs';
 import type { Activity as LiveActivity, Session, Task } from '../../src/types';
 import { localPairOf, taskPairOf } from '../fixtures/work';
 
-vi.mock('@/lib/dock-layout', async (load) => ({ ...(await load<typeof import('@/lib/dock-layout')>()), runShortcut: vi.fn() }));
 
 const NOW = new Date(2026, 9, 6, 12, 0).getTime();
 const at = (day: number, hour: number, minute = 0): string => new Date(2026, 9, day, hour, minute).toISOString();
@@ -35,9 +33,10 @@ const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => new Response
 const openRun = vi.fn();
 const openDiff = vi.fn();
 const onOpenRun = vi.fn();
+const onNewActivity = vi.fn();
 const view = (activity: Activity) => (
   <RunOpenerContext.Provider value={openRun}>
-    <DiffOpenerContext.Provider value={openDiff}><ActivityHome activity={activity} onOpenRun={onOpenRun} /></DiffOpenerContext.Provider>
+    <DiffOpenerContext.Provider value={openDiff}><ActivityHome activity={activity} onOpenRun={onOpenRun} onNewActivity={onNewActivity} /></DiffOpenerContext.Provider>
   </RunOpenerContext.Provider>
 );
 const rowsOf = (block: string): HTMLElement[] => within(screen.getByRole('region', { name: block })).getAllByRole('button');
@@ -48,7 +47,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] }); // the meta's HH:MM reads today against the clock; the timers user-event waits on stay real
   vi.setSystemTime(NOW);
   vi.stubGlobal('fetch', fetchMock);
-  for (const mock of [fetchMock, openRun, openDiff, onOpenRun]) mock.mockClear();
+  for (const mock of [fetchMock, openRun, openDiff, onOpenRun, onNewActivity]) mock.mockClear();
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -174,7 +173,7 @@ test('a workspace created here starts with its first activity, then a session on
   const [first] = screen.getAllByRole('button');
   expect(first?.textContent).toMatch(/^nova atividade(?!…)/);
   await user.click(first as HTMLElement);
-  expect(runShortcut).toHaveBeenCalledWith('newActivity');
+  expect(onNewActivity).toHaveBeenCalledWith('api');
   expect(within(newRun('api')).getByRole('button', { name: 'terminal' })).toBeEnabled();
   act(() => { forgetFresh('api'); });
   expect(screen.getByRole('heading', { name: 'Nenhuma aba aberta' })).toBeInTheDocument();
