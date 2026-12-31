@@ -48,6 +48,12 @@ test('loadState never reads a saved workspaceMachines: the config seeds it on bo
   assert.deepEqual((await loadState(dir)).workspaceMachines, {});
 });
 
+test('loadState never reads a saved workspaceCaps: the config seeds it on boot and on every save (#1401)', async (t) => {
+  const dir = await tempDir(t, '');
+  await writeFile(join(dir, 'state.json'), JSON.stringify({ tasks: [], workspaceCaps: { hive: 0 } }));
+  assert.deepEqual((await loadState(dir)).workspaceCaps, {});
+});
+
 test('loadState reads the saved maxConcurrent, and a file without one gets MAX_CONCURRENT_DEFAULT free workers (#727)', async (t) => {
   const dir = await tempDir(t, '');
   await writeFile(join(dir, 'state.json'), JSON.stringify({ signal: 'red', tasks: [] }));

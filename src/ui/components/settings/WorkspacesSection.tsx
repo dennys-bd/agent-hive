@@ -25,7 +25,7 @@ function workspaceEntries(row: SettingsDraft['workspaces'][number], i: number): 
   const name = named(row.name, { key: 'settings.workspaces.card', vars: { n: i + 1 } });
   const path = ['settings.section.workspaces', name] as const;
   const labels = [
-    'settings.workspaces.color', 'settings.workspaces.name', 'settings.workspaces.path', 'settings.fork.group', 'settings.fork.isFork',
+    'settings.workspaces.color', 'settings.workspaces.name', 'settings.workspaces.path', 'settings.workspaces.maxWorkers', 'settings.fork.group', 'settings.fork.isFork',
     ...(row.fork ? (['settings.fork.remote', 'settings.fork.pr'] as const) : []),
     ...(row.fork && row.fork.pr !== 'original' ? (['settings.fork.sync'] as const) : []),
     'settings.nested.group', 'settings.workspaces.setup', 'settings.workspaces.teardown', 'settings.workspaces.benchmarkPrIn', 'settings.env.group', 'settings.memory.group',

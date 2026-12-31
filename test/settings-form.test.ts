@@ -84,7 +84,7 @@ const withoutId = <T extends { id: string }>(draft: T): Omit<T, 'id'> => {
   const { id: _id, ...rest } = draft;
   return rest;
 };
-const NO_SETUP = { setup: '', setupTimeout: '', teardown: '', teardownTimeout: '', fork: null, baseBranch: '', memoryCap: '4000', benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)', nestedRepos: [], notNestedRepos: [] }; // a workspace row's worktree setup and teardown fields (#299, #654), empty
+const NO_SETUP = { setup: '', setupTimeout: '', teardown: '', teardownTimeout: '', fork: null, baseBranch: '', maxWorkers: '', memoryCap: '4000', benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)', nestedRepos: [], notNestedRepos: [] }; // a workspace row's worktree setup and teardown fields (#299, #654), empty
 
 test('draftFrom fills every field as strings from a github config, and defaults an empty setup', () => {
   const github = draftFrom(info(CONFIG));
@@ -551,7 +551,7 @@ test('a renamed source row (#278): savedName holds the loaded name, the body sen
 test('a workspace row carries its worktree setup as typed and its timeout per step as a timeout text; a blank field sends no key (#299, #511)', () => {
   const setup = 'COPY .env\nRUN pnpm install\n';
   const saved = draftFrom(info({ ...CONFIG, comb: { ...CONFIG.comb, workspaces: [{ name: 'hive', path: '/repo', env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)', setup, setupTimeout: '5m' }] } }));
-  assert.deepEqual(saved.workspaces.map(withoutId), [{ name: 'hive', savedName: 'hive', path: '/repo', env: [], setup, setupTimeout: '5m', teardown: '', teardownTimeout: '', fork: null, baseBranch: '', memoryCap: '4000', benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)', nestedRepos: [], notNestedRepos: [] }]);
+  assert.deepEqual(saved.workspaces.map(withoutId), [{ name: 'hive', savedName: 'hive', path: '/repo', env: [], setup, setupTimeout: '5m', teardown: '', teardownTimeout: '', fork: null, baseBranch: '', maxWorkers: '', memoryCap: '4000', benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)', nestedRepos: [], notNestedRepos: [] }]);
   assert.deepEqual(toSettingsBody({ ...saved, workspaces: [{ ...saved.workspaces[0], setupTimeout: ' 10m ' }] }).workspaces, [{ name: 'hive', path: '/repo', env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)', setup, setupTimeout: '10m' }], 'as typed: the line numbers the server names are the textarea\'s');
   assert.deepEqual(toSettingsBody({ ...saved, workspaces: [{ ...saved.workspaces[0], setup: ' \n ', setupTimeout: '' }] }).workspaces, [{ name: 'hive', path: '/repo', env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' }]);
 });
@@ -704,6 +704,27 @@ test('a workspace row carries its machine as the config holds it and always send
   assert.equal(saved.workspaces[0].machine, 'wsl:X');
   assert.equal(toSettingsBody(saved).workspaces[0].machine, 'wsl:X');
   assert.equal(toSettingsBody({ ...saved, workspaces: [...saved.workspaces, { ...emptyWorkspace(saved.workspaces), name: 'site', path: '/site' }] }).workspaces[1].machine, 'local');
+});
+
+test('a workspace row keeps its maxWorkers through a load and a save: 0 as 0, a number, and no key for an empty field (#1401)', () => {
+  const [workspace] = CONFIG.comb.workspaces;
+  const saved = (maxWorkers?: number) => draftFrom(info({ ...CONFIG, comb: { ...CONFIG.comb, workspaces: [{ ...workspace, ...(maxWorkers === undefined ? {} : { maxWorkers }) }] } }));
+  assert.deepEqual([saved(0), saved(3), saved()].map((d) => d.workspaces[0].maxWorkers), ['0', '3', '']);
+  assert.deepEqual([saved(0), saved(3)].map((d) => toSettingsBody(d).workspaces[0].maxWorkers), [0, 3]);
+  assert.equal('maxWorkers' in toSettingsBody(saved()).workspaces[0], false);
+  const emptied = saved(3);
+  assert.equal('maxWorkers' in toSettingsBody({ ...emptied, workspaces: [{ ...emptied.workspaces[0], maxWorkers: ' ' }] }).workspaces[0], false, 'emptying it clears the cap');
+});
+
+test('a maxWorkers that is not a whole number of 0 or more stops the save on workspaces, naming the workspace (#1401)', (ctx) => {
+  ctx.after(() => setLanguage('en'));
+  const draft = draftFrom(info(CONFIG));
+  const typed = (maxWorkers: string) => validateSettings({ ...draft, workspaces: [{ ...draft.workspaces[0], maxWorkers }] });
+  for (const ok of ['', '0', '12']) assert.equal(typed(ok), undefined, ok);
+  for (const [language, message] of [['en', 'workspace hive: max. workers must be a whole number of 0 or more'], ['pt', 'workspace hive: máx. de workers precisa ser um número inteiro a partir de 0']] as const) {
+    setLanguage(language);
+    for (const bad of ['-1', '1.5', '2e']) assert.deepEqual(typed(bad), { section: 'workspaces', message }, bad);
+  }
 });
 
 test('a WSL UNC folder the rule has not placed is sent with no machine, a proposed one included (#1327)', () => {

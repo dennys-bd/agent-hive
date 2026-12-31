@@ -1027,6 +1027,7 @@ export interface State {
   sourceWorkspaces: Record<string, string>; // source name → its default workspace (#179, #180), from the config on boot and on every save
   workspaceColors: Record<string, string>; // #78: the Comb's workspace colours by name, from the config like workspaces; never from state.json
   workspaceMachines: Record<string, MachineId>; // #931: workspace name -> its machine, only for workspaces not on 'local'; from the config like workspaceColors; never from state.json
+  workspaceCaps?: Record<string, number>; // #1401: workspace name -> its maxWorkers, only the capped ones; from the config on boot and on every save, never from state.json; optional for the reason readBeforeStart is, absent = no caps
   commands: Record<string, string[]>; // workspace name → the names of the run commands enabled in it (#300, #511), from the config on boot and on every save: what the menu and the panel list; never the lines nor the env
   syncs: Record<string, SourceSync>; // each source's sync by name (#180), keys from the config on boot and on every save (setSources); its poll time, quota and last failure
   trees: Record<string, SourceTree>; // #1213: each source's tree members by name, as its last poll found them; display only
@@ -1808,6 +1809,7 @@ export interface Workspace {
   copyDocuments: boolean; // #1262: required; whether the task's briefs and handoffs are copied to comments on its item in the source
   variables: Record<string, VariableValue>; // #621: required; the workspace's template variables, set once; a template's own workspaces: entry overrides one (decision 3); {} = none
   baseBranch?: string; // #854: this workspace's base branch, over config.baseBranch; absent = the general default
+  maxWorkers?: number; // #1401: at most this many workers at once on its tasks; 0 pauses its automation; absent = none of its own
   setup?: string; // the worktree setup (#299): COPY / RUN / LOAD lines, run once in each new worktree; absent = none
   setupTimeout?: string; // #511: per RUN step, a TIMEOUT text ("5m"); absent = no limit
   teardown?: string; // the worktree teardown (#654): COPY / RUN / LOAD / DEL lines, run in the worktree before the Hive removes it; absent = none
@@ -2095,7 +2097,7 @@ export type HiveEvent =
   | { type: 'setKeepAwake'; on: boolean } // the footer's keep-awake toggle, or the daemon clearing it after the holder failed (#226)
   | { type: 'tick' } // the server's poll timer while shutdown-when-done is armed (#233): the reducer's final step reads the clock
   | { type: 'setStages'; flows: Flow[]; moves?: Record<string, string> } // moves (#368): a stage this save removes → the new stage its tasks go to; absent = destinationOf's own rule. #134: the transitions travel with the stages; #564: in their flows, the reducer derives the flattened pair
-  | { type: 'setWorkspaces'; workspaces: string[]; sourceWorkspaces: Record<string, string>; commands: Record<string, string[]>; workspaceColors: Record<string, string>; workspaceMachines: Record<string, MachineId>; readBeforeStart?: string[]; end?: FlowEnd } // like setStages: what the reducer resolves workspaces against (#179), and each workspace's command names (#300) and colour (#78), and machine (#931)
+  | { type: 'setWorkspaces'; workspaces: string[]; sourceWorkspaces: Record<string, string>; commands: Record<string, string[]>; workspaceColors: Record<string, string>; workspaceMachines: Record<string, MachineId>; workspaceCaps?: Record<string, number>; readBeforeStart?: string[]; end?: FlowEnd } // like setStages: what the reducer resolves workspaces against (#179), and each workspace's command names (#300) and colour (#78), and machine (#931), and cap (#1401)
   | { type: 'setWorkspace'; taskId: string; workspace: string } // right-click › Workspace (#179)
   | { type: 'rateLimits'; agent: AgentId; ptyId?: string; rateLimits: RateLimits; replace?: boolean; account?: string } // account: the run's account for its agent's provider (#953), absent for the machine's login, the Hive's own reading and a pty with no entry; a Claude reading counts only on the selected account (#957). agent: whose plan (#929); no ptyId: the Hive's own reading; replace: the header's refresh, taken as read
   | { type: 'setAccounts'; accounts: AccountsConfig } // #957: from the config at boot and on a save that changed it
@@ -2460,6 +2462,7 @@ export type StartHold =
   | { kind: 'blocked' }
   | { kind: 'delay'; dueAt?: string } // ISO; absent until a poll stamps enteredAt
   | { kind: 'stageLimit'; used: number; ahead: number; limit: number } // ahead: earlier picks that will run in the stage
+  | { kind: 'workspaceLimit'; workspace: string; used: number; ahead: number; limit: number } // #1401; ahead: earlier picks that will run in the workspace
   | { kind: 'signal'; effect: 'noNewTasks' | 'newTasksFromTree' | 'noResume' }
   | { kind: 'budget'; window: 'hour' | 'day'; used: number; limit: number }
   | { kind: 'workerLimit' }; // the limit in force is 0

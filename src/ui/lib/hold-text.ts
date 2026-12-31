@@ -37,6 +37,10 @@ function stageLimitText({ used, ahead, limit }: Extract<StartHold, { kind: 'stag
   );
 }
 
+// No rule lowers a workspace's limit (#1401), so it never says what the usual one is
+const workspaceLimitText = ({ workspace, used, ahead, limit }: Extract<StartHold, { kind: 'workspaceLimit' }>): string =>
+  joined(t('hold.workspaceLimit', { workspace, used, limit }), ahead === 0 ? undefined : tPlural('hold.ahead', ahead, { n: ahead }));
+
 // The row of the signal in force (#727): one that starts and resumes nothing says so once, whatever the task is
 function signalText({ effect }: Extract<StartHold, { kind: 'signal' }>, { state, limits: { signal } }: HoldScope): string {
   const row = behaviourOf(signal, state.signals);
@@ -51,6 +55,7 @@ export function holdText(hold: Exclude<StartHold, { kind: 'blocked' }>, scope: H
     case 'noWorkspace': return t('hold.noWorkspace');
     case 'delay': return delayText(hold, scope);
     case 'stageLimit': return stageLimitText(hold, scope);
+    case 'workspaceLimit': return workspaceLimitText(hold);
     case 'signal': return signalText(hold, scope);
     case 'budget': return t(`hold.budget.${hold.window}`, { used: fmt(hold.used), limit: fmt(hold.limit) });
     case 'workerLimit': return joined(t('hold.workerLimit'), lowered(state, state.maxConcurrent, 0, limits.capRules));

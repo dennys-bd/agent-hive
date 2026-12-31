@@ -2,33 +2,56 @@
 // fill's own predicates, so neither is a second opinion on what it does. Pure: derived at each send, never saved. The place is a forecast: a
 // session that ends its stage, a poll or a blocker read right before a start can change it.
 import { gateOf, type Gate, signalAllows, startable } from './fill.js';
-import { hasRoom, stageHasRoom, stageWorkerCount } from './reducer-kit.js';
+import { hasRoom, stageWorkerCount, workspaceWorkerCount } from './reducer-kit.js';
 import { durationMs, inFlow, isBlocked, isDue, isQueued, isStarted, resolveWorkspace, stageOf, taskId } from './tasks.js';
 import type { EventsPayload, NextPicks, Stage, StartHold, State, Task } from './types.js';
 import { hasBudget, usageTotals, withinLimit } from './usage.js';
 
-interface Walk { places: Map<string, number>; past: Map<string, StartHold> }
+interface Walk { places: Map<string, number>; past: Map<string, StartHold[]> }
 
 const limitInForce = (state: State, gate: Gate): number => gate.maxWorkers ?? state.maxConcurrent;
 
-// startable once, in order: a task takes the next place while its stage has room beside the picks before it; the stage's others are `past` it.
-// Nothing has a place while a worker is free (a ready task has already started), nor while the budget or a limit of 0 starts none
+const workspaceOf = (state: State, task: Task): string | undefined => resolveWorkspace(task, state.workspaces, state.sourceWorkspaces, state.tasks);
+
+// The stage's cap when it has no room beside the `ahead` picks that will run in it; with none ahead, stageHasRoom's own answer
+function stageHolds(state: State, gate: Gate, stage: string, ahead: number): StartHold[] {
+  if (!Object.hasOwn(gate.stageCaps, stage)) return [];
+  const limit = gate.stageCaps[stage];
+  const used = stageWorkerCount(state, stage);
+  return used + ahead < limit ? [] : [{ kind: 'stageLimit', used, ahead, limit }];
+}
+
+// The same for the workspace's cap (#1401); with none ahead, workspaceHasRoom's own answer
+function workspaceHolds(state: State, workspace: string | undefined, ahead: number): StartHold[] {
+  const caps = state.workspaceCaps ?? {};
+  if (workspace === undefined || !Object.hasOwn(caps, workspace)) return [];
+  const limit = caps[workspace];
+  const used = workspaceWorkerCount(state, workspace);
+  return used + ahead < limit ? [] : [{ kind: 'workspaceLimit', workspace, used, ahead, limit }];
+}
+
+// startable once, in order: a task takes the next place while its stage and its workspace have room beside the picks before it; the others
+// are `past` the caps that hold them. Nothing has a place while a worker is free (a ready task has already started), nor while the budget or a
+// limit of 0 starts none
 function walk(state: State, gate: Gate, now: number): Walk {
   const places = new Map<string, number>();
-  const past = new Map<string, StartHold>();
+  const past = new Map<string, StartHold[]>();
   if (hasRoom(state.workers, gate.maxWorkers) || limitInForce(state, gate) === 0 || !hasBudget(state.usage, state.budget, now)) return { places, past };
-  const taken = new Map<string, number>();
+  const inStage = new Map<string, number>();
+  const inWorkspace = new Map<string | undefined, number>();
   for (const task of startable(state, gate, now)) {
     if (!inFlow(task)) continue;
-    const ahead = taken.get(task.stage) ?? 0;
-    const used = stageWorkerCount(state, task.stage);
-    const limit = Object.hasOwn(gate.stageCaps, task.stage) ? gate.stageCaps[task.stage] : undefined;
-    if (limit !== undefined && used + ahead >= limit) {
-      past.set(taskId(task), { kind: 'stageLimit', used, ahead, limit });
+    const workspace = workspaceOf(state, task);
+    const stageAhead = inStage.get(task.stage) ?? 0;
+    const workspaceAhead = inWorkspace.get(workspace) ?? 0;
+    const holds = [...stageHolds(state, gate, task.stage, stageAhead), ...workspaceHolds(state, workspace, workspaceAhead)];
+    if (holds.length > 0) {
+      past.set(taskId(task), holds);
       continue;
     }
     places.set(taskId(task), places.size + 1);
-    taken.set(task.stage, ahead + 1);
+    inStage.set(task.stage, stageAhead + 1);
+    inWorkspace.set(workspace, workspaceAhead + 1);
   }
   return { places, past };
 }
@@ -57,13 +80,14 @@ function budgetHolds(state: State, now: number): StartHold[] {
 
 // Every gate that holds the task, each read with the fill's predicate, in StartHold's order
 function holdsOf(state: State, gate: Gate, task: Task, stage: Stage, now: number): StartHold[] {
-  const isPlaced = resolveWorkspace(task, state.workspaces, state.sourceWorkspaces, state.tasks) !== undefined;
+  const workspace = workspaceOf(state, task);
   return [
     ...(task.auto ? [] : [{ kind: 'autoOff' } as const]),
-    ...(isPlaced ? [] : [{ kind: 'noWorkspace' } as const]),
+    ...(workspace === undefined ? [{ kind: 'noWorkspace' } as const] : []),
     ...(isBlocked(task.item) ? [{ kind: 'blocked' } as const] : []),
     ...(isDue(task, stage, now) ? [] : [delayHold(task, stage)]),
-    ...(stageHasRoom(state, stage.name, gate.stageCaps) ? [] : [{ kind: 'stageLimit', used: stageWorkerCount(state, stage.name), ahead: 0, limit: gate.stageCaps[stage.name] } as const]),
+    ...stageHolds(state, gate, stage.name, 0),
+    ...workspaceHolds(state, workspace, 0),
     // ponytail: under `tree` this walks the task's whole tree, for each task; decide once per root if a tree of hundreds ever slows a send
     ...(signalAllows(state, gate, task) ? [] : [signalHold(state, gate, task)]),
     ...budgetHolds(state, now),
@@ -80,8 +104,7 @@ export function nextPicks(state: State, now: number): NextPicks {
     const id = taskId(task);
     const stage = stageOf(state.stages, task.stage);
     if (places.has(id) || stage === undefined || !isConsidered(state, task)) return [];
-    const behind = past.get(id);
-    const found = behind === undefined ? holdsOf(state, gate, task, stage, now) : [behind]; // past the walk: startable, so nothing else holds it
+    const found = past.get(id) ?? holdsOf(state, gate, task, stage, now); // past the walk: startable, so nothing but the caps holds it
     return found.length === 0 ? [] : [[id, found]];
   });
   return { places: Object.fromEntries(places), holds: Object.fromEntries(holds) };

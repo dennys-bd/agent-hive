@@ -52,12 +52,12 @@ export const sandboxSetupLine = (home: string): string => `RUN mkdir -p .claude 
 export interface RunConfigPaths { clone: string; home: string; rules: RunPaths; nested: readonly string[] }
 
 // The workspace's own, at the clone: its env with the arm's env row over it, the run's nested repos (runNested, #1087) instead of its own
-// list; its base branch would override the run branch, a fork has no meaning on a local origin, and the arm's worktree setup runs after
-// the sandbox copy
+// list; its base branch would override the run branch, its cap (#1401) could hold the run until its timeout, a fork has no meaning on a
+// local origin, and the arm's worktree setup runs after the sandbox copy
 function runWorkspace(main: Config, experiment: Experiment, arm: Arm, setup: ArmSetup, paths: RunConfigPaths): Workspace {
   const source = workspaceByName(main, experiment.seed.workspace);
   if (source === undefined) throw new Error(`workspace ${experiment.seed.workspace} is gone`);
-  const { baseBranch: _base, setup: _setup, teardown: _teardown, ...kept } = source;
+  const { baseBranch: _base, maxWorkers: _cap, setup: _setup, teardown: _teardown, ...kept } = source;
   const lines = [sandboxSetupLine(paths.home), setup.worktree.setup].filter((l) => l.trim() !== '').join('\n');
   const teardown = setup.worktree.teardown.trim() === '' ? {} : { teardown: setup.worktree.teardown };
   return { ...kept, path: paths.clone, fork: false, nestedRepos: [...paths.nested], env: { ...source.env, ...resolveRow(experiment.isolation.env, arm.id) }, setup: lines, ...teardown };

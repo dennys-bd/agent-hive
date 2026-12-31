@@ -11,7 +11,7 @@ import { settleRefs } from './hive-blockers.js';
 import { treeStarted } from './task-tree.js';
 import { hasBudget } from './usage.js';
 import { activeRules, applyUsageRules, disableExpired, disabledStatuses, firedRules, isGlobalRule, rulePercents, stageCapRules, stageCaps, worstSignal } from './usage-rules.js';
-import { hasRoom, isFree, occupy, type Reduced, slugTaken, stageHasRoom, withTask } from './reducer-kit.js';
+import { hasRoom, isFree, occupy, type Reduced, slugTaken, stageHasRoom, withTask, workspaceHasRoom } from './reducer-kit.js';
 import { startCommands } from './stage-commands.js';
 import { startEvaluate } from './stage-evaluate.js';
 import type { Effect, EffectiveLimits, SignalBehaviour, Stage, State, Task, Worker, WorkerEventKind } from './types.js';
@@ -72,10 +72,11 @@ export const signalAllows = (state: State, gate: Gate, task: Task): boolean =>
   (isStarted(state, task) ? mayResume(gate.behaviour) : mayStartNew(state, gate.behaviour, task));
 
 /** The tasks the fill may start, best first (#224, #727); `keep` (the task a continuation asks about) passes whatever the signal says. Only a
- * task whose stage has room under its cap (#475), counted on `state`. The next picks read it too (#1394), so a place is never a second order. */
+ * task whose stage (#475) and whose workspace (#1401) have room under their caps, counted on `state`. The next picks read it too (#1394), so
+ * a place is never a second order. */
 export function startable(state: State, gate: Gate, now: number, keep?: string): Task[] {
   const allowed = (c: Task): boolean => taskId(c) === keep || signalAllows(state, gate, c);
-  return candidates(state, now).filter((c) => inFlow(c) && allowed(c) && stageHasRoom(state, c.stage, gate.stageCaps));
+  return candidates(state, now).filter((c) => inFlow(c) && allowed(c) && stageHasRoom(state, c.stage, gate.stageCaps) && workspaceHasRoom(state, c));
 }
 
 /** A held stage's first move in worker `index` (#727, #877): a commands run or an evaluation; what the fill, a continuation and a manual start call. */

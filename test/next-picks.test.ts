@@ -83,6 +83,35 @@ test('a stage the picks ahead will fill: limit 2, one in use, three ready; the f
   assert.deepEqual(nextPicks(state, NOW), { places: { [idOf(1)]: 1 }, holds: { [idOf(2)]: past, [idOf(3)]: past } });
 });
 
+// Two workers busy, one of them in the workspace hive (in build when `inBuild`), the other in site; then `tasks` arrive (#1401)
+function halfInHive(tasks: Task[], workspaceCaps: Record<string, number>, stages: LegacyStage[] = STAGES, inBuild = 0): State {
+  const state = full(tasks, { stages, max: 2, inBuild });
+  return { ...state, workspaces: ['hive', 'site'], workspaceCaps, tasks: state.tasks.map((c) => (c.item.itemId === idOf(102) ? { ...c, workspace: 'site' } : c)) };
+}
+const inHive = (n: number, stage: string): Task => waiting(n, stage, { workspace: 'hive' });
+
+test('a workspace the picks ahead will fill: limit 2, one in use, three ready; the first has a place and the others say one is ahead (#1401)', () => {
+  const state = halfInHive([1, 2, 3].map((n) => inHive(n, 'build')), { hive: 2 });
+  const past: StartHold[] = [{ kind: 'workspaceLimit', workspace: 'hive', used: 1, ahead: 1, limit: 2 }];
+  assert.deepEqual(nextPicks(state, NOW), { places: { [idOf(1)]: 1 }, holds: { [idOf(2)]: past, [idOf(3)]: past } });
+});
+
+test('a task behind both caps has both holds, the stage\'s first, full now or filled by the picks ahead; one full now shows alone (#1401)', () => {
+  const now = { ...hive([inHive(1, 'build')], patched('build', { maxWorkers: 0 })), workspaceCaps: { hive: 0 } };
+  assert.deepEqual(holdsOf(now), [{ kind: 'stageLimit', used: 0, ahead: 0, limit: 0 }, { kind: 'workspaceLimit', workspace: 'hive', used: 0, ahead: 0, limit: 0 }]);
+  const ahead = halfInHive([inHive(1, 'build'), inHive(2, 'build')], { hive: 2 }, patched('build', { maxWorkers: 2 }), 1);
+  assert.deepEqual(holdsOf(ahead, 2), [{ kind: 'stageLimit', used: 1, ahead: 1, limit: 2 }, { kind: 'workspaceLimit', workspace: 'hive', used: 1, ahead: 1, limit: 2 }]);
+  const mixed = halfInHive([inHive(1, 'spec'), inHive(2, 'build')], { hive: 2 }, patched('build', { maxWorkers: 1 }), 1);
+  assert.deepEqual(nextPicks(mixed, NOW), { places: { [idOf(1)]: 1 }, holds: { [idOf(2)]: [{ kind: 'stageLimit', used: 1, ahead: 0, limit: 1 }] } });
+});
+
+test('only a given place takes room: a task its stage holds leaves the workspace\'s to the next one (#1401)', () => {
+  const state = halfInHive([inHive(1, 'build'), inHive(2, 'build'), inHive(3, 'spec')], { hive: 3 }, patched('build', { maxWorkers: 2 }), 1);
+  assert.deepEqual(nextPicks(state, NOW), {
+    places: { [idOf(1)]: 1, [idOf(3)]: 2 }, holds: { [idOf(2)]: [{ kind: 'stageLimit', used: 1, ahead: 1, limit: 2 }] },
+  });
+});
+
 test('each hold appears alone for a task only it holds (#1394)', () => {
   const task = waiting(1, 'build');
   const entered = iso(NOW - 18 * MINUTE_MS);
@@ -97,6 +126,7 @@ test('each hold appears alone for a task only it holds (#1394)', () => {
     ['delay, past the last date there is', hive([{ ...task, enteredAt: entered }], patched('build', { after: '999999999d' })), { kind: 'delay' }],
     ['delay, no poll yet', hive([task], late), { kind: 'delay' }],
     ['stage limit', hive([task], patched('build', { maxWorkers: 0 })), { kind: 'stageLimit', used: 0, ahead: 0, limit: 0 }],
+    ['workspace limit', { ...hive([task]), workspaceCaps: { hive: 0 } }, { kind: 'workspaceLimit', workspace: 'hive', used: 0, ahead: 0, limit: 0 }],
     ['signal, a new task under red', under(hive([task]), 'red'), { kind: 'signal', effect: 'noNewTasks' }],
     ['signal, a new task under yellow', under(hive([task]), 'yellow'), { kind: 'signal', effect: 'newTasksFromTree' }],
     ['signal, a started task under red', under(begun(hive([task])), 'red'), { kind: 'signal', effect: 'noResume' }],
@@ -122,11 +152,16 @@ test('having no hold, or only one with tasks ahead, is the same as being startab
   }));
   const stages = [{ ...STAGES[0], after: '30m' }, { ...STAGES[1], after: '30m', maxWorkers: 3 }, STAGES[2], STAGES[3]];
   const begun = (state: State): State => combos.reduce((acc, c, i) => (c.begun ? withWork(acc, idOf(i + 1), { worktree: `/w/${i + 1}` }) : acc), state);
+  const caps: (Record<string, number> | undefined)[] = [undefined, { hive: 3 }, { hive: 0 }]; // #1401
+  const isAhead = (h: StartHold): boolean => (h.kind === 'stageLimit' || h.kind === 'workspaceLimit') && h.ahead > 0;
   for (const signal of ['green', 'yellow', 'red'] as const) {
-    for (const state of [begun(under(hive(tasks, stages), signal)), begun(under(full(tasks, { stages }), signal))]) {
-      const { holds } = nextPicks(state, NOW);
-      const free = tasks.map((c) => c.item.itemId).filter((id) => (holds[id] ?? []).every((h) => h.kind === 'stageLimit' && h.ahead > 0));
-      assert.deepEqual(free.sort(), startable(state, gateOf(state, NOW), NOW).map((c) => c.item.itemId).sort(), signal);
+    for (const workspaceCaps of caps) {
+      for (const open of [begun(under(hive(tasks, stages), signal)), begun(under(full(tasks, { stages }), signal))]) {
+        const state: State = { ...open, workspaceCaps };
+        const { holds } = nextPicks(state, NOW);
+        const free = tasks.map((c) => c.item.itemId).filter((id) => (holds[id] ?? []).every(isAhead));
+        assert.deepEqual(free.sort(), startable(state, gateOf(state, NOW), NOW).map((c) => c.item.itemId).sort(), `${signal} ${JSON.stringify(workspaceCaps)}`);
+      }
     }
   }
 });

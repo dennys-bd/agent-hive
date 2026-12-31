@@ -51,6 +51,13 @@ test('runConfig parses: the main config with the run comb, no branch template, t
   assert.deepEqual(config.agentArgs.codex, mainConfig().agentArgs.codex);
 });
 
+test('runConfig drops the workspace\'s maxWorkers: a 0 would hold the run until its timeout (#1401)', () => {
+  const main = mainConfig();
+  const capped = { ...main, comb: { ...main.comb, workspaces: main.comb.workspaces.map((w) => ({ ...w, maxWorkers: 0 })) } };
+  const [workspace] = runConfig(capped, experiment(), arm('a1', 'A'), 'abcd1234', PATHS).comb.workspaces;
+  assert.equal('maxWorkers' in workspace, false);
+});
+
 test('runState holds the tasks as local tasks under the token prefix in Spec, auto only when free of blockers, with the arm\'s worker cap (#471)', () => {
   const state = runState([{ key: 'T1', title: 'One', body: 'b', blockedBy: [] }, { key: 'T2', title: 'Two', body: 'c', blockedBy: ['T1'] }], 'abcd1234', 'hive', 3, 'Spec');
   assert.deepEqual(state.tasks.map((t) => [t.item.itemId, t.item.id, t.stage, t.auto, t.workspace]), [['local:1', 'ABCD1234-1', 'Spec', true, 'hive'], ['local:2', 'ABCD1234-2', 'Spec', false, 'hive']]);
