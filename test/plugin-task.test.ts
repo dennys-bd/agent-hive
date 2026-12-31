@@ -7,7 +7,7 @@ import { pluginSource } from '../src/hooks-settings.js';
 const PLUGIN = pluginSource();
 const read = (...parts: string[]): Promise<string> => readFile(join(PLUGIN, ...parts), 'utf8');
 const skill = (name: string): Promise<string> => read('skills', name, 'SKILL.md.liquid');
-const SKILLS = ['benchmark', 'build', 'decomposition', 'plan', 'pr', 'spec'];
+const SKILLS = ['benchmark', 'build', 'decomposition', 'plan', 'pr', 'spec']; // not setup (#1412): it works on the workspace and reads no task
 
 test('every skill reads the task through hive_task alone, whatever its source (#7, #431, #432, #433, #434, #622)', async () => {
   for (const name of SKILLS) {

@@ -70,7 +70,7 @@ const TASK_REMOVAL_MESSAGE: Record<TaskRemovalBlocker, string> = {
   running: RUNNING_MESSAGE, deleting: DELETING_MESSAGE, setup: SETUP_RUNNING_MESSAGE, leaving: LEAVING_MESSAGE,
 };
 
-export interface Refusal { status: number; message: string; ref?: CreatedRef; code?: string; workspace?: string; resetsAt?: string; machine?: string; reason?: string; agent?: string; url?: string; tool?: string; refused?: RemovalAnswer } // #812: a source's rate limit, when to retry; #767/#811: the item a failed create left behind; #748: a gone workspace's code and name; #931: an unavailable machine's id and why; #946: the agent its machine cannot run; #1338: the page of a tool with no command, the tool whose terminal is open
+export interface Refusal { status: number; message: string; ref?: CreatedRef; code?: string; workspace?: string; resetsAt?: string; machine?: string; reason?: string; agent?: string; url?: string; tool?: string; refused?: RemovalAnswer; item?: string } // #812: a source's rate limit, when to retry; #767/#811: the item a failed create left behind; #748: a gone workspace's code and name; #931: an unavailable machine's id and why; #946: the agent its machine cannot run; #1338: the page of a tool with no command, the tool whose terminal is open; #1408: the proposal's item an apply refused
 
 export interface TaskRouteDeps {
   machineFor: MachineFor; // #158: the activity's machine; #159, #160 and #161 read it
@@ -116,7 +116,7 @@ function closeRefusal(state: State, itemId: string): Refusal | undefined {
 
 export const refuse = (res: Response, refusal: Refusal): void => {
   // #767: a failed create that left an issue says which, so the client does not retry it into a second one. #748: a gone workspace's code and name, which the page words; undefined drops out of the JSON
-  res.status(refusal.status).json({ error: refusal.message, code: refusal.code, workspace: refusal.workspace, machine: refusal.machine, reason: refusal.reason, agent: refusal.agent, ...(refusal.ref === undefined ? {} : { ref: refusal.ref }), ...(refusal.resetsAt === undefined ? {} : { resetsAt: refusal.resetsAt }), ...(refusal.refused === undefined ? {} : { refused: refusal.refused }) });
+  res.status(refusal.status).json({ error: refusal.message, code: refusal.code, workspace: refusal.workspace, machine: refusal.machine, reason: refusal.reason, agent: refusal.agent, item: refusal.item, ...(refusal.ref === undefined ? {} : { ref: refusal.ref }), ...(refusal.resetsAt === undefined ? {} : { resetsAt: refusal.resetsAt }), ...(refusal.refused === undefined ? {} : { refused: refusal.refused }) });
 };
 
 /** The task's workspace, or the route's answer when it has none (#179): 409 when the name it holds is gone, 400 when no rule answers one. */

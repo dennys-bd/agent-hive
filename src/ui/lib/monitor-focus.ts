@@ -2,12 +2,14 @@
 // in view. The list outlives a switch of view, so the focus is where it was on the way back; a reader outside the monitor's slots checks that the
 // monitor is the shown view.
 import { useSyncExternalStore } from 'react';
+import { readIsOrganizing } from './monitor-view.js';
 
 /** inView: the panels' activityKeys in the grid's order. keysRequest: grows each time the user asks for a panel (#964), so the panel's terminal
- * takes the keyboard then and never on a focus that moved by itself. */
-export interface MonitorFocus { inView: readonly string[]; focused?: string; isExpanded: boolean; keysRequest: number }
+ * takes the keyboard then and never on a focus that moved by itself. isPicking: the focused panel's command picker is open (#973); it closes with
+ * a focus that moves. */
+export interface MonitorFocus { inView: readonly string[]; focused?: string; isExpanded: boolean; isPicking: boolean; keysRequest: number }
 
-const NONE: MonitorFocus = { inView: [], isExpanded: false, keysRequest: 0 };
+const NONE: MonitorFocus = { inView: [], isExpanded: false, isPicking: false, keysRequest: 0 };
 let current: MonitorFocus = NONE;
 let isRequested = false; // the last request is still to be taken
 const listeners = new Set<() => void>();
@@ -26,7 +28,7 @@ export function setPanelsInView(keys: readonly string[]): void {
   if (keys.length === current.inView.length && keys.every((key, i) => key === current.inView[i])) return;
   const isKept = current.focused !== undefined && keys.includes(current.focused);
   if (!isKept) isRequested = false;
-  set({ ...current, inView: [...keys], focused: isKept ? current.focused : keys.at(0), isExpanded: isKept && current.isExpanded });
+  set({ ...current, inView: [...keys], focused: isKept ? current.focused : keys.at(0), isExpanded: isKept && current.isExpanded, isPicking: isKept && current.isPicking });
 }
 
 /** The user asks for a panel: the focus, and the keyboard with it, also on the panel already focused, so its key brings the keyboard back from a
@@ -34,7 +36,7 @@ export function setPanelsInView(keys: readonly string[]): void {
 export function focusPanel(key: string): void {
   if (!current.inView.includes(key)) return;
   isRequested = true;
-  set({ ...current, focused: key, keysRequest: current.keysRequest + 1 });
+  set({ ...current, focused: key, isPicking: current.isPicking && key === current.focused, keysRequest: current.keysRequest + 1 });
 }
 
 /** The DOM focus entered this panel by itself (#965): Tab into a chip, a mousedown on its terminal. No request, and one not taken yet goes: the
@@ -42,7 +44,7 @@ export function focusPanel(key: string): void {
 export function followFocus(key: string): void {
   if (key === current.focused || !current.inView.includes(key)) return;
   isRequested = false;
-  set({ ...current, focused: key });
+  set({ ...current, focused: key, isPicking: false });
 }
 
 /** True once per request, for the focused panel (#964): whoever gets it takes the DOM focus. */
@@ -55,6 +57,18 @@ export function takeKeys(key: string): boolean {
 export function setExpanded(isOn: boolean): void {
   const isExpanded = isOn && current.focused !== undefined;
   if (isExpanded !== current.isExpanded) set({ ...current, isExpanded });
+}
+
+/** Opens a panel's command picker (#973), focusing the panel. No request for the keyboard, and one not taken yet goes: the picker's field takes it.
+ * None in organizar (#967), whose panels draw no ⋯ to anchor it: it would open by itself on the way out. */
+export function openPicker(key: string): void {
+  if (readIsOrganizing() || !current.inView.includes(key)) return;
+  isRequested = false;
+  set({ ...current, focused: key, isPicking: true });
+}
+
+export function closePicker(): void {
+  if (current.isPicking) set({ ...current, isPicking: false });
 }
 
 export const readMonitorFocus = (): MonitorFocus => current;

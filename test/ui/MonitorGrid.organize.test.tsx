@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { TaskActivity } from '@/lib/activities';
-import { focusPanel, readMonitorFocus, setExpanded } from '@/lib/monitor-focus';
+import { focusPanel, openPicker, readMonitorFocus, setExpanded } from '@/lib/monitor-focus';
 import {
   cancelOrganizing, finishOrganizing, pinByItself, readIsOrganizing, readMonitorView, startOrganizing, updateMonitorView, withFilter, withSize,
 } from '@/lib/monitor-view';
@@ -228,4 +228,15 @@ test('Enter held on concluir does not reach the terminal that takes the keyboard
   expect(fireEvent.keyDown(document.activeElement!, { key: 'Enter', repeat: true })).toBe(false);
   expect(typedInto('W1')).toEqual([]);
   await user.keyboard('{/Enter}');
+});
+
+test('entering closes an open command picker, and none opens in the mode, so none is there on the way out (#967, #973)', () => {
+  draw(1);
+  act(() => openPicker('I1'));
+  enter();
+  expect(readMonitorFocus().isPicking).toBe(false);
+  act(() => openPicker('I1'));
+  act(cancelOrganizing);
+  expect(readMonitorFocus().isPicking).toBe(false);
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });

@@ -1,14 +1,14 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, expect, test } from 'vitest';
-import { focusPanel, followFocus, readMonitorFocus, resetMonitorFocus, setExpanded, setPanelsInView, takeKeys, useMonitorFocus } from '@/lib/monitor-focus';
+import { closePicker, focusPanel, followFocus, openPicker, readMonitorFocus, resetMonitorFocus, setExpanded, setPanelsInView, takeKeys, useMonitorFocus } from '@/lib/monitor-focus';
 
 // Which panel of the monitor has the focus (#963): always one in view, none only with no panel in view.
 afterEach(() => resetMonitorFocus());
 
 test('with no panel in view there is no focus; the first list focuses its first panel (#963)', () => {
-  expect(readMonitorFocus()).toEqual({ inView: [], isExpanded: false, keysRequest: 0 });
+  expect(readMonitorFocus()).toEqual({ inView: [], isExpanded: false, isPicking: false, keysRequest: 0 });
   setPanelsInView(['A', 'B']);
-  expect(readMonitorFocus()).toEqual({ inView: ['A', 'B'], focused: 'A', isExpanded: false, keysRequest: 0 });
+  expect(readMonitorFocus()).toEqual({ inView: ['A', 'B'], focused: 'A', isExpanded: false, isPicking: false, keysRequest: 0 });
 });
 
 test('a focused panel still in view keeps the focus; one that left gives it to the first in view, and undoing the filter does not move it back (#963)', () => {
@@ -37,11 +37,11 @@ test('the expansion follows the focus from one panel to another, turns off when 
   setPanelsInView(['A', 'B']);
   setExpanded(true);
   focusPanel('B');
-  expect(readMonitorFocus()).toEqual({ inView: ['A', 'B'], focused: 'B', isExpanded: true, keysRequest: 1 });
+  expect(readMonitorFocus()).toEqual({ inView: ['A', 'B'], focused: 'B', isExpanded: true, isPicking: false, keysRequest: 1 });
   setPanelsInView(['B', 'C']);
   expect(readMonitorFocus().isExpanded).toBe(true);
   setPanelsInView(['C']);
-  expect(readMonitorFocus()).toEqual({ inView: ['C'], focused: 'C', isExpanded: false, keysRequest: 1 });
+  expect(readMonitorFocus()).toEqual({ inView: ['C'], focused: 'C', isExpanded: false, isPicking: false, keysRequest: 1 });
 });
 
 test('a reader follows every change; an equal list is the same state, and the list is copied, so a later push does not reach it (#963)', () => {
@@ -85,7 +85,7 @@ test('followFocus moves the focus with no request, drops a pending one, keeps th
   focusPanel('A');
   setExpanded(true);
   followFocus('B');
-  expect(readMonitorFocus()).toEqual({ inView: ['A', 'B'], focused: 'B', isExpanded: true, keysRequest: 1 });
+  expect(readMonitorFocus()).toEqual({ inView: ['A', 'B'], focused: 'B', isExpanded: true, isPicking: false, keysRequest: 1 });
   expect(takeKeys('B')).toBe(false);
   focusPanel('B');
   const before = readMonitorFocus();
@@ -93,4 +93,34 @@ test('followFocus moves the focus with no request, drops a pending one, keeps th
   followFocus('Z');
   expect(readMonitorFocus()).toBe(before);
   expect(takeKeys('B')).toBe(true);
+});
+
+test('openPicker focuses the panel and asks for no keyboard, which the field takes; one out of view opens nothing (#973)', () => {
+  setPanelsInView(['A', 'B']);
+  focusPanel('A'); // a request not taken yet: the terminal would take the keyboard from the field
+  openPicker('B');
+  expect(readMonitorFocus()).toEqual({ inView: ['A', 'B'], focused: 'B', isExpanded: false, isPicking: true, keysRequest: 1 });
+  expect(takeKeys('B')).toBe(false);
+  closePicker();
+  expect(readMonitorFocus()).toMatchObject({ focused: 'B', isPicking: false });
+  const before = readMonitorFocus();
+  closePicker();
+  openPicker('Z');
+  expect(readMonitorFocus()).toBe(before);
+});
+
+test('the picker closes when the focus moves, by whatever moves it, and stays while its panel keeps it (#973)', () => {
+  const isPicking = (): boolean => readMonitorFocus().isPicking;
+  setPanelsInView(['A', 'B']);
+  openPicker('A');
+  setPanelsInView(['B', 'A']);
+  expect(isPicking()).toBe(true);
+  focusPanel('B');
+  expect(isPicking()).toBe(false);
+  openPicker('B');
+  followFocus('A');
+  expect(isPicking()).toBe(false);
+  openPicker('A');
+  setPanelsInView(['B']);
+  expect(isPicking()).toBe(false);
 });

@@ -30,7 +30,7 @@ afterEach(() => vi.unstubAllGlobals());
 test('with no workspace, nova atividade and the new terminal toast add a workspace first and open nothing (#657)', () => {
   const newActivity = vi.fn();
   const openRun = vi.fn();
-  const { result } = renderHook(() => useQuickActions({ workspaces: [], openRun, newActivity, hasKeys: false }));
+  const { result } = renderHook(() => useQuickActions({ workspaces: [], openRun, newActivity, hasKeys: false, isMonitor: false }));
   act(() => {
     result.current.newActivity();
     result.current.localTerminal();

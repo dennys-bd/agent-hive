@@ -6,6 +6,7 @@ import { HIVE_SOURCE } from '../../tasks';
 import { CreateTargetsContext, createTargetsOf } from '@/lib/create-targets';
 import { PicksContext } from '@/lib/picks';
 import { WorkspaceColorsContext } from '@/lib/workspace-color';
+import { WorkspaceCommandsContext } from '@/lib/workspace-commands';
 import { ActivityBar } from '@/components/ActivityBar';
 import { ActivityMenu } from '@/components/ActivityMenu';
 import { AutomationPanel } from '@/components/AutomationPanel';
@@ -139,10 +140,20 @@ function TreeHoverHost({ children }: { children: ReactNode }) {
 
 const NO_COLORS: Readonly<Record<string, string>> = {};
 
-/** The dashboard, with the workspaces' colours (#78), the create destinations (#846) its dialogs and popovers read from the context, the tree row the details hover (#36), and
+const NO_COMMANDS: Readonly<Record<string, string[]>> = {};
+
+/** The dashboard, with the workspaces' colours (#78) and commands (#973), the create destinations (#846) its dialogs and popovers read from the context, the tree row the details hover (#36), and
  * the details panel's slot (#64) and the header's center slot (#295) around the dock, which a page's block and the flow's bar land in. */
 export function Dashboard(props: DashboardProps) {
-  return <CreateTargetsContext.Provider value={createTargetsOf(props.sources ?? NO_SOURCES)}><WorkspaceColorsContext.Provider value={props.state?.workspaceColors ?? NO_COLORS}><TreeHoverHost><DetailSlotProvider><HeaderSlotProvider><DashboardView {...props} /></HeaderSlotProvider></DetailSlotProvider></TreeHoverHost></WorkspaceColorsContext.Provider></CreateTargetsContext.Provider>;
+  return (
+    <CreateTargetsContext.Provider value={createTargetsOf(props.sources ?? NO_SOURCES)}>
+      <WorkspaceColorsContext.Provider value={props.state?.workspaceColors ?? NO_COLORS}>
+        <WorkspaceCommandsContext.Provider value={props.state?.commands ?? NO_COMMANDS}>
+          <TreeHoverHost><DetailSlotProvider><HeaderSlotProvider><DashboardView {...props} /></HeaderSlotProvider></DetailSlotProvider></TreeHoverHost>
+        </WorkspaceCommandsContext.Provider>
+      </WorkspaceColorsContext.Provider>
+    </CreateTargetsContext.Provider>
+  );
 }
 
 function DashboardView({ state, effective, picks = NO_PICKS, selected, locale, hasSource, fileLinks, fontFamily, sources, onSelect, onEditRules, onAddWorkspace, onOpenSettings, openShortcuts, onOpenFlowSettings, onNewFlow, sidebarsPerView }: DashboardProps) {

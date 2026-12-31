@@ -2,7 +2,7 @@
 import { type RefObject, useEffect, useRef } from 'react';
 import { type HandleDrag, useOrganizeDrag } from '@/components/monitor/organize-drag';
 import { swallowRepeats } from '@/lib/dock-layout';
-import { focusPanel, readMonitorFocus, setExpanded } from '@/lib/monitor-focus';
+import { closePicker, focusPanel, readMonitorFocus, setExpanded } from '@/lib/monitor-focus';
 import { type DropTarget, movePin, stepTarget } from '@/lib/monitor-organize';
 import { updateMonitorView, withLayout, withoutPin } from '@/lib/monitor-view';
 
@@ -38,6 +38,7 @@ function useHandleFocus(scroller: RefObject<HTMLDivElement | null>, keys: readon
     wasOrganizing.current = isOrganizing;
     if (isOrganizing) {
       setExpanded(false);
+      closePicker();
       wanted.current = 'focused';
       return;
     }

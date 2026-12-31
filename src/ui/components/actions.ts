@@ -4,7 +4,8 @@ import type { RunKind } from '../../task-runs';
 import { activityOf } from '../../activities';
 import { localKey } from '@/lib/activities';
 import { taskLabel, resolveWorkspace } from '../../tasks';
-import { commandChannel } from '../../console';
+import { commandChannel, lineChannel } from '../../console';
+import type { RunRequest } from '../../run-request';
 import { flowOf } from '../../flows';
 import type { DocumentKind, Flow, Task, OpenResult, SessionRef, State } from '../../types';
 import type { OpenConsole } from '@/hooks/use-console';
@@ -69,16 +70,22 @@ export function continueTaskSession(task: Task, ref: SessionRef, open?: OpenRun,
   });
 }
 
-/** A workspace's run command on a task (#300): POST /run, then the console shows the command's channel with the new run (#353); no terminal
- * tab. The channel is the workspace the task resolves to, the one the server keys it by. A refusal is a toast; a spawn failure answers no run
- * and shows nothing. */
+/** Starts a command of the workspace (#300) or a typed line (#972) in an activity: POST /run, then the console switches to its channel and the
+ * new run (#353), the drawer as it was; no terminal tab. True when the server took it: a refusal is act's toast, and a spawn failure, in the
+ * error bar, answers no run and shows none. workspace: the one the server keys the channel by. */
+export async function runInActivity(activityId: string, workspace: string | undefined, ask: RunRequest, openConsole?: OpenConsole): Promise<boolean> {
+  const result = await act<OpenResult>(`/activities/${encodeURIComponent(activityId)}/run`, { ...ask, size: shownSize() });
+  if (result?.ptyId !== undefined && workspace !== undefined) {
+    const channel = 'command' in ask ? commandChannel(workspace, ask.command) : lineChannel(workspace);
+    openConsole?.(channel.id, result.ptyId);
+  }
+  return result !== undefined;
+}
+
+/** A workspace's run command on a task (#300), in its live activity's worktree (#629). The channel is the workspace the task resolves to. */
 export function runCommand(task: Task, state: Pick<State, 'workspaces' | 'sourceWorkspaces' | 'activities' | 'activityRecords' | 'tasks'>, command: string, openConsole?: OpenConsole): void {
-  const workspace = resolveWorkspace(task, state.workspaces, state.sourceWorkspaces, state.tasks);
-  const live = activityOf(state, task.item.itemId); // a command runs in the live activity's worktree (#629)
-  if (!live) return;
-  void act<OpenResult>(`/activities/${encodeURIComponent(live.id)}/run`, { command, size: shownSize() }).then((result) => {
-    if (result?.ptyId !== undefined && workspace !== undefined) openConsole?.(commandChannel(workspace, command).id, result.ptyId);
-  });
+  const live = activityOf(state, task.item.itemId);
+  if (live) void runInActivity(live.id, resolveWorkspace(task, state.workspaces, state.sourceWorkspaces, state.tasks), { command }, openConsole);
 }
 
 /** A stage a task may move to and its move (#164, #916). */
