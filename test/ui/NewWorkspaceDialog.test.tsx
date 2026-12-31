@@ -14,7 +14,7 @@ const good = (path: string, over: Partial<NewWorkspaceCheck> = {}): { body: NewW
 const onAddFolder = vi.fn();
 const onClose = vi.fn();
 const show = (creation: Creation = formOf(), workspaces = [{ path: '/work/hive', machine: 'local' as const }]) =>
-  render(<NewWorkspaceDialog creation={creation} workspaces={workspaces} onClose={onClose} onAddFolder={onAddFolder} />);
+  render(<NewWorkspaceDialog creation={creation} workspaces={workspaces} onClose={onClose} onAddFolder={onAddFolder} onOpenAccounts={vi.fn()} />);
 const nameField = (): HTMLElement => screen.getByLabelText(t('newWorkspace.name'));
 const parentField = (): HTMLElement => screen.getByLabelText(t('newWorkspace.parent'));
 const create = (): HTMLElement => screen.getByRole('button', { name: new RegExp(`^${t('newWorkspace.create')}`) });

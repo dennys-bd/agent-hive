@@ -1,10 +1,12 @@
 import { useId, useState } from 'react';
 import { DialogBase } from '@/components/DialogBase';
 import { PlaceFields } from '@/components/new-workspace/PlaceFields';
+import { RemoteFields, RemoteSwitch } from '@/components/new-workspace/RemoteFields';
 import { Line } from '@/components/settings/WorkspaceMachine';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useLateRead } from '@/hooks/use-late-read';
+import { useNewRemote } from '@/hooks/use-new-remote';
 import { type SavedWorkspace, useWorkspaceRows, type WorkspaceRows } from '@/hooks/use-workspace-rows';
 import { t } from '@/i18n';
 import { type Creation, startCreation } from '@/lib/new-workspace';
@@ -22,7 +24,7 @@ export const MOD_ENTER = (): string => (isMac() ? '⌘↵' : 'Ctrl+↵');
 
 export interface FolderToAdd { path: string; machine: MachineId; name: string }
 type Saved = Pick<Workspace, 'path' | 'machine'>;
-export interface NewWorkspaceDialogProps { creation: Creation; workspaces: readonly Saved[]; onClose(): void; onAddFolder(folder: FolderToAdd): void }
+export interface NewWorkspaceDialogProps { creation: Creation; workspaces: readonly Saved[]; onClose(): void; onAddFolder(folder: FolderToAdd): void; onOpenAccounts(): void }
 
 // The folder that holds the last workspace, on its machine; a root keeps its separator
 function parentOf(path: string): string {
@@ -52,7 +54,7 @@ function usePlace({ creation, workspaces }: Pick<NewWorkspaceDialogProps, 'creat
 }
 
 /** The form of a new empty workspace (#1400). What it creates runs in lib/new-workspace.ts, whose steps another dialog shows. */
-export function NewWorkspaceDialog({ creation, workspaces, onClose, onAddFolder }: NewWorkspaceDialogProps) {
+export function NewWorkspaceDialog({ creation, workspaces, onClose, onAddFolder, onOpenAccounts }: NewWorkspaceDialogProps) {
   const id = useId();
   const [name, setName] = useState(creation.form?.name ?? '');
   const [refusal, setRefusal] = useState(creation.failure?.code === 'folder' ? creation.failure : undefined); // step 1's, until an edit
@@ -63,11 +65,12 @@ export function NewWorkspaceDialog({ creation, workspaces, onClose, onAddFolder 
   const problems = refusal !== undefined && refusal.problems.length > 0 ? refusal.problems : (check.data?.problems ?? []);
   const ofName = problems.filter(({ code }) => NAME_CODES.has(code));
   const path = check.data?.path ?? joined(parent, name);
-  const submit = (): void => startCreation({ name, parent, machine });
+  const remote = useNewRemote({ initial: creation.form?.remote, name, machine });
+  const submit = (): void => startCreation({ name, parent, machine, ...(remote.remote === undefined ? {} : { remote: remote.remote }) });
   return (
     <DialogBase
       open title={t('newWorkspace.title')} context={t('newWorkspace.subtitle')} initialFocus="none" primaryKey="mod" onOpenChange={(open) => { if (!open) onClose(); }}
-      primary={{ label: t('newWorkspace.create'), shortcut: MOD_ENTER(), staysOpen: true, disabled: !isTyped || row.problem !== undefined || problems.length > 0, onConfirm: submit }}
+      primary={{ label: t('newWorkspace.create'), shortcut: MOD_ENTER(), staysOpen: true, disabled: !isTyped || row.problem !== undefined || problems.length > 0 || remote.isBlocked, onConfirm: submit }}
     >
       <div className="-mx-1 flex max-h-[65vh] min-w-0 flex-col gap-4 overflow-y-auto px-1">
         <div className="flex flex-col gap-2">
@@ -84,6 +87,10 @@ export function NewWorkspaceDialog({ creation, workspaces, onClose, onAddFolder 
           id={`${id}-parent`} row={row} rows={rows} name={name} machine={machine} finalPath={path} problems={problems.filter(({ code }) => !NAME_CODES.has(code))}
           words={refusal?.words} isExistingFolder={check.data?.isExistingFolder === true} onAgain={() => { setRefusal(undefined); check.again(); }} onAddFolder={() => onAddFolder({ path, machine, name })}
         />
+        <div className="flex min-w-0 flex-col gap-4 border-t pt-4">
+          <RemoteSwitch id={`${id}-remote`} form={remote} />
+          {remote.isOn && <RemoteFields id={id} form={remote} machine={machine} onOpenAccounts={onOpenAccounts} onLocalOnly={() => remote.change({ isOn: false })} />}
+        </div>
       </div>
     </DialogBase>
   );
