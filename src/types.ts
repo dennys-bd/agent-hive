@@ -2460,6 +2460,7 @@ export type StartHold =
   | { kind: 'blocked' }
   | { kind: 'delay'; dueAt?: string } // ISO; absent until a poll stamps enteredAt
   | { kind: 'stageLimit'; used: number; ahead: number; limit: number } // ahead: earlier picks that will run in the stage
+  | { kind: 'workspaceLimit'; workspace: string; used: number; ahead: number; limit: number } // #1401; ahead: earlier picks that will run in the workspace
   | { kind: 'signal'; effect: 'noNewTasks' | 'newTasksFromTree' | 'noResume' }
   | { kind: 'budget'; window: 'hour' | 'day'; used: number; limit: number }
   | { kind: 'workerLimit' }; // the limit in force is 0

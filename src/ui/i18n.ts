@@ -390,6 +390,7 @@ const en = {
   'hold.delay': 'the stage waits {after} after a task enters it',
   'hold.delay.left': '{left} left',
   'hold.stageLimit': 'limit of stage {stage}: {used} of {limit} in use',
+  'hold.workspaceLimit': 'limit of workspace {workspace}: {used} of {limit} in use', // #1401
   'hold.ahead.one': '{n} task ahead will take the rest',
   'hold.ahead.other': '{n} tasks ahead will take the rest',
   'hold.lowered': 'the usual is {normal}; the rule {rules} lowered it',
@@ -4930,6 +4931,7 @@ const pt: Record<MessageKey, string> = {
   'hold.delay': 'a etapa espera {after} depois que a tarefa entra',
   'hold.delay.left': 'faltam {left}',
   'hold.stageLimit': 'limite da etapa {stage}: {used} de {limit} em uso',
+  'hold.workspaceLimit': 'limite do workspace {workspace}: {used} de {limit} em uso',
   'hold.ahead.one': '{n} tarefa à frente vai ocupar o resto',
   'hold.ahead.other': '{n} tarefas à frente vão ocupar o resto',
   'hold.lowered': 'o normal é {normal}; a regra {rules} baixou',
