@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from 'vitest';
 import type { Worker } from '../../src/types';
 import { setLanguage } from '@/i18n';
-import { type PanelChip, panelChips, panelStatus, panelTime, shownChip } from '@/lib/monitor-panel';
+import { type PanelChip, panelChips, panelStatus, panelTime, shownChip, sleepingFor } from '@/lib/monitor-panel';
 import { asleepTask, liveTask, localOf, runOf, S1, S2, sessionOf, taskOf, terminalOf } from './monitor-panel-harness';
 
 // What a monitor's panel says of its activity (#964): its chips, the one it shows, its status and its time
@@ -92,4 +92,23 @@ test('the time: since the oldest wait, since the last use asleep, else the time 
   const record = { ...activity.record, usage: { tokens: 0, ms: 3 * 3_600_000, waitingMs: 3_600_000, parts: [] } };
   expect(panelTime({ ...activity, record, records: [record] }, [], NOW)).toBe('2h');
   expect(panelTime(localOf({ sleeping: true }), [], NOW)).toBeUndefined();
+});
+
+test('a sleeping chip says how long ago its session was used; under a minute, or with no session, only that it sleeps (#966)', () => {
+  const said = (lastUsedAt: string): string => {
+    const [chip] = panelChips(taskOf('I1', { sessions: [{ session: sessionOf(S1, lastUsedAt), status: 'empty' }], slept: [{ run: runOf('W1'), sessionId: S1 }] }));
+    return sleepingFor(chip, NOW);
+  };
+  const [terminal] = panelChips(taskOf('I1', { terminals: [terminalOf('T1', { asleep: true })] }));
+  const all = (): string[] => [ago(0.5), ago(20), ago(120), ago(24 * 60), ago(3 * 24 * 60), ''].map(said);
+  expect(all()).toEqual(['dormindo', 'dormindo há 20 min', 'dormindo há 2 h', 'dormindo desde ontem', 'dormindo há 3 dias', 'dormindo']);
+  expect(sleepingFor(terminal, NOW)).toBe('dormindo');
+  setLanguage('en');
+  expect(all().slice(1, 5)).toEqual(['sleeping · last used 20 min ago', 'sleeping · last used 2 h ago', 'sleeping · last used yesterday', 'sleeping · last used 3 days ago']);
+  expect(sleepingFor(terminal, NOW)).toBe('sleeping');
+});
+
+test('a kept session with no run keeps its time too (#966)', () => {
+  const [gone] = panelChips(asleepTask('I1', S1));
+  expect(gone.lastUsedAt).toBe('2026-07-05T09:00:00.000Z');
 });

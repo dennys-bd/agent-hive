@@ -3329,6 +3329,8 @@ const en = {
   'monitor.panel.noOutput': 'no output to show',
   'monitor.panel.noOutputWhy': 'its output was not kept. the conversation returns on continue.',
   'monitor.panel.focus': 'focus', // #965
+  'monitor.panel.sleepingFor': 'sleeping · last used {time}', // #966
+  'monitor.panel.sleepingSinceYesterday': 'sleeping · last used yesterday',
   'monitor.sidebar.resizeHint': 'drag or use the arrow keys to resize', // #969
   'monitor.sidebar.activities': 'activities · {n}',
   'monitor.sidebar.workspace': '{name} activities',
@@ -8001,6 +8003,8 @@ const pt: Record<MessageKey, string> = {
   'monitor.panel.noOutput': 'sem saída para mostrar',
   'monitor.panel.noOutputWhy': 'a saída não foi guardada. a conversa volta ao continuar.',
   'monitor.panel.focus': 'focar', // #965
+  'monitor.panel.sleepingFor': 'dormindo {time}', // #966
+  'monitor.panel.sleepingSinceYesterday': 'dormindo desde ontem',
   'monitor.sidebar.resizeHint': 'arraste ou use as setas para redimensionar', // #969
   'monitor.sidebar.activities': 'atividades · {n}',
   'monitor.sidebar.workspace': 'atividades de {name}',
