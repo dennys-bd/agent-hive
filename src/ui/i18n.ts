@@ -3193,6 +3193,8 @@ const en = {
   'dock.benchmark': 'Benchmark',
   'dock.monitor': 'Monitor', // #963
   'monitor.empty.pinned': 'No pinned activity',
+  'monitor.panel.sessions': 'shown session', // #964: names the group of a panel's session chips
+  'monitor.panel.checkout': 'checkout',
   'plugins.search': 'search',
   'plugins.loadFailed': 'could not read the plugins; see hive.log',
   'plugins.legend': 'states',
@@ -7716,6 +7718,8 @@ const pt: Record<MessageKey, string> = {
   'dock.benchmark': 'Benchmark',
   'dock.monitor': 'Monitor', // #963
   'monitor.empty.pinned': 'Nenhuma atividade fixada',
+  'monitor.panel.sessions': 'sessão exibida',
+  'monitor.panel.checkout': 'checkout',
   'plugins.search': 'buscar',
   'plugins.loadFailed': 'não foi possível ler os plugins; veja o hive.log',
   'plugins.legend': 'estados',

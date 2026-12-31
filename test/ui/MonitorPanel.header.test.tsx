@@ -1,0 +1,99 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import type { Worker } from '../../src/types';
+import { PanelHead } from '@/components/monitor/PanelHead';
+import { PanelSessions } from '@/components/monitor/PanelSessions';
+import { setLanguage } from '@/i18n';
+import type { Activity } from '@/lib/activities';
+import { type PanelChip, panelChips } from '@/lib/monitor-panel';
+import { asleepTask, liveTask, localOf, runOf, S1, S2, sessionOf, taskOf, terminalOf } from './monitor-panel-harness';
+
+// A monitor's panel's title row and sessions row (#964)
+const scrolled = vi.fn();
+beforeEach(() => {
+  setLanguage('pt');
+  scrolled.mockClear();
+  vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(scrolled);
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('[{"name":"hive","branch":"main"}]', { status: 200, headers: { 'content-type': 'application/json' } })));
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+const sessions = (activity: Activity, shownKey?: string, onPick: (chip: PanelChip) => void = vi.fn()) => {
+  const chips = panelChips(activity);
+  return <PanelSessions activity={activity} chips={chips} shown={chips.find((chip) => chip.key === shownKey)} workers={[]} onPick={onPick} />;
+};
+const two = taskOf('I1', { sessions: [{ session: sessionOf(S1), status: 'empty' }, { session: sessionOf(S2), status: 'empty' }], terminals: [terminalOf('T1')] });
+
+test('the title row: the workspace, the title whole in its tooltip, the status as a dot and its word (#964)', () => {
+  render(<PanelHead activity={liveTask('I1', 'W1', S1)} workers={[]} />);
+  expect(screen.getByTitle('hive')).toBeInTheDocument();
+  expect(screen.getByTitle('#1 Task 1')).toHaveTextContent('#1 Task 1');
+  expect(screen.getByTitle('trabalhando')).toHaveClass('text-working');
+  expect(screen.getByTitle('trabalhando').querySelector('[aria-hidden]')).toHaveClass('bg-working');
+});
+
+test('a sleeping activity reads dormindo, one with its own word that word, a local activity local (#964)', () => {
+  const { rerender } = render(<PanelHead activity={asleepTask('I1', S1)} workers={[]} />);
+  expect(screen.getByText('dormindo')).toBeInTheDocument();
+  rerender(<PanelHead activity={taskOf('I1', { status: 'external', word: { text: 'aguarda CI', title: '2 checks', className: 'text-external', dot: 'bg-external' } })} workers={[]} />);
+  expect(screen.getByTitle('2 checks')).toHaveTextContent('aguarda CI');
+  rerender(<PanelHead activity={localOf({ sleeping: true })} workers={[]} />);
+  expect(screen.getByTitle('local')).toHaveTextContent('local');
+});
+
+test('an API error\'s wait says in its tooltip how long is left (#964)', () => {
+  const activity = taskOf('I1', { status: 'backoff' });
+  const until = new Date(Date.now() + 5.5 * 60_000).toISOString();
+  const worker = { id: 'w1', status: 'backoff', activityId: activity.activity.id, backoff: { until } } as Worker;
+  render(<PanelHead activity={activity} workers={[worker]} />);
+  expect(screen.getByTitle('aguardando · 5m')).toHaveTextContent('aguardando');
+});
+
+test('below 270px the word leaves the sight and stays for a screen reader; a word with no dot stays (#964)', () => {
+  const { rerender } = render(<PanelHead activity={liveTask('I1', 'W1', S1)} workers={[]} />);
+  expect(screen.getByText('trabalhando')).toHaveClass('@max-[270px]:sr-only');
+  rerender(<PanelHead activity={taskOf('I1', { status: 'empty', word: { text: 'PR aberto', className: 'text-external' } })} workers={[]} />);
+  expect(screen.getByText('PR aberto')).not.toHaveClass('@max-[270px]:sr-only');
+});
+
+test('the sessions row: a button per chip, the shown one pressed, filled and scrolled into view; a click picks (#964)', async () => {
+  const user = userEvent.setup();
+  const onPick = vi.fn();
+  const { rerender } = render(sessions(two, S1, onPick));
+  const group = within(screen.getByRole('group', { name: 'sessão exibida' }));
+  const [first, second, terminal] = group.getAllByRole('button');
+  expect([first, second, terminal].map((chip) => chip.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false']);
+  expect(first).toHaveTextContent('11111111');
+  expect(terminal).toHaveTextContent('terminal');
+  expect(first).toHaveClass('bg-accent');
+  expect(second).not.toHaveClass('bg-accent');
+  expect(scrolled.mock.contexts).toEqual([first]);
+  await user.click(second);
+  expect(onPick.mock.calls.map(([chip]) => (chip as PanelChip).key)).toEqual([S2]);
+  rerender(sessions(two, S2, onPick));
+  expect(scrolled.mock.contexts).toEqual([first, second]);
+});
+
+test('a single chip takes no fill, and no chip leaves no group (#964)', () => {
+  const { rerender } = render(sessions(liveTask('I1', 'W1', S1), S1));
+  expect(screen.getByRole('button')).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('button')).not.toHaveClass('bg-accent');
+  rerender(sessions(taskOf('I1')));
+  expect(screen.queryByRole('group')).not.toBeInTheDocument();
+});
+
+test('the meta: the stage and the time, the time alone outside the flow, the checkout and its branch for a local activity (#964)', async () => {
+  const run = runOf('W1');
+  const activity = taskOf('I1', { runs: [run], sessions: [{ session: sessionOf(S1), run, status: 'working' }] });
+  const { rerender } = render(sessions(activity, S1));
+  expect(screen.getByText('dev · 0m')).toBeInTheDocument();
+  rerender(sessions({ ...activity, task: { ...activity.task, stage: undefined } }, S1));
+  expect(screen.getByText('0m')).toBeInTheDocument();
+  rerender(sessions(localOf()));
+  expect(screen.getByText('checkout')).toBeInTheDocument();
+  expect(await screen.findByText('checkout · main')).toBeInTheDocument();
+});
