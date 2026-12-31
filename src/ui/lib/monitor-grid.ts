@@ -30,7 +30,7 @@ const SPANS: Record<PanelSize, { columns: number; rows: number }> = {
 export const isActive = (activity: Activity): boolean => activity.runs.length > 0;
 
 // With or without a live run: an approval waits with no session running
-const isNeedingUser = (activity: Activity): boolean => ['waiting', 'approval'].includes(panelStatus(activity));
+export const isNeedingUser = (activity: Activity): boolean => ['waiting', 'approval'].includes(panelStatus(activity));
 
 // A pin of an activity not listed is skipped and stays stored (monitor-view.ts)
 const pinnedActivities = (activities: readonly Activity[], view: MonitorView): readonly Activity[] =>
@@ -58,11 +58,11 @@ export function settleOrder(previous: readonly string[], matching: readonly Grid
   return [...kept, ...matching.filter((panel) => !previous.includes(panel.key))];
 }
 
-/** How many columns of MIN_PANEL fit `width`, the scroller's clientWidth: at most `chosen`, at least one. */
-export function columnsFor(width: number, chosen: MonitorColumns): number {
-  const fitting = Math.floor((width - 2 * SIDE_PADDING + GAP) / (MIN_PANEL + GAP));
-  return Math.max(1, Math.min(chosen, fitting));
-}
+/** How many columns of MIN_PANEL fit `width`, the scroller's clientWidth: at least one. */
+export const fittingColumns = (width: number): number => Math.max(1, Math.floor((width - 2 * SIDE_PADDING + GAP) / (MIN_PANEL + GAP)));
+
+/** The columns drawn: the ones that fit, at most `chosen`. */
+export const columnsFor = (width: number, chosen: MonitorColumns): number => Math.min(chosen, fittingColumns(width));
 
 const placesOf = ({ column, row, columns, rows }: PanelCell): string[] =>
   Array.from({ length: columns * rows }, (_, i) => `${row + Math.floor(i / columns)}:${column + (i % columns)}`);
@@ -86,6 +86,16 @@ export function packPanels(sizes: readonly PanelSize[], columns: number): Packed
     return cell;
   });
   return { cells, rows: Math.max(0, ...cells.map((cell) => cell.row + cell.rows)) };
+}
+
+/** The first free cell after the last panel in reading order (#967), where organizar's "fixar atividade" goes: a hole before a panel would read as a
+ * place among them. */
+export function cellAfter(cells: readonly PanelCell[], columns: number): PanelCell {
+  const taken = new Set(cells.flatMap(placesOf));
+  const cellAt = (at: number): PanelCell => ({ column: at % columns, row: Math.floor(at / columns), columns: 1, rows: 1 });
+  let at = Math.max(-1, ...cells.map(({ column, row }) => row * columns + column)) + 1;
+  while (placesOf(cellAt(at)).some((place) => taken.has(place))) at += 1;
+  return cellAt(at);
 }
 
 /** Whether a panel's middle is under the visible bottom. Rows that share the height are all in sight. */
