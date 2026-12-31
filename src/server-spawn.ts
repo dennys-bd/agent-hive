@@ -366,7 +366,7 @@ export function createRunSpawner(deps: SpawnerDeps): RunSpawner {
       onEnd: (exitCode, isStopped) => commandRuns.end(ptyId, exitCode, isStopped),
     });
     // #971: the console's begin and end send the page its event first, and the fact follows in the same tick: a page that rereads on it finds it
-    if (isFed) commandRuns.begin({ activityId: activity.id, name: found.name, ptyId, channelId: channel.id });
+    if (isFed) commandRuns.begin({ activityId: activity.id, name: found.name, ptyId, channelId: channel.id }, workspace.name);
   }
 
   // A local activity's terminal (#292): the user's shell in the workspace's main checkout, on whatever branch is checked out there, with no

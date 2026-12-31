@@ -4,7 +4,7 @@
 export type ChannelKind = 'command' | 'setup' | 'format' | 'lsp' | 'check' | 'stage'; // setup: a task's worktree setup (#351); format: a formatter's runs on save (#749); lsp: a language server (#780); check: a command-line checker's runs (#782); stage: a commands stage (#755)
 /** Every kind a channel may be, for a reader that checks one (the page's GET /console). */
 export const CHANNEL_KINDS: readonly ChannelKind[] = ['command', 'setup', 'format', 'lsp', 'check', 'stage'];
-/** One console channel. id: `command:<workspace>:<name>`, `format:<workspace>:<name>`, `lsp:<workspace>:<server>`, `check:<workspace>:<checker>`, `stage:<stage>` or `setup`; label: `<workspace> · <name>`, `stage · <stage>` or `Setup worktree`. */
+/** One console channel. id: `command:<workspace>:<name>`, `line:<workspace>` (#972), `format:<workspace>:<name>`, `lsp:<workspace>:<server>`, `check:<workspace>:<checker>`, `stage:<stage>` or `setup`; label: `<workspace> · <name>`, `stage · <stage>` or `Setup worktree`. */
 export interface ChannelInfo { id: string; kind: ChannelKind; label: string }
 /** Where a channel's last run is (#537): still live, or how the last one to end did. What the footer's console chip dots. */
 export type ChannelStatus = 'running' | 'failed' | 'done';
@@ -28,6 +28,10 @@ export interface ConsoleStore {
 /** A workspace's run command as a channel: every run of it lands here, whatever the task. */
 export const commandChannel = (workspace: string, name: string): ChannelInfo =>
   ({ id: `command:${workspace}:${name}`, kind: 'command', label: `${workspace} · ${name}` });
+
+/** A workspace's typed lines as one channel (#972): a line has no name of its own to key one by. A prefix of its own, since a command may have
+ * any name; the label is a prompt sign, the same in both languages. */
+export const lineChannel = (workspace: string): ChannelInfo => ({ id: `line:${workspace}`, kind: 'command', label: `${workspace} · >_` });
 
 /** A workspace's formatter as a channel (#749): every save it formats lands here, whatever the task, as a command's runs do. */
 export const formatChannel = (workspace: string, name: string): ChannelInfo =>
