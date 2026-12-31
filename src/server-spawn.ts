@@ -12,8 +12,7 @@ import { withReused } from './worktree-setup.js';
 import { branchFor, inFlow, LOCAL_SLUG, slugFor } from './tasks.js';
 import { taskWorkspace, noWorkspaceReason, workspaceByName, requireWorkspace } from './config.js';
 import type { CommandRunStore } from './command-runs.js';
-import { commandChannel, type ConsoleStore } from './console.js';
-import { feedConsole } from './console-feed.js';
+import type { ConsoleStore } from './console.js';
 import { workspaceProtocolPaths, type ProtocolPaths } from './hooks-settings.js';
 import { readProtocolText } from './home-hooks.js';
 import { hasSkill, launchRun, specializedAgents } from './launch-options.js';
@@ -22,7 +21,7 @@ import type { Logger } from './log.js';
 import type { PluginRender } from './plugin-render.js';
 import type { PtyHost } from './pty-host.js';
 import { recordStageStart } from './restart.js';
-import { commandIn } from './run-commands.js';
+import { feedRun, runOf } from './run-feed.js';
 import { runPrompt } from './run-prompt.js';
 import type { Runtime } from './server.js';
 import { launchable } from './server-unblocked.js';
@@ -87,6 +86,8 @@ export interface SpawnerDeps {
 }
 
 type SpawnEffect = Extract<Effect, { type: 'spawn' }>;
+
+interface TerminalPlace { workspace: Workspace; machine: Machine; slug: string; startDir: string; header: string } // header: its console run's (#353)
 
 export interface RunSpawner {
   spawn(runtime: Runtime, effect: SpawnEffect, size?: TerminalSize): Promise<void>;
@@ -330,63 +331,39 @@ export function createRunSpawner(deps: SpawnerDeps): RunSpawner {
     return { cwd, env, keep: seed === undefined ? { log } : { log, seed } };
   }
 
-  // A terminal (#283): the pool runs it in a pty (#251) like any run, with no agent, no MCP and no prompt. A run command (#300) is looked up
-  // by name only now, and its output to the console (#353): a click the config changed since fails in the bar instead of running something
-  // else. No task: a workspace's shell (#292). Its env is the workspace's (#348, #738); a command's own is exported over it. A plain one is kept (#696).
-  async function spawnTerminal(runtime: Runtime, { terminal, activity, task }: Extract<Effect, { type: 'spawnTerminal' }>, size?: TerminalSize): Promise<void> {
-    if (activity.kind === 'local' || !task) return spawnLocalTerminal(runtime, terminal, size);
-    const { terminalId: ptyId } = terminal;
-    const { config } = runtime;
+  // Where a terminal runs: a task's in its worktree; a local activity's (#292) in the workspace's main checkout, on whatever branch is checked
+  // out there, on the workspace's own machine (#932). Or why it cannot: a name a save removed since the click
+  function terminalPlace(config: Runtime['config'], { terminal, activity, task }: Extract<Effect, { type: 'spawnTerminal' }>): TerminalPlace | { refusal: string } {
+    if (activity.kind === 'local' || !task) {
+      const name = localWorkspaceOf(terminal.activityId) ?? '';
+      const workspace = workspaceByName(config, name);
+      if (!workspace) return { refusal: `workspace "${name}" não existe mais` };
+      return { workspace, machine: machineFor(workspace), slug: LOCAL_SLUG, startDir: workspace.path, header: name };
+    }
     const workspace = taskWorkspace(config, task);
-    if (!workspace) {
-      await dispatch({ type: 'spawnFailed', ptyId, message: noWorkspaceReason(task) });
-      return;
-    }
-    // a command not enabled here (a save raced the click) fails in the bar (#511)
-    const found = terminal.command === undefined ? undefined : commandIn(config.comb.commands, workspace.name, terminal.command);
-    if (terminal.command !== undefined && !found) {
-      await dispatch({ type: 'spawnFailed', ptyId, message: `comando "${terminal.command}" não está habilitado no workspace ${workspace.name}` });
-      return;
-    }
+    if (!workspace) return { refusal: noWorkspaceReason(task) };
     const machine = machineFor(activity);
-    const startDir = taskDir(machine.paths, workspace.path, activity);
-    const env = await accountEnvOf(ptyId, undefined, { workspace, machine }, await runEnv(machine, workspace)); // #854, #953: a fork's GH_REPO, resolved once per launch; a rejection is server.ts' spawnFailed
-    const where = found ? { cwd: startDir, env } : await keptLaunch(machine, terminal, startDir, env); // a command's run is never kept (#696)
-    pool.start({
-      ptyId, machine,
-      spec: { ptyId, slug: workSlug(activity, task), workspace: workspace.name, terminal: true, ...where, ...sized(size), ...(found ? { run: { command: found.command, env: found.env, endTree: true as const } } : {}) },
-      ...handlers(ptyId, workSlug(activity, task)),
-    });
-    await launched(ptyId);
-    if (!found) return;
-    // A run command's output goes to its console channel (#353); its timeout (#511) stops it the way its Stop does, through the reducer's kill
-    const channel = commandChannel(workspace.name, found.name);
-    const isFed = feedConsole({ ptys, consoleStore }, channel, ptyId, {
-      label: `#${task.item.id}`, timeout: found.timeout, onTimeout: () => void dispatch({ type: 'stop', ptyId }),
-      onEnd: (exitCode, isStopped) => commandRuns.end(ptyId, exitCode, isStopped),
-    });
-    // #971: the console's begin and end send the page its event first, and the fact follows in the same tick: a page that rereads on it finds it
-    if (isFed) commandRuns.begin({ activityId: activity.id, name: found.name, ptyId, channelId: channel.id }, workspace.name);
+    return { workspace, machine, slug: workSlug(activity, task), startDir: taskDir(machine.paths, workspace.path, activity), header: `#${task.item.id}` };
   }
 
-  // A local activity's terminal (#292): the user's shell in the workspace's main checkout, on whatever branch is checked out there, with no
-  // task, no worktree, no checkout and no setup. A name a save removed since the click fails in the bar, as a gone run command does.
-  async function spawnLocalTerminal(runtime: Runtime, terminal: Terminal, size?: TerminalSize): Promise<void> {
+  // A terminal (#283): the pool runs it in a pty (#251) like any run, with no agent, no MCP and no prompt. A command (#300) or a typed line
+  // (#972) runs there instead of the user's shell and goes to the console (#353). Its env is the workspace's (#348, #738); a command's own is
+  // exported over it. A plain one is kept (#696), a run never.
+  async function spawnTerminal(runtime: Runtime, effect: Extract<Effect, { type: 'spawnTerminal' }>, size?: TerminalSize): Promise<void> {
+    const { terminal, activity } = effect;
     const { terminalId: ptyId } = terminal;
-    const name = localWorkspaceOf(terminal.activityId) ?? '';
-    const workspace = workspaceByName(runtime.config, name);
-    if (!workspace) {
-      await dispatch({ type: 'spawnFailed', ptyId, message: `workspace "${name}" não existe mais` });
-      return;
-    }
-    const machine = machineFor(workspace); // #932: the workspace's own machine; its shell has no task's activity
-    const env = await accountEnvOf(ptyId, undefined, { workspace, machine }, await runEnv(machine, workspace)); // #953
-    pool.start({
-      ptyId, machine,
-      spec: { ptyId, slug: LOCAL_SLUG, workspace: workspace.name, terminal: true, ...sized(size), ...(await keptLaunch(machine, terminal, workspace.path, env)) },
-      ...handlers(ptyId, LOCAL_SLUG),
-    });
+    const place = terminalPlace(runtime.config, effect);
+    if ('refusal' in place) return void (await dispatch({ type: 'spawnFailed', ptyId, message: place.refusal }));
+    const { workspace, machine, slug, startDir, header } = place;
+    const run = runOf(terminal, runtime.config.comb.commands, workspace.name);
+    if (run !== undefined && 'refusal' in run) return void (await dispatch({ type: 'spawnFailed', ptyId, message: run.refusal }));
+    const env = await accountEnvOf(ptyId, undefined, { workspace, machine }, await runEnv(machine, workspace)); // #854, #953: a fork's GH_REPO, resolved once per launch; a rejection is server.ts' spawnFailed
+    const where = run === undefined
+      ? await keptLaunch(machine, terminal, startDir, env)
+      : { cwd: startDir, env, run: { command: run.command, env: run.env, endTree: true as const } };
+    pool.start({ ptyId, machine, spec: { ptyId, slug, workspace: workspace.name, terminal: true, ...where, ...sized(size) }, ...handlers(ptyId, slug) });
     await launched(ptyId);
+    if (run !== undefined) feedRun({ ptys, consoleStore, commandRuns, dispatch }, { ptyId, activityId: activity.id, workspace: workspace.name, header }, run);
   }
 
   const abortSetup = (ptyId: string): void => setups.get(ptyId)?.abort();

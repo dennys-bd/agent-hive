@@ -1,6 +1,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { localActivityId } from '../src/activities.js';
 import type { CommandRun } from '../src/command-runs.js';
 import { type ChannelView, timeoutLine } from '../src/console.js';
 import { createServer, type HiveServer } from '../src/server.js';
@@ -210,4 +211,25 @@ test('a page that reads the runs on a console event finds the run after its begi
   } finally {
     events.close();
   }
+});
+
+test('a typed line feeds its workspace\'s one channel for typed lines and is listed by its line; a local activity\'s run is headed by the workspace (#972)', async (t) => {
+  const { base, ptys, server } = await start(t);
+  await server.dispatch({ type: 'openTerminal', activityId: activityOn(server), line: 'pnpm lint' });
+  await server.dispatch({ type: 'openLocalTerminal', workspace: WORKSPACE, cwd: '/repo', line: 'pwd' });
+  await waitFor(() => ptys.length === 3);
+  await waitFor(() => server.getState()?.terminals.length === 3);
+  const listed = await runsOf(base);
+  assert.deepEqual(listed.map((r) => [r.activityId, r.line, 'name' in r, r.channelId, r.state]), [
+    [activityOn(server), 'pnpm lint', false, 'line:hive', 'running'],
+    [localActivityId(WORKSPACE), 'pwd', false, 'line:hive', 'running'],
+  ]);
+  const [, view] = (await getJson(channelUrl(base, 'line:hive'))) as [number, ChannelView];
+  assert.deepEqual(view.live.map((r) => r.header.replace(/\d\d:\d\d:\d\d/, 'T')), ['── #1 · T ──\r\n', '── hive · T ──\r\n']);
+  ptys[1].emit('> pnpm lint\r\nok\r\n');
+  ptys[1].exit(3);
+  const [ended] = await runsOf(base);
+  assert.deepEqual([ended?.state, ended?.exitCode, typeof ended?.endedAt], ['failed', 3, 'string']);
+  const [, after] = (await getJson(channelUrl(base, 'line:hive'))) as [number, ChannelView];
+  assert.ok(after.history.endsWith('> pnpm lint\r\nok\r\n'), after.history);
 });

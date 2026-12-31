@@ -196,3 +196,32 @@ test('every run of a fork workspace gets GH_REPO, its base repository: the origi
   assert.equal((await postJson(`${plain.base}/tasks/${TASK}/open`, { kind: 'terminal' })).status, 200);
   assert.equal(plain.workers[0].launch.env?.GH_REPO, undefined);
 });
+
+const LINE = 'pwd; exit 3';
+const RUN = { command: LINE, env: {}, endTree: true };
+
+test('a typed line launches in the task\'s worktree with the workspace\'s env alone, echoed and run through the user\'s shell, and is not kept as a terminal is (#972)', async (t) => {
+  const { base, server, workers } = await start(t, ENV);
+  assert.equal((await postJson(`${base}/tasks/${TASK}/open`, { kind: 'terminal' })).status, 200);
+  await server.dispatch({ type: 'openTerminal', activityId: workId(server.getState()!, TASK), line: LINE });
+  await waitFor(() => workers.length === 2);
+  const { launch } = workers[1];
+  assert.deepEqual([launch.terminal, launch.run, launch.cwd, launch.env, launch.keep], [true, RUN, workers[0].launch.cwd, ENV, undefined]);
+  assert.ok(ptyCommand(launch).includes(`\\r\\n' '${LINE}' && "\${SHELL:-sh}" -c '${LINE}'; hive_code=$?`), ptyCommand(launch));
+});
+
+test('a local activity runs a command and a typed line in the workspace\'s checkout; a name with no line there fails in the bar (#972)', async (t) => {
+  const { base, server, workers } = await start(t, ENV);
+  assert.equal((await postJson(`${base}/activities/${encodeURIComponent(localActivityId(WORKSPACE))}/shell`)).status, 200);
+  const checkout = workers[0].launch.cwd;
+  await server.dispatch({ type: 'openLocalTerminal', workspace: WORKSPACE, cwd: checkout, command: FRONT.name });
+  await server.dispatch({ type: 'openLocalTerminal', workspace: WORKSPACE, cwd: checkout, line: LINE });
+  await waitFor(() => workers.length === 3);
+  assert.deepEqual(workers.slice(1).map(({ launch }) => [launch.slug, launch.cwd, launch.run, launch.env, launch.keep]), [
+    [workers[0].launch.slug, checkout, { command: FRONT_LINE, env: FRONT.env, endTree: true }, ENV, undefined],
+    [workers[0].launch.slug, checkout, RUN, ENV, undefined],
+  ]);
+  await server.dispatch({ type: 'openLocalTerminal', workspace: WORKSPACE, cwd: checkout, command: 'Gone' });
+  await waitFor(() => server.getState()?.error !== undefined);
+  assert.deepEqual([server.getState()?.error, workers.length], ['comando "Gone" não está habilitado no workspace hive', 3]);
+});
