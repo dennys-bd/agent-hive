@@ -1782,6 +1782,7 @@ export function createServer(deps: ServerDeps): HiveServer {
       refusalOf: (machine) => distroRefusal(machineDeps, machine),
       hold: (machine) => { const held = { machine }; creatingOn.add(held); return () => { creatingOn.delete(held); }; },
     },
+    remote: { tokenOf: account.tokenOf, ghOf, gitlabHosts: () => live?.runtime.config.gitlabHosts ?? [], credentialsEnv: deps.credentialsEnv },
   });
   const teller = nodeTeller({ machines: machineDeps, isClosing: () => closing, send: notifyMachines, fail: (line) => log.error(line) });
   tellNode = (machine) => void teller(machine); // #1314: the machines card changes by itself
