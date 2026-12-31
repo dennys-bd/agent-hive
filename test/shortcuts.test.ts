@@ -129,7 +129,7 @@ test('the registry is the map: the eleven scopes in order, every row in its scop
   assert.deepEqual(rows('search'), ['searchMatchCase', 'searchWholeWord', 'searchRegex', 'searchReplaceAll']);
   assert.deepEqual(rows('markdown'), ['foldAll', 'unfoldAll']);
   assert.deepEqual(rows('flow'), ['searchTasks', 'fixed:moveFocus', 'fixed:openDetails', 'fixed:closeDetails', 'fixed:runStages', 'fixed:freeSession', 'fixed:approve', 'fixed:feedback', 'fixed:openActivity', 'fixed:autoTask', 'fixed:taskMenu', 'fixed:pickSource', 'refreshFlow', 'goBack', 'flowEntry0', 'flowEntry1', 'flowEntry2', 'flowEntry3', 'flowEntry4', 'flowEntry5', 'flowEntry6', 'flowEntry7', 'flowEntry8', 'flowEntry9', 'zoomOut', 'zoomIn', 'zoomReset', 'fixed:zoomFit']);
-  assert.deepEqual(rows('monitor'), ['fixed:focusPanel']);
+  assert.deepEqual(rows('monitor'), ['monitorPinned', 'monitorActive', 'monitorNeedsYou', 'fixed:focusPanel']);
   assert.deepEqual(rows('plugins'), ['searchPlugins', 'askAgent', 'toggleEditorMode']);
   assert.deepEqual(rows('benchmark'), ['benchmarkSearch']);
   assert.deepEqual(rows('dialogs'), ['confirm', 'feedbackQueue', 'switchStartMode', 'fixed:cancel']);
@@ -146,6 +146,13 @@ test('focusPanel is Ctrl+1 to Ctrl+9 on macOS and Alt+1 to Alt+9 off it, live, m
   assert.deepEqual(fixedShortcut('focusPanel').keys, { mac: nine('Ctrl+'), other: nine('Alt+') });
   assert.deepEqual([fixedShortcut('focusPanel').scope, fixedShortcut('focusPanel').soon], ['monitor', undefined]);
   assert.deepEqual([collisions({}, MAC), collisions({}, OTHER)], [[], []]);
+});
+
+test('the monitor\'s filters are Alt+1 to Alt+3 on macOS and unbound off it, where Alt+digit focuses a panel; they meet no other key (#965)', () => {
+  assert.deepEqual([pair('monitorPinned'), pair('monitorActive'), pair('monitorNeedsYou')], [['Alt+1', null], ['Alt+2', null], ['Alt+3', null]]);
+  assert.deepEqual([collisions({}, MAC), collisions({}, OTHER)], [[], []]);
+  assert.deepEqual(parseShortcuts({ monitorPinned: 'CmdOrCtrl+Alt+Shift+1', monitorActive: null }, OTHER), { monitorPinned: 'CmdOrCtrl+Alt+Shift+1', monitorActive: null });
+  assert.throws(() => parseShortcuts({ monitorPinned: 'Alt+1' }, OTHER), /Alt\+1/); // focusPanel's own key there
 });
 
 test('findInTerminal is Cmd+F on macOS and F3 elsewhere; Ctrl+Shift+F off macOS and ⌘⇧F on it are searchInFiles, ⌘⇧H / Ctrl+Shift+H replaceInFiles (#12, #868)', () => {

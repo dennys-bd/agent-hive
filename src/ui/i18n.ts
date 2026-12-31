@@ -2852,6 +2852,9 @@ const en = {
   'shortcuts.searchTasks': 'search tasks', // #542
   'shortcuts.searchSettings': 'search settings', // #689
   'shortcuts.searchPlugins': 'search plugins or the open item', // #313, #1233
+  'shortcuts.monitorPinned': 'show the pinned activities', // #965
+  'shortcuts.monitorActive': 'show all active activities',
+  'shortcuts.monitorNeedsYou': 'show the activities that need you',
   'shortcuts.benchmarkSearch': 'search experiments', // #458
   'shortcuts.askAgent': 'ask the agent', // #331
   'shortcuts.toggleEditorMode': 'switch visual and text', // #1233
@@ -2934,6 +2937,7 @@ const en = {
   'shortcuts.fixed.pickSource': 'open source 1–9, 0 for the list',
   'shortcuts.fixed.zoomFit': 'fit the flow', // #910
   'shortcuts.fixed.focusPanel': 'focus the panel by its position', // #963
+  'shortcuts.focusPanel.macNote': 'does not reach the Hive if macOS\'s "switch to desktop N" shortcuts are on', // #965
   'shortcuts.fixed.cancel': 'cancel',
   'shortcuts.fixed.treeCut': 'cut',
   'shortcuts.fixed.treeCopy': 'copy',
@@ -7394,6 +7398,9 @@ const pt: Record<MessageKey, string> = {
   'shortcuts.searchTasks': 'buscar tarefas', // #542
   'shortcuts.searchSettings': 'buscar configuração', // #689
   'shortcuts.searchPlugins': 'buscar nos plugins ou no item aberto', // #313, #1233
+  'shortcuts.monitorPinned': 'mostrar as atividades fixadas', // #965
+  'shortcuts.monitorActive': 'mostrar todas as atividades ativas',
+  'shortcuts.monitorNeedsYou': 'mostrar as atividades que precisam de você',
   'shortcuts.benchmarkSearch': 'buscar nos experimentos', // #458
   'shortcuts.askAgent': 'pedir ao agente', // #331
   'shortcuts.toggleEditorMode': 'alternar visual e texto', // #1233
@@ -7476,6 +7483,7 @@ const pt: Record<MessageKey, string> = {
   'shortcuts.fixed.pickSource': 'abrir source 1–9, 0 para a lista',
   'shortcuts.fixed.zoomFit': 'ajustar o fluxo',
   'shortcuts.fixed.focusPanel': 'focar o painel pela posição', // #963
+  'shortcuts.focusPanel.macNote': 'não chega ao Hive se os atalhos "alternar para a mesa N" do macOS estiverem ligados', // #965
   'shortcuts.fixed.cancel': 'cancelar',
   'shortcuts.fixed.treeCut': 'recortar',
   'shortcuts.fixed.treeCopy': 'copiar',

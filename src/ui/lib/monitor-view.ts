@@ -2,6 +2,7 @@
 // sections, one value in the view state (#484), never a setting. An activity is named by its activityKey. Entries of an activity no longer listed
 // stay: pruning would wipe every pin at boot, before the first state arrives; the readers skip them. The focus is monitor-focus.ts's, never stored.
 import { useSyncExternalStore } from 'react';
+import type { OperationId } from '../../types.js';
 import { readView, writeView } from './view-state.js';
 
 export type MonitorFilter = 'pinned' | 'active' | 'needsYou';
@@ -47,6 +48,9 @@ export const withSize = (view: MonitorView, activity: string, size: PanelSize): 
     : view);
 
 export const withFilter = (view: MonitorView, filter: MonitorFilter): MonitorView => (view.filter === filter ? view : { ...view, filter });
+
+/** Each filter's key (#965), in the header's order. */
+export const FILTER_SHORTCUTS: ReadonlyArray<[MonitorFilter, OperationId]> = [['pinned', 'monitorPinned'], ['active', 'monitorActive'], ['needsYou', 'monitorNeedsYou']];
 
 export const withAutoPin = (view: MonitorView, isOn: boolean): MonitorView => (view.autoPin === isOn ? view : { ...view, autoPin: isOn });
 

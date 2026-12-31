@@ -1837,6 +1837,7 @@ export type OperationId =
   // #911: back from a page; #910: the flow canvas's zoom; #921: the tarefas entries by position
   | 'treeNewFile' | 'treeNewFolder' | 'treeRename' | 'treeDelete' | 'treeReveal' | 'treeOpenTerminal' | 'treeCopyPath' | 'treeCopyRelativePath' | 'treeCopyCheckoutPath' // #818, #131
   | 'searchInFiles' | 'replaceInFiles' | 'searchMatchCase' | 'searchWholeWord' | 'searchRegex' | 'searchReplaceAll' // #868
+  | 'monitorPinned' | 'monitorActive' | 'monitorNeedsYou' // #965: the monitor's filters
   | 'foldAll' | 'unfoldAll' // a markdown preview's and editor's sections
   | 'confirm' | 'feedbackQueue' | 'switchStartMode' | 'searchSettings' | 'searchPlugins' | 'askAgent' | 'toggleEditorMode' | 'viewBenchmark' | 'benchmarkSearch'; // #689, #313, #331, #1233, #458
 /** Only the user's changes (#449): a normalized Electron accelerator rebinds, null turns off, a missing id is the registry's default. */

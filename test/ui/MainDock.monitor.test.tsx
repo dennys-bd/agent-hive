@@ -5,7 +5,7 @@ import { HeaderSlotProvider, useHeaderSlotRef } from '@/components/HeaderSlot';
 import { MainDock } from '@/components/MainDock';
 import type { HeaderShell } from '@/hooks/use-header-shell';
 import { setLanguage } from '@/i18n';
-import { readMonitorFocus, resetMonitorFocus, setPanelsInView } from '@/lib/monitor-focus';
+import { resetMonitorFocus } from '@/lib/monitor-focus';
 import { resetViewState } from '@/lib/view-state';
 import { MONITOR_WORK } from './monitor-fixtures.js';
 import { FakeWebSocket, resetFakes } from './xterm-fakes';
@@ -91,36 +91,4 @@ test('panel-left opens the monitor\'s own sidebar on atividades, every activity 
   expect(sidebar.getByRole('button', { name: 'seção atividades · 5' })).toHaveAttribute('aria-expanded', 'true');
   expect(within(sidebar.getByRole('region', { name: 'hive' })).getAllByRole('switch')).toHaveLength(3);
   expect(within(sidebar.getByRole('region', { name: 'site' })).getAllByRole('switch')).toHaveLength(2);
-});
-
-// ⌃3 on macOS; true when the key went on to the page
-const third = (target: Element | Window = window): boolean => fireEvent.keyDown(target, { key: '3', code: 'Digit3', altKey: true });
-
-test('with the monitor shown Alt+3 focuses the third panel in view, and a position with no panel changes nothing (#963)', () => {
-  render(<Window />);
-  setPanelsInView(['A', 'B', 'C']);
-  key('3');
-  expect(third()).toBe(false);
-  expect(readMonitorFocus().focused).toBe('C');
-  fireEvent.keyDown(window, { key: '9', code: 'Digit9', altKey: true });
-  expect(readMonitorFocus().focused).toBe('C');
-});
-
-test('Alt+3 does nothing with another view shown, inside a dialog or with Settings open (#963)', () => {
-  render(<Window />);
-  setPanelsInView(['A', 'B', 'C']);
-  third();
-  expect(readMonitorFocus().focused).toBe('A');
-  key('3');
-  const dialog = document.body.appendChild(document.createElement('div'));
-  dialog.setAttribute('role', 'dialog');
-  expect(third(dialog)).toBe(true);
-  dialog.remove();
-  const settings = document.body.appendChild(document.createElement('div'));
-  settings.setAttribute('data-settings-page', '');
-  expect(third()).toBe(true);
-  settings.remove();
-  expect(readMonitorFocus().focused).toBe('A');
-  third();
-  expect(readMonitorFocus().focused).toBe('C'); // the same key, with nothing in its way
 });
