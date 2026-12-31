@@ -94,13 +94,13 @@ const SIZE = { closed: 'flex-none', last: 'min-h-[200px] flex-[1_1_0]', open: 'm
 
 interface SectionProps { entry: SectionEntry; isOpen: boolean; isLast: boolean; height?: number; onToggle(): void; edge?: ReactNode }
 
-// A closed body stays mounted, as the tasks sidebar's
+// A closed body stays mounted, as the tasks sidebar's. scroll-pt keeps a row the keyboard reaches from landing under a body's sticky head
 function Section({ entry, isOpen, isLast, height, onToggle, edge }: SectionProps) {
   const size = isOpen ? (isLast ? 'last' : 'open') : 'closed';
   return (
     <div data-section={entry.id} className={`flex flex-col ${SIZE[size]}`} style={size === 'open' && height !== undefined ? { height: clampHeight(height) } : undefined}>
       <SectionTitle title={entry.title} action={entry.aside} isOpen={isOpen} onToggle={onToggle} />
-      <div hidden={!isOpen} className={`scrollbar-none min-h-0 overflow-y-auto overflow-x-hidden ${isLast ? 'flex-1' : 'flex-[0_1_auto]'}`}>{entry.body}</div>
+      <div hidden={!isOpen} className={`scrollbar-none min-h-0 scroll-pt-5 overflow-y-auto overflow-x-hidden ${isLast ? 'flex-1' : 'flex-[0_1_auto]'}`}>{entry.body}</div>
       {edge}
     </div>
   );
