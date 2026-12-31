@@ -37,7 +37,7 @@ import { createLspHost, type LspHost } from './lsp-host.js';
 import { createWorkerLsp, runLspServers, settles } from './worker-lsp.js';
 import type { HeadlessSeams } from './headless-run.js';
 import { createHeldStops } from './held-stops.js';
-import { createMemoryStore } from './memory.js';
+import { createMemoryStore, errorName } from './memory.js';
 import { createPassageStore, protocolRenderer } from './passage-store.js';
 import { registerMemoryRoutes, runMemory, writeMemoryProtocols } from './server-memory.js';
 import { registerProtocolRoutes } from './server-protocol.js';
@@ -57,6 +57,7 @@ import { canCloseTask, mountMcp } from './mcp.js';
 import { createDeliver, createDeliverLocal, type Deliver } from './review-deliver.js';
 import { createLocalReviewStore, createReviewStore, droppedReviews } from './review-store.js';
 import { createPrReviewStore, droppedPrReviews } from './pr-review-store.js';
+import { createProposalStore, keptNames } from './proposal-store.js';
 import { createPtyHost, NO_PTY, type SpawnPty } from './pty-host.js';
 import { bracketedPaste } from './pty-paste.js';
 import { createBackoffTimers } from './backoff-timers.js';
@@ -406,6 +407,11 @@ export function createServer(deps: ServerDeps): HiveServer {
   const localReviews = createLocalReviewStore(home, (workspace) => live?.state.workspaces.includes(workspace) === true); // one file per workspace's local (#344)
   // One file per PR link (#592), kept for a PR with no task too (#758)
   const prReviews = createPrReviewStore(home);
+  // One file per workspace (#1405): what a session proposes for its settings
+  const proposals = createProposalStore({ home, isLive: (workspace) => live?.runtime.config.comb.workspaces.some((w) => w.name === workspace) === true, notify: notifyProposal, log });
+  // After `live` holds the config: an edit that lands later finds its workspace gone. A file left behind is no reason to fail a save or a boot
+  const retainProposals = (config: Config, renames?: unknown): Promise<void> => proposals.retain(keptNames(config.comb.workspaces.map((w) => w.name), renames))
+    .catch((err: unknown) => log.error(`proposals: a stored file was not removed (${errorName(err)})`));
   // The console's channels (#353), process state like the ptys: a Settings save reaches the next trim, a boot empties them. Before a config
   // nothing runs, so the default only types the read.
   const consoleStore = createConsoleStore(() => live?.runtime.config.consoleLines ?? CONSOLE_LINES_DEFAULT, notifyConsole);
@@ -663,6 +669,12 @@ export function createServer(deps: ServerDeps): HiveServer {
   // A workspace's local review file changed (#344): the same named event, telling itself apart by its workspace field
   function notifyLocalReview(workspace: string): void {
     const data = `event: review\ndata: ${JSON.stringify({ type: 'review', workspace })}\n\n`;
+    for (const res of clients) res.write(data);
+  }
+
+  // A workspace's proposal file changed or went (#1405): a named event as review's; the page asks for the rest
+  function notifyProposal(workspace: string): void {
+    const data = `event: proposal\ndata: ${JSON.stringify({ type: 'proposal', workspace })}\n\n`;
     for (const res of clients) res.write(data);
   }
 
@@ -1579,6 +1591,7 @@ export function createServer(deps: ServerDeps): HiveServer {
       res.status(HTTP_SERVER_ERROR).json({ error: errorMessage(err) });
       return;
     }
+    await retainProposals(config, body.workspaceRenames); // #1405: a removed or renamed workspace's proposal goes with its name
     if (switched.changed) readLoop?.kick(); // #959: rows are the login's: the new one's board fills now, not a round later
     try {
       await afterSave?.(); // #333: a server's stored value follows its rename or removal before the answer
@@ -1902,6 +1915,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     if (deps.runtime && deps.state) {
       live = { runtime: await activate(deps.runtime.config, deps.runtime.sources), state: withWorkspaces(deps.state, deps.runtime.config) };
       await startSemaphores(deps.runtime.config); // #798: hive.ts skips configure()
+      await retainProposals(deps.runtime.config); // #1405: a workspace a hand edit removed while the Hive was down
       await warnGitlabForks(deps.runtime.config, machineFor, log); // #1045, decision 16: a GitLab fork already in the file loads, its workspace named once in hive.log
     }
     pollTimer = setInterval(() => void tick(), POLL_INTERVAL_MS); // no-op until configured
