@@ -70,7 +70,7 @@ const STEPS: Readonly<Partial<Record<string, -1 | 1>>> = { ArrowLeft: -1, ArrowU
 
 /** The grip at the start of a panel's head. position: from 1. */
 export function OrganizeHandle({ name, position, organize }: { name: string; position: number; organize: PanelOrganize }) {
-  const { total, move } = organize;
+  const { total, move, drag } = organize;
   const onKeyDown = (event: ReactKeyboardEvent): void => {
     const step = STEPS[event.key];
     if (step === undefined || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -79,7 +79,7 @@ export function OrganizeHandle({ name, position, organize }: { name: string; pos
   };
   return (
     <button
-      type="button" data-organize-focus="" title={t('monitor.organize.moveHint')} aria-label={t('monitor.organize.move', { name, n: position, total })} onKeyDown={onKeyDown}
+      type="button" data-organize-focus="" title={t('monitor.organize.moveHint')} aria-label={t('monitor.organize.move', { name, n: position, total })} onKeyDown={onKeyDown} {...drag}
       className="-ml-1 flex size-[22px] shrink-0 cursor-grab touch-none items-center justify-center rounded-sm text-muted-foreground hover:text-foreground active:cursor-grabbing"
     >
       <GripVerticalIcon aria-hidden="true" className="size-3.5" />

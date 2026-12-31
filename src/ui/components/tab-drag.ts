@@ -41,9 +41,9 @@ function rowsOf(list: Element): DragRow[] {
 
 const PRIMARY_BUTTON = 0;
 
-interface PointerAt { clientX: number; clientY: number }
+export interface PointerAt { clientX: number; clientY: number }
 
-const inside = (rect: DOMRect, { clientX, clientY }: PointerAt): boolean =>
+export const inside = (rect: DOMRect, { clientX, clientY }: PointerAt): boolean =>
   clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom;
 
 // Where letting go at `at` would land `key` in `list`, or none: the pointer outside the list, where a release means nothing (#440), or a

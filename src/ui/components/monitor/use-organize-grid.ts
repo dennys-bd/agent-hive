@@ -1,13 +1,14 @@
 // What the monitor's grid does in organizar (#967): moves and unpins its panels, and keeps the keyboard on a handle while the terminals are inert.
 import { type RefObject, useEffect, useRef } from 'react';
+import { type HandleDrag, useOrganizeDrag } from '@/components/monitor/organize-drag';
 import { focusPanel, readMonitorFocus, setExpanded } from '@/lib/monitor-focus';
 import { type DropTarget, movePin, stepTarget } from '@/lib/monitor-organize';
 import { updateMonitorView, withLayout, withoutPin } from '@/lib/monitor-view';
 
-/** One panel's part in the mode. total: how many panels there are. */
-export interface PanelOrganize { total: number; move(step: -1 | 1): void; unpin(): void }
-/** onPicked: what "fixar atividade" calls with the key it pinned. */
-export interface OrganizeGrid { panel(key: string): PanelOrganize; onPicked(key: string): void }
+/** One panel's part in the mode. total: how many panels there are. drag: its handle's. */
+export interface PanelOrganize { total: number; move(step: -1 | 1): void; unpin(): void; drag: HandleDrag }
+/** lineOf: the side of `key`'s panel where a dragged one would land. onPicked: what "fixar atividade" calls with the key it pinned. */
+export interface OrganizeGrid { panel(key: string): PanelOrganize; lineOf(key: string): 'before' | 'after' | undefined; onPicked(key: string): void }
 
 // Whose handle gets the keyboard on the next draw: a panel's, the one now at a place, or the focused panel's
 type Want = { key: string } | { at: number } | 'focused';
@@ -61,6 +62,11 @@ export function useOrganizeGrid(scroller: RefObject<HTMLDivElement | null>, keys
     want({ key });
     updateMonitorView((view) => withLayout(view, movePin(view.pins, key, target), view.columns));
   };
+  const { target, handlers } = useOrganizeDrag({ scroller, keys, isOn: isOrganizing, onDrop: place });
+  const lineOf = (key: string): 'before' | 'after' | undefined => {
+    if (target === key) return 'before';
+    return target === 'end' && key === keys.at(-1) ? 'after' : undefined;
+  };
   const panel = (key: string): PanelOrganize => ({
     total: keys.length,
     move: (step) => {
@@ -71,6 +77,7 @@ export function useOrganizeGrid(scroller: RefObject<HTMLDivElement | null>, keys
       want({ at: keys.indexOf(key) });
       updateMonitorView((view) => withoutPin(view, key));
     },
+    drag: handlers(key),
   });
-  return { panel, onPicked: (key) => want({ key }) };
+  return { panel, lineOf, onPicked: (key) => want({ key }) };
 }
