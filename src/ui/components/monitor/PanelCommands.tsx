@@ -1,5 +1,5 @@
 import { CheckIcon, SquareTerminalIcon, XIcon } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { CommandRun } from '../../../command-runs';
 import { act } from '@/components/actions';
 import { KeyHint } from '@/components/KeyHint';
@@ -20,8 +20,8 @@ interface RunActions { see(run: CommandRun): void; stop(run: CommandRun): void; 
 
 // The spinner keeps its size: the name is what gives way
 const CHIP = 'flex h-5 min-w-0 items-center gap-[5px] overflow-hidden rounded-[4px] border px-1.5 font-mono text-[11px] [&>svg]:shrink-0';
-// Two chips in a narrow panel need more than the row's usual share for their times and exit code; the meta is hidden there
-const TWO_CHIPS_NARROW = '@max-[340px]:has-[>:nth-child(2)]:max-w-[80%]';
+// Two chips in a narrow panel need more than the row's usual share for their times and exit code
+const TWO_CHIPS_NARROW = '@max-[420px]:has-[>:nth-child(2)]:max-w-[80%]';
 const TEXT = 'flex min-w-0 cursor-pointer hover:text-foreground';
 const FAILED = 'border-destructive bg-destructive/12 text-[color-mix(in_oklab,var(--destructive)_75%,var(--foreground))]';
 
@@ -89,7 +89,13 @@ function ManyChip({ activity, runs, now, actions }: { activity: Activity; runs: 
   const key = activityKey(activity);
   const [isOpen, setIsOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  const content = useRef<HTMLDivElement>(null);
   const isAnother = useRef(false);
+  // A run that ends takes its row, and the keyboard on its cancelar, away: the popover takes it, so Tab goes on from there
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the count is not read, it is when a row may have left
+  useEffect(() => {
+    if (isDomFocusOnNothing()) content.current?.focus();
+  }, [runs.length]);
   // The picker opens after the popover is gone, which would take the keyboard back. With no trigger left to return to, the panel takes it, unless
   // the user has it elsewhere
   const onCloseAutoFocus = (event: Event): void => {
@@ -115,7 +121,7 @@ function ManyChip({ activity, runs, now, actions }: { activity: Activity; runs: 
           <button ref={trigger} type="button" className="min-w-0 cursor-pointer truncate hover:text-foreground">{t('monitor.run.many', { n: runs.length, time: timeOf(runs[0], now) })}</button>
         </PopoverTrigger>
       </span>
-      <PopoverContent align="end" aria-label={whereOf(activity)} onCloseAutoFocus={onCloseAutoFocus} className="w-[280px] p-1 text-[13px]">
+      <PopoverContent ref={content} align="end" aria-label={whereOf(activity)} onCloseAutoFocus={onCloseAutoFocus} className="w-[280px] p-1 text-[13px]">
         <div className="truncate px-2 py-1 text-muted-foreground text-xs">{whereOf(activity)}</div>
         <ul>{runs.map((run) => <RunRow key={run.ptyId} run={run} now={now} actions={{ ...actions, see }} />)}</ul>
         <div className="-mx-1 my-1 h-px bg-border" />

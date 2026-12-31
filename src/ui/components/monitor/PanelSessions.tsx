@@ -56,15 +56,17 @@ function useMeta(activity: Activity, workers: Worker[]): string {
   return parts.filter((part) => part !== undefined && part !== null).join(' · ');
 }
 
-// In a narrow panel a command chip takes the meta's place (#973): the row has no room for both
-const META_GIVES_WAY = '@max-[340px]:[&:has([data-command-chip])>[data-meta]]:hidden';
+// Beside a command chip the meta gives way first, and in a narrow panel it goes (#973)
+const META_GIVES_WAY = '[&:has([data-command-chip])>[data-meta]]:shrink-[99] @max-[340px]:[&:has([data-command-chip])>[data-meta]]:hidden';
+// A long command and a long meta would leave the sessions no width at all: about one chip stays in sight, and the rest scrolls
+const SESSIONS_STAY = '@min-[340px]:[&:has([data-command-chip])>fieldset]:min-w-[64px]';
 
 /** A panel's sessions row (#964): one chip per session and terminal of the activity, scrolled sideways when they do not fit, then its commands
  * (#973) and the meta. */
 export function PanelSessions({ activity, chips, shown, workers, commandRuns, onPick }: PanelSessionsProps) {
   const meta = useMeta(activity, workers);
   return (
-    <div className={`flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap border-b pr-2.5 pb-1.5 pl-1.5 text-muted-foreground text-xs ${META_GIVES_WAY}`}>
+    <div className={`flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap border-b pr-2.5 pb-1.5 pl-1.5 text-muted-foreground text-xs ${META_GIVES_WAY} ${SESSIONS_STAY}`}>
       {chips.length > 0 && (
         <fieldset aria-label={t('monitor.panel.sessions')} className="scrollbar-none flex min-w-0 flex-1 gap-0.5 overflow-x-auto">
           {chips.map((chip) => <Chip key={chip.key} chip={chip} isShown={chip.key === shown?.key} isOnly={chips.length === 1} onPick={onPick} />)}

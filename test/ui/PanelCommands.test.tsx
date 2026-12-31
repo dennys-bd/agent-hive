@@ -128,6 +128,16 @@ test('executar outro… opens the picker once the popover has closed (#973)', as
   expect(screen.queryByRole('dialog', { name: 'na worktree de #1' })).not.toBeInTheDocument();
 });
 
+test('a row that leaves with the keyboard hands it to the popover while others still run (#973)', async () => {
+  const third = commandRun({ name: 'build', ptyId: 'R4', channelId: 'command:hive:build', startedAt: at(60) });
+  const { rerender } = render(withRuns(commandRun(), seed, third));
+  await userEvent.setup().click(screen.getByRole('button', { name: '3 comandos · 1:05' }));
+  const popover = await screen.findByRole('dialog', { name: 'na worktree de #1' });
+  act(() => within(popover).getByRole('button', { name: 'cancelar seed' }).focus());
+  rerender(withRuns(commandRun(), third));
+  expect(popover).toContainElement(document.activeElement as HTMLElement);
+});
+
 test('the popover closes when one is left, and the keyboard it held goes to the terminal (#973)', async () => {
   const { rerender } = render(withRuns(commandRun(), seed));
   answer('W1');
