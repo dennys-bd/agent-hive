@@ -144,7 +144,7 @@ export interface RunSpec {
   workspace: string; // the workspace's name: the machine resolves its plugin folders and anything else of the workspace on its own disk (#947)
   cwd: string;
   terminal?: true;
-  run?: { command: string; env: Record<string, string> };
+  run?: { command: string; env: Record<string, string>; endTree?: true }; // endTree (#971): a stop of this run ends what it started too
   env?: Record<string, string>;
   keep?: PtyKeep;
   size?: TerminalSize;

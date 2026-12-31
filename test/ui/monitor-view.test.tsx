@@ -2,7 +2,7 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import {
   DEFAULT_MONITOR_VIEW, type MonitorView, parseMonitorView, readMonitorView, updateMonitorView, useMonitorView, withAutoPin, withFilter, withLayout,
-  withoutPin, withPin, withSection, withShown, withSize,
+  withoutPin, withPin, withSection, withShown, withSize, withWorkspaceOpen,
 } from '@/lib/monitor-view';
 import { readView, resetViewState, VIEW_WRITE_DELAY_MS } from '@/lib/view-state';
 
@@ -11,6 +11,7 @@ const VIEW: MonitorView = {
   pins: [{ activity: 'A', size: '1x1' }, { activity: 'local/hive', size: '2x1' }],
   filter: 'active', columns: 4, shown: { A: { ptyId: 'p1', sessionId: 's1' }, B: { ptyId: 'p2' } }, autoPin: true,
   sections: { machine: { isOpen: true, height: 120 }, daemon: { isOpen: false }, activities: { isOpen: true } },
+  collapsedWorkspaces: ['site'],
 };
 const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json' } }));
 const posts = (): unknown[] => fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url, init]) => [String(url), JSON.parse(String(init?.body))]);
@@ -29,7 +30,7 @@ afterEach(() => {
 test('nothing saved reads as no pins, the pinned filter, 3 columns, no shown session, autoPin off and every section open (#963)', () => {
   expect(readMonitorView()).toEqual({
     pins: [], filter: 'pinned', columns: 3, shown: {}, autoPin: false,
-    sections: { machine: { isOpen: true }, daemon: { isOpen: true }, activities: { isOpen: true } },
+    sections: { machine: { isOpen: true }, daemon: { isOpen: true }, activities: { isOpen: true } }, collapsedWorkspaces: [],
   });
 });
 
@@ -106,4 +107,19 @@ test('two readers follow one update; an update that changes nothing keeps their 
   act(() => updateMonitorView((view) => withPin(view, 'A')));
   expect(first.result.current.pins).toEqual([{ activity: 'A', size: '1x1' }]);
   expect(second.result.current).toBe(first.result.current);
+});
+
+test('withWorkspaceOpen closes and opens one workspace\'s group, and returns the same view when nothing changes (#969)', () => {
+  const before = structuredClone(VIEW);
+  expect(withWorkspaceOpen(VIEW, 'hive', false)).toEqual({ ...VIEW, collapsedWorkspaces: ['site', 'hive'] });
+  expect(withWorkspaceOpen(VIEW, 'site', true)).toEqual({ ...VIEW, collapsedWorkspaces: [] });
+  expect(withWorkspaceOpen(VIEW, 'site', false)).toBe(VIEW);
+  expect(withWorkspaceOpen(VIEW, 'hive', true)).toBe(VIEW);
+  expect(VIEW).toEqual(before);
+});
+
+test('a value stored before collapsedWorkspaces keeps its pins; a malformed one reads as the defaults whole (#969)', () => {
+  const { collapsedWorkspaces: _, ...older } = VIEW;
+  expect(parseMonitorView(older)).toEqual({ ...VIEW, collapsedWorkspaces: [] });
+  for (const bad of ['site', {}, [''], [7], null]) expect(parseMonitorView({ ...VIEW, collapsedWorkspaces: bad }), JSON.stringify(bad)).toEqual(DEFAULT_MONITOR_VIEW);
 });

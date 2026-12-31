@@ -15,6 +15,7 @@ import { argvSafe, ptyCommand, runTmpDir } from '../spawn.js';
 import type { AgentId, PtyHandle, PtyHandlers, PtyLaunch } from '../types.js';
 import type { DistroHome } from './distro-home.js';
 import type { DistroLsp, DistroLspRun } from './distro-lsp.js';
+import { stopInDistro } from './distro-stop.js';
 import { wslArgv, wslEnv } from './wsl-exe.js';
 
 export interface WslPtyDeps {
@@ -212,9 +213,16 @@ function spawnRun(deps: WslPtyDeps, spec: RunSpec, handlers: PtyHandlers): PtyHa
     if (planned !== undefined) removeAll(machine, own, planned.files.map((f) => f.path), handlers.onError);
     throw err;
   });
+  // #971: what a command started in the distro ends before its pty does. A failure is told and the pty is killed all the same
+  const endTree = (): Promise<void> => stopInDistro(machine, spec.ptyId).catch((err: unknown) =>
+    handlers.onError(`processes of the command may still run in ${deps.distro}: ${errorMessage(err)}`));
   let killing: Promise<void> | undefined;
   const kill = (): Promise<void> => {
-    killing ??= started.then(() => { ptys.kill(spec.ptyId); return gone; }, () => undefined);
+    killing ??= started.then(async () => {
+      if (spec.run?.endTree) await ptys.killWith(spec.ptyId, endTree).catch((err: unknown) => handlers.onError(`stop: ${errorMessage(err)}`));
+      else ptys.kill(spec.ptyId);
+      return gone;
+    }, () => undefined);
     return killing;
   };
   return { started, kill };

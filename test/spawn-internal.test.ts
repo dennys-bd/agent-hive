@@ -6,9 +6,10 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { claudeEnvLine } from '../src/command-shim.js';
 import { posixShell } from '../src/posix-shell.js';
-import { createPtyHost } from '../src/pty-host.js';
+import { createPtyHost, type PtyHost } from '../src/pty-host.js';
 import { ptyCommand, runTmpDir } from '../src/spawn.js';
 import { launchInternalPty } from '../src/spawn-internal.js';
+import type { PtyLaunch } from '../src/types.js';
 import { fakePtys, LAUNCH } from './fakes.js';
 import { HOST_PATHS } from './fake-machine.js';
 import { assertMode } from './posix-only.js';
@@ -220,4 +221,59 @@ test('launchInternalPty removes the run\'s command-shims.sh when its pty cannot 
   const failing = createPtyHost(() => { throw new Error('posix_spawnp failed'); });
   await assert.rejects(launchInternalPty(LAUNCH, handlers().handlers, { ptys: failing, secretFile: SECRET_FILE_PATH, commandShims: commandShimsIn(base) }).started);
   await eventually(() => !existsSync(join(base, 'home', 'command-shims-env', 'W1.sh')));
+});
+
+const COMMAND: PtyLaunch = { ptyId: 'W1', slug: LAUNCH.slug, cwd: LAUNCH.cwd, port: LAUNCH.port, terminal: true, run: { command: 'make', env: {}, endTree: true } };
+
+// `launch` started over a host whose killWith is the test's; base: the test's runsBase
+async function startedWith(base: string, launch: PtyLaunch, killWith: PtyHost['killWith']) {
+  const { spawnPty, ptys } = fakePtys();
+  const h = handlers();
+  const handle = launchInternalPty(launch, h.handlers, { ptys: { ...createPtyHost(spawnPty), killWith }, secretFile: SECRET_FILE_PATH, commandShims: commandShimsIn(base) });
+  await handle.started;
+  let isDone = false;
+  const kill = (): Promise<void> => handle.kill().then(() => { isDone = true; });
+  return { pty: ptys[0], h, kill, isDone: () => isDone };
+}
+
+test('a run with endTree is killed through killWith, and its kill waits for both the tree and the pty\'s exit (#971)', async (t) => {
+  let endTree: () => void = () => {};
+  const asked: string[] = [];
+  const run = await startedWith(await runsBase(t), COMMAND, async (ptyId) => {
+    asked.push(ptyId);
+    await new Promise<void>((resolve) => { endTree = resolve; });
+    return true;
+  });
+  const killing = run.kill();
+  await tick();
+  assert.deepEqual([asked, run.pty.killed], [['W1'], 0]);
+  run.pty.exit(1);
+  await tick();
+  assert.equal(run.isDone(), false, 'the shell is gone, a child that ignores the hangup may not be');
+  endTree();
+  await killing;
+  assert.deepEqual([run.h.exits(), run.h.errors], [1, []]);
+});
+
+test('a killWith that fails reaches onError, and the kill still waits for the exit (#971)', async (t) => {
+  const run = await startedWith(await runsBase(t), COMMAND, async () => { throw new Error('no listing'); });
+  const killing = run.kill();
+  await tick();
+  assert.deepEqual([run.h.errors, run.isDone()], [['stop: no listing'], false]);
+  run.pty.exit(1);
+  await killing;
+});
+
+test('an agent run, a plain terminal and a run with no endTree are killed as before (#971)', async (t) => {
+  const base = await runsBase(t);
+  const { run: _run, ...terminal } = COMMAND;
+  const launches: PtyLaunch[] = [LAUNCH, { ...terminal, ptyId: 'W2' }, { ...COMMAND, ptyId: 'W3', run: { command: 'make', env: {} } }];
+  for (const launch of launches) {
+    const run = await startedWith(base, launch, async () => assert.fail('no tree to end'));
+    const killing = run.kill();
+    await tick();
+    assert.equal(run.pty.killed, 1, launch.ptyId);
+    run.pty.exit();
+    await killing;
+  }
 });

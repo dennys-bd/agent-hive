@@ -4,22 +4,31 @@ import { Button } from '@/components/ui/button';
 import { t } from '@/i18n';
 import type { SidebarSection } from '@/lib/tasks-sidebar';
 
-export interface TasksSectionProps { id: SidebarSection; title: string; action?: ReactNode; isOpen: boolean; height?: number; onToggle(): void; children: ReactNode }
+export interface SectionTitleProps { title: string; action?: ReactNode; isOpen: boolean; onToggle(): void }
 
-/** One section of the tasks sidebar (#572, handoff §4): a 26px title that toggles it, its action beside it (a button of its own, never the
- * toggle), and its content scrolling inside it with the bar hidden. Open with a height, it keeps it; open without one, it takes what is left;
- * closed, only the title. A closed body stays mounted, hidden: the sources' ⌥n keys and the repositories' read keep running. */
-export function TasksSection({ id, title, action, isOpen, height, onToggle, children }: TasksSectionProps) {
+/** A sidebar section's 26px title, which toggles it, and what sits beside it, never part of the toggle: the tasks sidebar's and the monitor's (#969). */
+export function SectionTitle({ title, action, isOpen, onToggle }: SectionTitleProps) {
+  return (
+    <div className="flex h-[26px] flex-none items-center gap-1 text-muted-foreground text-xs hover:text-foreground">
+      <button type="button" aria-expanded={isOpen} aria-label={t('tasks.sidebar.toggle', { name: title })} onClick={onToggle} className="flex h-full min-w-0 flex-1 items-center gap-1 text-left">
+        {isOpen ? <ChevronDownIcon aria-hidden="true" className="size-3.5" /> : <ChevronRightIcon aria-hidden="true" className="size-3.5" />}
+        <span className="truncate">{title}</span>
+      </button>
+      {action}
+    </div>
+  );
+}
+
+export interface TasksSectionProps extends SectionTitleProps { id: SidebarSection; height?: number; children: ReactNode }
+
+/** One section of the tasks sidebar (#572, handoff §4): its title, and its content scrolling inside it with the bar hidden. Open with a height,
+ * it keeps it; open without one, it takes what is left; closed, only the title. A closed body stays mounted, hidden: the sources' ⌥n keys and the
+ * repositories' read keep running. */
+export function TasksSection({ id, isOpen, height, children, ...title }: TasksSectionProps) {
   const size = !isOpen ? 'flex-none' : height === undefined ? 'min-h-0 flex-[1_1_0]' : 'min-h-0 flex-none';
   return (
     <div data-section={id} className={`flex flex-col ${size}`} style={isOpen && height !== undefined ? { height } : undefined}>
-      <div className="flex h-[26px] flex-none items-center gap-1 text-muted-foreground text-xs hover:text-foreground">
-        <button type="button" aria-expanded={isOpen} aria-label={t('tasks.sidebar.toggle', { name: title })} onClick={onToggle} className="flex h-full min-w-0 flex-1 items-center gap-1 text-left">
-          {isOpen ? <ChevronDownIcon aria-hidden="true" className="size-3.5" /> : <ChevronRightIcon aria-hidden="true" className="size-3.5" />}
-          <span className="truncate">{title}</span>
-        </button>
-        {action}
-      </div>
+      <SectionTitle isOpen={isOpen} {...title} />
       <div hidden={!isOpen} className="scrollbar-none min-h-0 flex-1 overflow-y-auto">{children}</div>
     </div>
   );

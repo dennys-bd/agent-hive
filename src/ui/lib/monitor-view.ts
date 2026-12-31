@@ -23,11 +23,12 @@ export interface MonitorView {
   shown: Readonly<Record<string, ShownSession>>; // by activityKey, pinned or not: the active filter shows panels that are not
   autoPin: boolean;
   sections: Readonly<Record<MonitorSection, SectionView>>;
+  collapsedWorkspaces: readonly string[]; // the sidebar's closed groups, by name (#969); a removed workspace's stays, as a gone activity's pin does
 }
 
 const OPEN: SectionView = { isOpen: true };
 export const DEFAULT_MONITOR_VIEW: MonitorView = {
-  pins: [], filter: 'pinned', columns: 3, shown: {}, autoPin: false, sections: { machine: OPEN, daemon: OPEN, activities: OPEN },
+  pins: [], filter: 'pinned', columns: 3, shown: {}, autoPin: false, sections: { machine: OPEN, daemon: OPEN, activities: OPEN }, collapsedWorkspaces: [],
 };
 
 // Every operation returns the same view when nothing changes, so updateMonitorView writes and renders nothing
@@ -66,6 +67,12 @@ export function withSection(view: MonitorView, section: MonitorSection, change: 
   const before = view.sections[section];
   const next = { ...before, ...change };
   return next.isOpen === before.isOpen && next.height === before.height ? view : { ...view, sections: { ...view.sections, [section]: next } };
+}
+
+export function withWorkspaceOpen(view: MonitorView, workspace: string, isOpen: boolean): MonitorView {
+  const { collapsedWorkspaces } = view;
+  if (collapsedWorkspaces.includes(workspace) !== isOpen) return view;
+  return { ...view, collapsedWorkspaces: isOpen ? collapsedWorkspaces.filter((name) => name !== workspace) : [...collapsedWorkspaces, workspace] };
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -133,6 +140,8 @@ function parseSections(value: unknown): MonitorView['sections'] | undefined {
   return machine && daemon && activities ? { machine, daemon, activities } : undefined;
 }
 
+const parseNames: Parser<string[]> = (value) => (Array.isArray(value) && value.every(isName) ? value : undefined);
+
 /** A stored value rebuilt from the known keys only; the defaults whole when it is no plain object or a field present is malformed. */
 export function parseMonitorView(value: unknown): MonitorView {
   if (!isRecord(value)) return DEFAULT_MONITOR_VIEW;
@@ -143,7 +152,9 @@ export function parseMonitorView(value: unknown): MonitorView {
   const shown = field(value.shown, defaults.shown, parseShown);
   const autoPin = field(value.autoPin, defaults.autoPin, parseFlag);
   const sections = field(value.sections, defaults.sections, parseSections);
-  return pins && filter && columns && shown && autoPin !== undefined && sections ? { pins, filter, columns, shown, autoPin, sections } : defaults;
+  const collapsedWorkspaces = field(value.collapsedWorkspaces, defaults.collapsedWorkspaces, parseNames);
+  return pins && filter && columns && shown && autoPin !== undefined && sections && collapsedWorkspaces
+    ? { pins, filter, columns, shown, autoPin, sections, collapsedWorkspaces } : defaults;
 }
 
 // The view state's snapshot is the one copy: the parse is kept by the raw value's identity, so useSyncExternalStore gets a stable object

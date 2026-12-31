@@ -354,6 +354,9 @@ export interface FakePty extends Pty {
   exit(exitCode?: number): void;
 }
 
+/** The first fake pty's pid (#971): a command's stop signals its pty's group for real, so it must be a number no OS gives a process. */
+export const FAKE_PID = 2_000_000_000;
+
 /** A SpawnPty that opens nothing: every pty it hands out lands in `ptys`, in spawn order. */
 export function fakePtys(): { spawnPty: SpawnPty; ptys: FakePty[] } {
   const ptys: FakePty[] = [];
@@ -361,7 +364,7 @@ export function fakePtys(): { spawnPty: SpawnPty; ptys: FakePty[] } {
     const onData: ((data: string) => void)[] = [];
     const onExit: ((event: { exitCode: number }) => void)[] = [];
     const pty: FakePty = {
-      pid: 4000 + ptys.length, // #696: the first pty is 4000
+      pid: FAKE_PID + ptys.length, // #696
       file, args, options, written: [], sizes: [], killed: 0,
       onData: (listener) => { onData.push(listener); },
       onExit: (listener) => { onExit.push(listener); },
