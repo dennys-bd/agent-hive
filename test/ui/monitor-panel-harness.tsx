@@ -87,7 +87,7 @@ export const SLOT: Omit<MonitorSlotProps, 'isShown' | 'activities' | 'sideTab'> 
 };
 export const noActions: PanelActions = { open: nothing, toggleExpand: nothing, isWaking: false, dialog: null };
 export const panel = (activity: Activity, props: Partial<MonitorPanelProps> = {}) =>
-  <MonitorPanel key={activity.activity.id} activity={activity} position={1} isPinned isExpanded={false} {...SLOT} {...props} />;
+  <MonitorPanel key={activity.activity.id} activity={activity} position={1} isPinned isExpanded={false} size="1x1" {...SLOT} {...props} />;
 
 /** The server: every GET an empty list, every other request what `answerOf` says of its url. */
 export function serve(answerOf: (url: string) => { status?: number; body: unknown } = () => ({ body: { ok: true } }), agents: string[] = []): void {

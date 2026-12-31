@@ -3332,6 +3332,11 @@ const en = {
   'monitor.panel.sleepingFor': 'sleeping · last used {time}', // #966
   'monitor.panel.sleepingSinceYesterday': 'sleeping · last used yesterday',
   'monitor.panel.backToGrid': 'back to the grid',
+  'monitor.panel.menu': 'panel menu',
+  'monitor.panel.menuName': '{name} panel menu',
+  'monitor.panel.open': 'open in activities',
+  'monitor.panel.expand': 'expand',
+  'monitor.panel.size': 'size',
   'monitor.sidebar.resizeHint': 'drag or use the arrow keys to resize', // #969
   'monitor.sidebar.activities': 'activities · {n}',
   'monitor.sidebar.workspace': '{name} activities',
@@ -8007,6 +8012,11 @@ const pt: Record<MessageKey, string> = {
   'monitor.panel.sleepingFor': 'dormindo {time}', // #966
   'monitor.panel.sleepingSinceYesterday': 'dormindo desde ontem',
   'monitor.panel.backToGrid': 'voltar à grade',
+  'monitor.panel.menu': 'menu do painel',
+  'monitor.panel.menuName': 'menu do painel de {name}',
+  'monitor.panel.open': 'abrir em atividades',
+  'monitor.panel.expand': 'expandir',
+  'monitor.panel.size': 'tamanho',
   'monitor.sidebar.resizeHint': 'arraste ou use as setas para redimensionar', // #969
   'monitor.sidebar.activities': 'atividades · {n}',
   'monitor.sidebar.workspace': 'atividades de {name}',

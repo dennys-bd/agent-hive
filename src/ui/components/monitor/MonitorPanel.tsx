@@ -10,12 +10,12 @@ import { PanelTerminal } from '@/components/monitor/PanelTerminal';
 import { type Activity, activityKey } from '@/lib/activities';
 import { focusPanel, followFocus, isDomFocusOnNothing, readMonitorFocus, useMonitorFocus } from '@/lib/monitor-focus';
 import { type PanelChip, panelChips, panelStatus, shownChip } from '@/lib/monitor-panel';
-import { updateMonitorView, useMonitorView, withShown } from '@/lib/monitor-view';
+import { type PanelSize, updateMonitorView, useMonitorView, withShown } from '@/lib/monitor-view';
 import { fixedKeyAt, isMac } from '@/lib/shortcut-bindings';
 import { STATUS_BORDER, type TaskState } from '@/lib/status';
 
 /** position: from 1, the grid's order, which its key goes by. The rest is what the slot hands every panel. */
-export interface MonitorPanelProps extends Omit<MonitorSlotProps, 'isShown' | 'activities' | 'sideTab'> { activity: Activity; position: number; isPinned: boolean; isExpanded: boolean }
+export interface MonitorPanelProps extends Omit<MonitorSlotProps, 'isShown' | 'activities' | 'sideTab'> { activity: Activity; position: number; isPinned: boolean; size: PanelSize; isExpanded: boolean }
 
 // Working and sleeping are the rest state: a border on each would leave none to notice
 const BORDERED: readonly TaskState[] = ['waiting', 'approval', 'external', 'backoff'];
@@ -28,7 +28,7 @@ const isOnControl = (target: EventTarget): boolean => target instanceof Element 
 const isOwn = (event: SyntheticEvent<HTMLElement>): boolean => event.target instanceof Node && event.currentTarget.contains(event.target);
 
 /** One activity in the monitor (#964): its title and status, its sessions, and the terminal of the one it shows, one more viewer of its pty. */
-export function MonitorPanel({ activity, position, isPinned, isExpanded, workers, fontFamily, fileLinks, showTask, approvalBar, ...openers }: MonitorPanelProps) {
+export function MonitorPanel({ activity, position, isPinned, size, isExpanded, workers, fontFamily, fileLinks, showTask, approvalBar, ...openers }: MonitorPanelProps) {
   const key = activityKey(activity);
   const section = useRef<HTMLElement>(null);
   const stored = useMonitorView().shown[key];
@@ -56,7 +56,7 @@ export function MonitorPanel({ activity, position, isPinned, isExpanded, workers
       onClick={(event) => { if (isOwn(event) && !isOnControl(event.target)) focusPanel(key); }}
       className={`@container flex min-h-0 min-w-0 flex-col rounded-lg border bg-card ${BORDERED.includes(status) ? STATUS_BORDER[status] : 'border-border'} ${isFocused ? RING : ''}`}
     >
-      <PanelHead activity={activity} workers={workers} position={position} isPinned={isPinned} isExpanded={isExpanded} actions={actions} />
+      <PanelHead activity={activity} workers={workers} position={position} isPinned={isPinned} isExpanded={isExpanded} size={size} actions={actions} />
       <PanelSessions activity={activity} chips={chips} shown={shown} workers={workers} onPick={pick} />
       <PanelTerminal activity={activity} chip={shown} fontFamily={fontFamily} fileLinks={fileLinks} showTask={showTask} />
       {activity.kind === 'task' && approvalBar !== undefined ? approvalBar(activity, sleepingBar) : sleepingBar}

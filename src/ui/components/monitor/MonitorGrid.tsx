@@ -84,14 +84,14 @@ interface PanelsProps extends Omit<MonitorSlotProps, 'isShown' | 'activities' | 
 
 // Keyed by activity, never by filter: a panel two filters show keeps its terminal. The expanded one (#966) hides the others and unmounts none, or each
 // ⌃N would connect and replay a terminal again. `hidden` takes the place of `grid`: together the later class in the sheet would win
-const Panels = ({ panels, cells, expanded, ...rest }: PanelsProps) => panels.map(({ key, activity, isPinned }, i) => {
+const Panels = ({ panels, cells, expanded, ...rest }: PanelsProps) => panels.map(({ key, activity, isPinned, size }, i) => {
   const { column, columns, row, rows } = expanded === undefined ? cells[i] : { column: 0, columns: 1, row: 0, rows: 1 };
   return (
     <div
       key={key} className={expanded === undefined || expanded === key ? 'grid min-h-0 min-w-0 scroll-m-3' : 'hidden'}
       style={{ gridColumn: `${column + 1} / span ${columns}`, gridRow: `${row + 1} / span ${rows}` }}
     >
-      <MonitorPanel activity={activity} position={i + 1} isPinned={isPinned} isExpanded={expanded === key} {...rest} />
+      <MonitorPanel activity={activity} position={i + 1} isPinned={isPinned} size={size} isExpanded={expanded === key} {...rest} />
     </div>
   );
 });

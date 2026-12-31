@@ -26,7 +26,7 @@ const sessions = (activity: Activity, shownKey?: string, onPick: (chip: PanelChi
 };
 const two = taskOf('I1', { sessions: [{ session: sessionOf(S1), status: 'empty' }, { session: sessionOf(S2), status: 'empty' }], terminals: [terminalOf('T1')] });
 const head = (activity: Activity, workers: Worker[] = [], over: Partial<ComponentProps<typeof PanelHead>> = {}) =>
-  <PanelHead activity={activity} workers={workers} position={1} isPinned isExpanded={false} actions={noActions} {...over} />;
+  <PanelHead activity={activity} workers={workers} position={1} isPinned isExpanded={false} size="1x1" actions={noActions} {...over} />;
 
 test('the title row: the workspace, the title whole in its tooltip, the status as a dot and its word (#964)', () => {
   render(head(liveTask('I1', 'W1', S1)));
@@ -123,9 +123,11 @@ test('the position comes first, for the eye alone, with its key in the tooltip u
   expect(screen.getByText('10')).not.toHaveAttribute('title');
 });
 
-test('only a panel that is not pinned has the pin (#965)', () => {
+test('only a panel that is not pinned has the pin; every one has the menu (#965, #966)', () => {
   const { rerender } = render(head(liveTask('I1', 'W1', S1)));
-  expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  const names = (): (string | null)[] => screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'));
+  expect(names()).toEqual(['menu do painel de #1 Task 1']);
   rerender(head(liveTask('I1', 'W1', S1), [], { isPinned: false }));
+  expect(names()).toEqual(['fixar #1 Task 1 no monitor', 'menu do painel de #1 Task 1']);
   expect(screen.getByRole('button', { name: 'fixar #1 Task 1 no monitor' })).toHaveAttribute('title', 'fixar no monitor');
 });
