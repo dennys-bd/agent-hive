@@ -35,7 +35,7 @@ const ALLOWED: Record<string, { count: number; reason: string }> = {
   'key stop src/ui/components/settings/ClickupScopePicker.tsx': { count: 1, reason: 'a click on a Space\'s chevron, so the option is not picked; no key (#1249)' },
   'key stop src/ui/components/settings/ShortcutsTab.tsx': { count: 1, reason: 'the recording field, which the global listeners skip through isRecording' },
   'key stop src/ui/hooks/use-flow-view.ts': { count: 1, reason: 'the flow\'s ⇧1 on window\'s capture phase, after acting; a bare Shift key, no global shortcut' },
-  'key stop src/ui/lib/dock-layout.ts': { count: 2, reason: 'onShortcutKey and onFixedKey themselves, after acting' },
+  'key stop src/ui/lib/dock-layout.ts': { count: 3, reason: 'onShortcutKey and onFixedKey themselves, after acting; swallowRepeats, a held shortcut\'s repeats' },
   'key stop src/ui/lib/monaco-keys.ts': { count: 1, reason: 'passHiveKeys on the editor host, below window, after its capture listeners took their keys' },
   'key stop src/ui/lib/xterm-setup.ts': { count: 2, reason: 'terminalPaste\'s paste listener and guardLinkPress\'s mousedown on a link (#1144); no key' },
 };
