@@ -162,3 +162,6 @@ export function affectsOf(config: Config, workspace: string, item: ProposedItem)
 /** A sent item as the Hive keeps it. The cast: `was` is the item's own kind's value, a link the union loses. */
 export const stampItem = (item: ProposedItem, id: string, was: ProposedItem['value'] | undefined): ProposalItem =>
   ({ ...item, id, ...(was === undefined ? {} : { was }), applied: false }) as ProposalItem;
+
+/** A kept item back in the shape a session sends (#1407), whose schema refuses what the Hive stamped. */
+export const sentItem = ({ id: _id, was: _was, applied: _applied, ...item }: ProposalItem): ProposedItem => item;
