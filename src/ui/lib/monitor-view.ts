@@ -11,8 +11,9 @@ export type MonitorColumns = 2 | 3 | 4;
 export type MonitorSection = 'machine' | 'daemon' | 'activities';
 /** activity: its activityKey. The array's order is the grid's. */
 export interface MonitorPin { activity: string; size: PanelSize }
-/** Both ids: the session's survives a sleep and a continue, the pty's covers a terminal, which has no session. */
-export interface ShownSession { ptyId: string; sessionId?: string }
+/** At least one id (#964). Both when both are known: the session's survives a sleep and a continue, the pty's covers a terminal, which has no
+ * session; a kept session whose run is gone has no pty. */
+export interface ShownSession { ptyId?: string; sessionId?: string }
 /** height: px; absent, its content's. */
 export interface SectionView { isOpen: boolean; height?: number }
 export interface MonitorView {
@@ -101,12 +102,15 @@ function parsePins(value: unknown): MonitorPin[] | undefined {
   return pins.length === value.length && isUnique ? pins : undefined;
 }
 
+// Absent, or a name: an id present and malformed refuses the entry
+const isIdOrNone = (value: unknown): value is string | undefined => value === undefined || isName(value);
+
 function parseSession(value: unknown): ShownSession | undefined {
   if (!isRecord(value)) return undefined;
   const { ptyId, sessionId } = value;
-  if (!isName(ptyId)) return undefined;
-  if (sessionId === undefined) return { ptyId };
-  return isName(sessionId) ? { ptyId, sessionId } : undefined;
+  if (!isIdOrNone(ptyId) || !isIdOrNone(sessionId)) return undefined;
+  if (ptyId === undefined && sessionId === undefined) return undefined;
+  return { ...(ptyId === undefined ? {} : { ptyId }), ...(sessionId === undefined ? {} : { sessionId }) };
 }
 
 function parseShown(value: unknown): Record<string, ShownSession> | undefined {

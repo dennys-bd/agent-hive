@@ -360,7 +360,7 @@ export function MainDock(props: MainDockProps) {
     id: 'automation', title: t('dock.automation'), ownHeader: true, body: <FlowShownContext.Provider value={isFlow}>{automation(open)}</FlowShownContext.Provider>,
   }];
   const benchmark = useBenchmarkDock({ isShown: selection.center === 'benchmark', experiments: props.experiments ?? NO_EXPERIMENTS, workspaces, activate, rateLimits: props.rateLimits, slots: { openFlowSettings: props.openFlowSettings } }); // #461: the fifth view
-  const monitor = useMonitorDock({ isShown: selection.center === 'monitor', activities, sideTab }); // #963: the third view
+  const monitor = useMonitorDock({ isShown: selection.center === 'monitor', activities, sideTab, workers, fontFamily, fileLinks, showTask: showFlow }); // #963: the third view
   const viewRight = selection.center === 'monitor' ? monitor.right : selection.center === 'plugins' ? plugins.right : selection.center === 'benchmark' ? benchmark.right : undefined;
   const panels: DockPanel[] = [
     // First in the list, as in PANELS: the tab a shared side opens on (#457, #746)

@@ -111,7 +111,10 @@ function rig() {
     built.filter((w) => w.activity === tab.activity).at(-1)?.load();
     await moving;
   };
-  return { built, mainSent, opened, detached, invoke, send, moveLoaded };
+  const on = (channel: string): unknown[][] => mainSent.filter(([sent]) => sent === channel);
+  const docked = (): unknown[][] => on('window:dock');
+  const signals = (): unknown[][] => on('window:detachedChanged');
+  return { built, docked, signals, opened, detached, invoke, send, moveLoaded };
 }
 
 test('moveToWindow for an activity with no window builds one and sends it window:open with the moved tab, carry included, only once its page loaded (#552)', async () => {
@@ -175,13 +178,13 @@ test('dock sends window:dock with the moved tab to the main window\'s page and u
   await h.moveLoaded(DIFF);
   const page = h.built[0].win.webContents;
   h.invoke('window:dock', page, { ...FILE, extra: 1 });
-  assert.deepEqual(h.mainSent, [['window:dock', FILE]]);
+  assert.deepEqual(h.docked(), [['window:dock', FILE]]);
   assert.deepEqual(h.invoke('window:detachedTabs', MAIN), [{ activity: A, ref: DIFF.ref }]);
   for (const bad of [undefined, 'file', { ...DIFF, activity: B }, { activity: A, ref: { kind: 'pr', number: 1 } }, { ...DIFF, carry: FILE.carry }]) {
     assert.throws(() => h.invoke('window:dock', page, bad), { message: 'aba inválida' }, JSON.stringify(bad));
   }
   assert.throws(() => h.invoke('window:dock', MAIN, DIFF), { message: 'janela não encontrada' });
-  assert.equal(h.mainSent.length, 1);
+  assert.equal(h.docked().length, 1);
 });
 
 test('detachedTabs lists every tab out by activity and ref, never a carry; focusTab focuses for a listed tab or a pane of a listed split tab, and answers false for any other (#552)', async () => {
@@ -262,7 +265,7 @@ test('closeAll destroys every window once, loaded or still loading, and one buil
   await loading; // resolved: the main window is going, no toast for it
   await h.invoke('window:moveToWindow', MAIN, DIFF);
   assert.deepEqual(h.built.map((w) => w.counts.destroy), [1, 1, 1]);
-  assert.deepEqual([h.detached.size(), h.mainSent], [0, []]);
+  assert.deepEqual([h.detached.size(), h.docked()], [0, []]);
 });
 
 test('window:openTask from a detached window passes a non-empty task id to its main window, and refuses any other id or sender (#588, #552)', async () => {
@@ -289,4 +292,30 @@ test('send reaches every window the registry holds, and none once it closed (#11
   h.detached.send('window:update', { kind: 'none' });
   assert.equal(updates(h.built[0]).length, 1, 'a closed window gets nothing');
   assert.equal(updates(h.built[1]).length, 2);
+});
+
+test('the main window\'s page hears once, with no payload, of each change of the detached tabs: a move out, a dock, a report and a window\'s end (#964)', async () => {
+  const h = rig();
+  await h.moveLoaded(FILE);
+  assert.deepEqual(h.signals(), [['window:detachedChanged']]);
+  await h.moveLoaded(DIFF);
+  assert.equal(h.signals().length, 2);
+  const page = h.built[0].win.webContents;
+  h.invoke('window:dock', page, FILE);
+  assert.equal(h.signals().length, 3);
+  h.send('window:tabs', page, [DIFF.ref]);
+  assert.equal(h.signals().length, 4);
+  h.send('window:tabs', page, 'junk');
+  assert.throws(() => h.invoke('window:dock', page, undefined));
+  assert.equal(h.signals().length, 4, 'nothing changed');
+  h.detached.closeWindow(page); // drops the window, then its closed event drops it again
+  assert.equal(h.signals().length, 5);
+});
+
+test('closeAll signals nothing: the main window\'s page may be gone (#964)', async () => {
+  const h = rig();
+  await h.moveLoaded(FILE);
+  await h.moveLoaded(SPLIT);
+  h.detached.closeAll();
+  assert.deepEqual([h.detached.size(), h.signals().length], [0, 2]);
 });

@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect } from 'react';
+import type { Worker } from '../../../types';
 import type { DockPanel } from '@/components/DockGroup';
 import type { SideTab } from '@/components/FilesPanel';
 import { MonitorGrid } from '@/components/monitor/MonitorGrid';
@@ -11,8 +12,12 @@ import { focusPanel, readMonitorFocus } from '@/lib/monitor-focus';
 import { isInDialog } from '@/lib/shortcut-bindings';
 
 /** What every slot of the monitor gets (#963), so a leaf fills its slot without touching the wiring. sideTab: the right sidebar's picked tab,
- * which MainDock holds. The rest of the state is in monitor-view.ts and monitor-focus.ts. */
-export interface MonitorSlotProps { isShown: boolean; activities: readonly Activity[]; sideTab: SideTab }
+ * which MainDock holds. workers to showTask: what a MonitorPanel needs beyond its activity (#964). The rest of the state is in monitor-view.ts
+ * and monitor-focus.ts. */
+export interface MonitorSlotProps {
+  isShown: boolean; activities: readonly Activity[]; sideTab: SideTab;
+  workers: Worker[]; fontFamily: string; fileLinks: boolean; showTask(taskId: string): void;
+}
 export interface MonitorDock { panel: DockPanel; right: DockPanel; center: ReactNode }
 
 // The digit picks the panel at that position of the grid. Not behind the Settings page, under which the dock stays mounted, nor behind a dialog

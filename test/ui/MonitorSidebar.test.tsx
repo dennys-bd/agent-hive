@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import type { MonitorSlotProps } from '@/components/monitor/monitor-dock';
 import { MonitorSidebar } from '@/components/monitor/MonitorSidebar';
 import { setLanguage } from '@/i18n';
 import { type Activity, activityKey, type TaskActivity } from '@/lib/activities';
@@ -17,8 +18,9 @@ beforeEach(() => {
 });
 afterEach(() => { resetMonitorFocus(); vi.unstubAllGlobals(); });
 
+const SLOT: Omit<MonitorSlotProps, 'isShown' | 'activities'> = { sideTab: 'files', workers: [], fontFamily: 'ui-monospace, monospace', fileLinks: false, showTask: () => {} }; // #964: what every slot gets
 function show(activities: readonly Activity[] = MONITOR_ACTIVITIES): void {
-  render(<MonitorSidebar isShown activities={activities} sideTab="files" />);
+  render(<MonitorSidebar isShown activities={activities} {...SLOT} />);
 }
 const group = (name: string): HTMLElement => screen.getByRole('region', { name });
 const row = (name: RegExp): HTMLElement => screen.getByRole('button', { name });
@@ -39,7 +41,7 @@ test('every activity is under its workspace with its status, the sleeping and th
 });
 
 test('out of view the sidebar draws nothing, so no row doubles the activities view\'s (#969)', () => {
-  render(<MonitorSidebar isShown={false} activities={MONITOR_ACTIVITIES} sideTab="files" />);
+  render(<MonitorSidebar isShown={false} activities={MONITOR_ACTIVITIES} {...SLOT} />);
   expect(screen.getByRole('region', { name: 'Monitor' })).toBeEmptyDOMElement();
 });
 

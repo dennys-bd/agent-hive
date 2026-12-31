@@ -70,19 +70,22 @@ export interface PtyConnection { disconnect(): void; postSize(): void }
 /** Streams the run's scrollback, then its live output, into `term`. What xterm answers to the scrollback never reaches the pty (#831).
  * Its keys go over the socket as soon as they're typed; a resize is debounced (#451) so only the last grid of a drag, once it has been quiet for RESIZE_SETTLE_MS, goes out; the last resize of any viewer
  * wins. A key never waits behind a pending resize. What is sent before the socket opens waits for it. Any close the page did not ask for (the pty exited, the daemon refused
- * or dropped the socket) calls onExit: an internal pty dies with the daemon, so there is nothing to reconnect to. Returns the connection (#808):
+ * or dropped the socket) calls onExit, with whether any output came (#964): an internal pty dies with the daemon, so there is nothing to reconnect to. Returns the connection (#808):
  * its teardown, which drops any resize still pending, and postSize. Every batch of the dead-key probe (#732) goes out as a keys message, under the same replay gate as a key. */
-export function connectPty(term: Terminal, ptyId: string, onExit: () => void): PtyConnection {
+export function connectPty(term: Terminal, ptyId: string, onExit: (hasOutput: boolean) => void): PtyConnection {
   const socket = new WebSocket(`ws://${location.host}/ptys/${encodeURIComponent(ptyId)}/pty`);
   const send = senderOf(socket);
   const sendSize = sizeSender(send);
   let stopped = false; // the teardown's own close is not the run's end
+  let hasOutput = false; // the replay of a run whose output was not kept is one empty frame, or none (#964)
   const frames = replayGate(term);
   socket.addEventListener('message', (event) => {
-    if (typeof event.data === 'string') frames.write(event.data);
+    if (typeof event.data !== 'string') return;
+    if (event.data !== '') hasOutput = true;
+    frames.write(event.data);
   });
   socket.addEventListener('close', () => {
-    if (!stopped) onExit();
+    if (!stopped) onExit(hasOutput);
   });
   let resizeTimer: ReturnType<typeof setTimeout> | undefined;
   const typed = term.onData((data) => {

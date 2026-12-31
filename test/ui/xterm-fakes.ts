@@ -25,8 +25,9 @@ export class FakeTerminal {
     FakeTerminal.all.push(this);
   }
   loadAddon(): void {}
-  open(): void {}
+  open(_host?: HTMLElement): void {}
   focus(): void {}
+  blur(): void {}
   attachCustomKeyEventHandler(handler: (event: KeyboardEvent) => boolean): void {
     this.keyHandler = handler;
   }
@@ -70,6 +71,24 @@ export class FakeTerminal {
     this.cols = cols;
     this.rows = rows;
     for (const listener of this.sized) listener({ cols, rows });
+  }
+}
+
+/** A FakeTerminal with the real one's DOM focus (#964): its textarea sits in the page, so a test reads which terminal the keyboard is in. Not in
+ * FakeTerminal itself, where the textarea would answer the other suites' getByRole('textbox'). */
+export class FocusTerminal extends FakeTerminal {
+  override open(host?: HTMLElement): void {
+    if (this.textarea) host?.append(this.textarea);
+  }
+  override focus(): void {
+    this.textarea?.focus();
+  }
+  override blur(): void {
+    this.textarea?.blur();
+  }
+  override dispose(): void {
+    super.dispose();
+    this.textarea?.remove();
   }
 }
 

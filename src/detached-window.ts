@@ -96,7 +96,7 @@ function detachedWindows(deps: DetachedWindowDeps): BuildDetached {
 /** A main window's detached windows (#552): the registry of detach-ipc.ts over the one module that builds their BrowserWindows. The logic is
  *  createDetachedWindows, tested with fakes. */
 export function createDetachedWindowsFor(deps: DetachedWindowDeps): DetachedWindows {
-  return createDetachedWindows({ build: detachedWindows(deps), onDock: deps.onDock, onOpenTask: deps.onOpenTask });
+  return createDetachedWindows({ build: detachedWindows(deps), onDock: deps.onDock, onTabsChanged: deps.onTabsChanged, onOpenTask: deps.onOpenTask });
 }
 
 /** A run window's deps (#1084): what a main window reads as it opens. */

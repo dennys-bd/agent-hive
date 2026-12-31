@@ -158,3 +158,23 @@ test('the find binding opens the bar over its own tab only, on an xterm with the
   rerender(view(true));
   expect(first.getByRole('textbox', { name: 'buscar' })).toHaveValue('erro');
 });
+
+test('a closed stream names its run and whether it had output (#964)', () => {
+  const onExit = vi.fn();
+  render(tab('ui-monospace, monospace', onExit));
+  const [socket] = FakeWebSocket.all;
+  socket.open();
+  socket.receive('hi');
+  act(() => socket.end());
+  expect(onExit.mock.calls).toEqual([['W1', true]]);
+});
+
+test('a sleeping tab has its continue button only when its host can continue it (#964)', () => {
+  const onExit = vi.fn();
+  const view = (onWake?: () => void) =>
+    <PtyTab tab={STAGE} label="#1 Task 1 · etapa" active isAsleep onWake={onWake} fileLinks={false} fontFamily="ui-monospace, monospace" onExit={onExit} />;
+  const { rerender } = render(view());
+  expect(screen.queryByRole('button', { name: 'continuar' })).not.toBeInTheDocument();
+  rerender(view(vi.fn()));
+  expect(screen.getByRole('button', { name: 'continuar' })).toBeInTheDocument();
+});

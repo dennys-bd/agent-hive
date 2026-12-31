@@ -3193,6 +3193,12 @@ const en = {
   'dock.benchmark': 'Benchmark',
   'dock.monitor': 'Monitor', // #963
   'monitor.empty.pinned': 'No pinned activity',
+  'monitor.panel.sessions': 'shown session', // #964: names the group of a panel's session chips
+  'monitor.panel.checkout': 'checkout',
+  'monitor.panel.detached': 'open in another window',
+  'monitor.panel.showWindow': 'show window',
+  'monitor.panel.noOutput': 'no output to show',
+  'monitor.panel.noOutputWhy': 'its output was not kept. the conversation returns on continue.',
   'monitor.sidebar.resizeHint': 'drag or use the arrow keys to resize', // #969
   'monitor.sidebar.activities': 'activities · {n}',
   'monitor.sidebar.workspace': '{name} activities',
@@ -7727,6 +7733,12 @@ const pt: Record<MessageKey, string> = {
   'dock.benchmark': 'Benchmark',
   'dock.monitor': 'Monitor', // #963
   'monitor.empty.pinned': 'Nenhuma atividade fixada',
+  'monitor.panel.sessions': 'sessão exibida',
+  'monitor.panel.checkout': 'checkout',
+  'monitor.panel.detached': 'aberta em outra janela',
+  'monitor.panel.showWindow': 'mostrar janela',
+  'monitor.panel.noOutput': 'sem saída para mostrar',
+  'monitor.panel.noOutputWhy': 'a saída não foi guardada. a conversa volta ao continuar.',
   'monitor.sidebar.resizeHint': 'arraste ou use as setas para redimensionar', // #969
   'monitor.sidebar.activities': 'atividades · {n}',
   'monitor.sidebar.workspace': 'atividades de {name}',

@@ -63,13 +63,19 @@ test('parseMonitorView rebuilds a right value from its known keys, a missing fie
   expect(parseMonitorView({ sections: { machine: { isOpen: true, height: 90_000 } } }).sections.machine.height).toBe(90_000); // clamped when drawn, not here
 });
 
+test('a shown session is read by either id: a kept session whose run is gone has no pty (#964)', () => {
+  const shown = { A: { sessionId: 's1' }, B: { ptyId: 'p2' }, C: { ptyId: 'p3', sessionId: 's3' } };
+  expect(parseMonitorView({ ...VIEW, shown }).shown).toEqual(shown);
+});
+
 test('anything but a plain object, or one malformed field, reads as the defaults whole (#963)', () => {
   const bad: unknown[] = [
     undefined, null, 42, 'x', [VIEW],
     { ...VIEW, filter: 'all' }, { ...VIEW, columns: 5 }, { ...VIEW, columns: '3' }, { ...VIEW, autoPin: 'yes' },
     { ...VIEW, pins: {} }, { ...VIEW, pins: ['A'] }, { ...VIEW, pins: [{ size: '1x1' }] }, { ...VIEW, pins: [{ activity: '', size: '1x1' }] },
     { ...VIEW, pins: [{ activity: 'A', size: '3x3' }] }, { ...VIEW, pins: [{ activity: 'A', size: '1x1' }, { activity: 'A', size: '2x1' }] },
-    { ...VIEW, shown: [] }, { ...VIEW, shown: { A: { sessionId: 's1' } } }, { ...VIEW, shown: { A: { ptyId: 'p1', sessionId: 7 } } },
+    { ...VIEW, shown: [] }, { ...VIEW, shown: { A: {} } }, { ...VIEW, shown: { A: { ptyId: 'p1', sessionId: 7 } } },
+    { ...VIEW, shown: { A: { ptyId: '', sessionId: 's1' } } }, { ...VIEW, shown: { A: { ptyId: 7, sessionId: 's1' } } }, { ...VIEW, shown: { A: { sessionId: '' } } },
     { ...VIEW, sections: [] }, { ...VIEW, sections: { machine: { height: 100 } } }, { ...VIEW, sections: { machine: { isOpen: true, height: 0 } } },
     { ...VIEW, sections: { machine: { isOpen: true, height: Number.NaN } } }, { ...VIEW, sections: { machine: { isOpen: true, height: '90' } } },
   ];
