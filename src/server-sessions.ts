@@ -3,11 +3,11 @@ import { activityOf, isLocalActivityId, localWorkspaceOf, taskOfActivity } from 
 import { activityParam, keptTarget, liveTarget } from './activity-routes.js';
 import { knownAgent, liveDefaultAgent } from './agents.js';
 import { askedLaunch } from './launch-options.js';
+import { runRequest } from './run-request.js';
 import { canRunCommand } from './task-runs.js';
 import { continuable } from './tasks.js';
 import { taskWorkspace, noWorkspaceReason, noWorkspaceFields, workspaceByName } from './config.js';
 import { copyPending, continuableLocal } from './local-sessions.js';
-import { commandsIn } from './run-commands.js';
 import { answerOpen, type LiveView, type TaskRouteDeps, openTask, workspaceOf, type Refusal, refuse } from './server-tasks.js';
 import { needRefusal } from './machine-refusals.js';
 import { tIn } from './ui/i18n.js';
@@ -19,7 +19,7 @@ import { treeMachine, treeRoot } from './server-tree.js';
 import type { MachineFor } from './machine.js';
 import { pathFs } from './machine-fs.js';
 import { treeFolder } from './tree-paths.js';
-import { AGENT_IDS, type ActivityRecord, type Task, type Session, type State } from './types.js';
+import { AGENT_IDS, type Activity, type ActivityRecord, type HiveEvent, type Task, type Session, type State, type Workspace } from './types.js';
 import { workDir } from './worktree.js';
 
 const HTTP_BAD_REQUEST = 400;
@@ -31,7 +31,6 @@ const NOT_CONTINUABLE_MESSAGE = 'sessão já aberta ou desconhecida';
 const NO_WORKTREE_MESSAGE = 'a worktree desta sessão não existe mais';
 const NO_TRANSCRIPT_MESSAGE = 'O histórico desta sessão não existe mais';
 const NO_RUN_WORKTREE_MESSAGE = 'tarefa sem worktree'; // #300: a task without one has no work to try
-const UNKNOWN_COMMAND_MESSAGE = 'comando desconhecido';
 const UNKNOWN_WORKSPACE_MESSAGE = 'workspace desconhecido'; // #292, #587
 const AGENT_KIND_MESSAGE = `kind precisa ser um destes agentes: ${AGENT_IDS.join(', ')}`; // #925
 export const FOLDER_BODY_MESSAGE = 'folder must be a non-empty string'; // #818
@@ -53,27 +52,35 @@ function openable(state: State, record: ActivityRecord, id: string): { task: Tas
   return !session.repo && noWorktree ? { status: HTTP_CONFLICT, message: NO_WORKTREE_MESSAGE } : { task, session };
 }
 
-// A run command enabled in the task's workspace (#300, #511): a terminal running it in the task's worktree, answered like /open so the page attaches it at once.
-// Unlike /open it never creates the worktree. The pool looks the name up again when it starts the run. A local activity has no task to try (#629).
+// Where a run starts (#300, #972): a task's live worktree, never created here, unlike /open; or a local activity's checkout. Its workspace, or
+// why nothing can run there
+function runWorkspace({ state, runtime }: LiveView, { activity, task }: { activity: Activity; task?: Task }): Workspace | Refusal {
+  if (!task) return workspaceByName(runtime.config, activity.workspace) ?? { status: HTTP_NOT_FOUND, message: UNKNOWN_WORKSPACE_MESSAGE };
+  const opened = openTask(state, task.item.itemId);
+  if ('status' in opened) return opened;
+  if (!canRunCommand(opened.task, opened.activity)) return { status: HTTP_CONFLICT, message: NO_RUN_WORKTREE_MESSAGE };
+  return workspaceOf(runtime.config, opened.task);
+}
+
+// A command enabled in the activity's workspace (#300, #511) or a typed line (#972): a terminal running it, answered like /open so the page
+// attaches it at once. The pool looks a command's name up again when it starts the run.
 function registerRunRoute(app: Express, deps: Pick<TaskRouteDeps, 'requireLive' | 'dispatch' | 'started' | 'machineFor' | 'language'>): void {
   app.post('/activities/:id/run', async (req: Request, res: Response) => {
     const current = deps.requireLive(res);
     if (!current) return;
     const target = liveTarget(current.state, activityParam(req));
     if ('status' in target) return refuse(res, target);
-    if (!target.task) return refuse(res, { status: HTTP_CONFLICT, message: NO_RUN_WORKTREE_MESSAGE });
-    const opened = openTask(current.state, target.task.item.itemId);
-    if ('status' in opened) return refuse(res, opened);
-    const { task, activity } = opened;
-    if (!canRunCommand(task, activity)) return refuse(res, { status: HTTP_CONFLICT, message: NO_RUN_WORKTREE_MESSAGE });
-    const workspace = workspaceOf(current.runtime.config, task);
+    const { activity, task } = target;
+    const workspace = runWorkspace(current, target);
     if ('status' in workspace) return refuse(res, workspace);
-    const { command } = (req.body ?? {}) as { command?: unknown };
-    // #755: the route serves the task menu, so a stages-only command is as unknown here as a name the Comb lacks
-    if (typeof command !== 'string' || !commandsIn(current.runtime.config.comb.commands, workspace.name).some((c) => c.name === command)) return refuse(res, { status: HTTP_BAD_REQUEST, message: UNKNOWN_COMMAND_MESSAGE });
-    const need = needRefusal(deps.machineFor(activity ?? {}), workspace.name, deps.language()); // #1320
+    const asked = runRequest(req.body, current.runtime.config.comb.commands, workspace.name, deps.language());
+    if ('status' in asked) return refuse(res, asked);
+    const need = needRefusal(deps.machineFor(activity), workspace.name, deps.language()); // #1320
     if (need) return refuse(res, need);
-    await answerOpen(deps, await deps.dispatch({ type: 'openTerminal', activityId: target.activity.id, command }, sizeIn(req.body)), res);
+    const event: HiveEvent = task
+      ? { type: 'openTerminal', activityId: activity.id, ...asked }
+      : { type: 'openLocalTerminal', workspace: workspace.name, cwd: workspace.path, ...asked };
+    await answerOpen(deps, await deps.dispatch(event, sizeIn(req.body)), res);
   });
 }
 

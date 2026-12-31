@@ -1,5 +1,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { localActivityId } from '../src/activities.js';
 import type { CommandRun } from '../src/command-runs.js';
@@ -18,7 +20,7 @@ const TEST: Command = { name: 'test', impls: [{ workspace: WORKSPACE, command: '
 const TASK = 'board:I1'; // the fake board's task, #1
 const CHANNEL = 'command:hive:test';
 const BODY: Omit<SettingsBody, 'workspaces' | 'commands'> = {
-  prefix: 'HIVE', auth: AUTH, sources: [GITHUB_ENTRY], flows: bodyFlows(STAGES),
+  prefix: 'HIVE', logLevel: 'debug', auth: AUTH, sources: [GITHUB_ENTRY], flows: bodyFlows(STAGES),
   onClose: 'menuBar', deleteActivity: DELETE_ACTIVITY_DEFAULTS, shutdownIdleMinutes: SHUTDOWN_IDLE_DEFAULT, approvalMinutes: APPROVAL_MINUTES_DEFAULT, rateLimitWaitMinutes: RATE_LIMIT_WAIT_DEFAULT, showGithubQuota: false, closeSessionTab: 'keep', closeStageTab: 'keep', closeSessionTabNotice: true, closeStageTabNotice: true, sleepNotice: true, sleepAutoNotice: true, sleepIdleNotice: true, sleepAllNotice: true, closeTerminalTab: 'sleep', closeTerminalTabNotice: true, defaultAgent: 'claude', theme: 'system', terminalFont: '', consoleLines: 5000, commandSemaphores: [], trustedDomains: [], gitlabHosts: [], shortcuts: {}, fileIcons: { set: 'material', scope: 'all', muted: false }, sidebarsPerView: { left: true, right: true, rightTab: true }, hiveSource: true, createIn: 'hive', notifications: { waiting: true, approval: true, pr: true, failed: true }, checkUpdates: true, signals: SIGNALS_DEFAULTS, editor: { formatOnSave: { enabled: true, workspaces: 'all' }, languages: {} },
 };
 const noGit: Exec = async () => ({ stdout: '' }); // the worktree step's git answers nothing: the task still gets its path
@@ -34,7 +36,7 @@ const getJson = async (url: string): Promise<[number, unknown]> => {
 const channelUrl = (base: string, id: string): string => `${base}/console/${encodeURIComponent(id)}`;
 
 // A Hive whose one workspace runs `commands` (TEST unless given), with the task's worktree made by a plain terminal (ptys[0])
-async function start(t: TestContext, ...commands: Command[]): Promise<{ base: string; ptys: FakePty[]; server: HiveServer }> {
+async function start(t: TestContext, ...commands: Command[]): Promise<{ base: string; ptys: FakePty[]; server: HiveServer; home: string }> {
   const { home, repo } = await tempHive(t);
   const { spawnPty, ptys } = fakePtys();
   const server = createServer({ secret: SECRET, home, sourceFactory: fakeSourceFactory().factory, spawnPty, exec: withToplevel(noGit) });
@@ -47,7 +49,7 @@ async function start(t: TestContext, ...commands: Command[]): Promise<{ base: st
   assert.equal((await postJson(`${base}/settings`, { ...BODY, workspaces: [{ name: WORKSPACE, path: repo, env: {}, fork: null, nestedRepos: [], notNestedRepos: [], memoryCap: 4000, copyDocuments: false, variables: {}, benchmarkPrIn: 'worktree', machine: 'local', color: 'oklch(0.72 0.12 25)' }], commands: commands.length === 0 ? [TEST] : commands })).status, 200);
   await server.poll();
   assert.equal((await postJson(`${base}/tasks/${TASK}/open`, { kind: 'terminal' })).status, 200);
-  return { base, ptys, server };
+  return { base, ptys, server, home };
 }
 
 test('GET /console is 409 before a setup; once configured it lists no channel, a plain terminal feeds none, and an unknown channel is a 404 (#353)', async (t) => {
@@ -232,4 +234,47 @@ test('a typed line feeds its workspace\'s one channel for typed lines and is lis
   assert.deepEqual([ended?.state, ended?.exitCode, typeof ended?.endedAt], ['failed', 3, 'string']);
   const [, after] = (await getJson(channelUrl(base, 'line:hive'))) as [number, ChannelView];
   assert.ok(after.history.endsWith('> pnpm lint\r\nok\r\n'), after.history);
+});
+
+test('GET /command-lines answers a workspace\'s typed lines, newest first and each once, a task\'s and the local activity\'s alike; an unknown workspace is a 404 (#972)', async (t) => {
+  const { base, server } = await start(t);
+  const lines = (workspace: string): Promise<[number, unknown]> => getJson(`${base}/command-lines?workspace=${workspace}`);
+  assert.deepEqual(await lines(WORKSPACE), [200, []]);
+  const local = `/activities/${encodeURIComponent(localActivityId(WORKSPACE))}`;
+  for (const [path, line] of [[workPath(server, TASK), 'a'], [local, 'b'], [workPath(server, TASK), 'a']]) assert.equal((await postJson(`${base}${path}/run`, { line })).status, 200);
+  await runCommand(base, server, 'test');
+  const [, listed] = (await lines(WORKSPACE)) as [number, { line: string; lastRunAt: string }[]];
+  assert.deepEqual(listed.map((r) => r.line), ['a', 'b']);
+  assert.equal(listed[0].lastRunAt, (await runsOf(base)).filter((r) => r.line === 'a').at(-1)?.startedAt, 'its last start');
+  assert.deepEqual(await lines('nope'), [404, { error: 'workspace desconhecido' }]);
+  assert.equal((await getJson(`${base}/command-lines`))[0], 404);
+});
+
+test('a typed line the user stopped is listed as done with stopped (#972)', async (t) => {
+  const { base, ptys, server } = await start(t);
+  const { ptyId } = (await (await postJson(`${base}${workPath(server, TASK)}/run`, { line: 'sleep 300' })).json()) as OpenResult;
+  const stopping = postJson(`${base}/ptys/${ptyId}/stop`);
+  await waitFor(() => ptys[1].killed > 0);
+  ptys[1].exit(1);
+  assert.equal((await stopping).status, 200);
+  const [run] = await runsOf(base);
+  assert.deepEqual([run?.line, run?.state, run?.exitCode, run?.stopped], ['sleep 300', 'done', 0, true]);
+});
+
+test('a typed line\'s text is in none of the Hive\'s files, while it runs and after it, at debug (#972)', async (t) => {
+  const { base, ptys, server, home } = await start(t);
+  const filesWith = async (text: string): Promise<string[]> => {
+    const files = ['hive.log', 'facts.jsonl', 'state.json'];
+    const held = await Promise.all(files.map(async (file) => (await readFile(join(home, file), 'utf8')).includes(text)));
+    return files.filter((_file, i) => held[i]);
+  };
+  const res = await postJson(`${base}${workPath(server, TASK)}/run`, { line: 'TOKEN=marker-972 true' });
+  const { ptyId = assert.fail('no ptyId') } = (await res.json()) as OpenResult;
+  await server.dispatch({ type: 'setSignal', signal: 'yellow' }); // one more save, with the run live
+  assert.deepEqual(await filesWith('marker-972'), []);
+  ptys[1].exit(1);
+  await waitFor(() => !server.getState()?.terminals.some((s) => s.terminalId === ptyId));
+  await server.dispatch({ type: 'setSignal', signal: 'red' });
+  assert.deepEqual(await filesWith('marker-972'), []);
+  assert.deepEqual([(await filesWith('spawnTerminal')).includes('hive.log'), (await filesWith('terminal.ended')).includes('facts.jsonl')], [true, true], 'the run itself was recorded');
 });
