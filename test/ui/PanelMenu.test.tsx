@@ -1,13 +1,16 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { MonitorPanelProps } from '@/components/monitor/MonitorPanel';
-import type { TaskActivity } from '@/lib/activities';
+import type { Activity, TaskActivity } from '@/lib/activities';
 import { focusPanel, readMonitorFocus, setPanelsInView } from '@/lib/monitor-focus';
 import { readMonitorView } from '@/lib/monitor-view';
 import { setShortcuts } from '@/lib/shortcut-bindings';
+import { WorkspaceCommandsContext } from '@/lib/workspace-commands';
 import {
-  afterRadix, answer, asleepTask, drawn, grid, KEYS, liveTask, manyTasks, measure, panel, pin, posts, press, S1, S2, serve, setUpPanels, taskOf, tearDownPanels, typedInto,
+  afterRadix, answer, asks, asleepTask, drawn, grid, KEYS, liveTask, localOf, manyTasks, measure, panel, pin, posts, press, S1, S2, serve, setUpPanels, taskOf, tearDownPanels,
+  typedInto,
 } from './monitor-panel-harness';
 
 vi.mock('@xterm/xterm', async () => ({ Terminal: (await import('./xterm-fakes')).FocusTerminal }));
@@ -39,11 +42,13 @@ const OPEN = 'abrir em atividadesCtrl+Shift+Enter';
 const EXPAND = 'expandirCtrl+Alt+Shift+Enter';
 const SLEEP = 'dormirCtrl+Shift+.';
 
+const RUN = 'executar';
+
 test.each<[string, TaskActivity, Partial<MonitorPanelProps>, string[], number]>([
-  ['pinned', live, {}, [OPEN, EXPAND, 'tamanho', 'desafixar', SLEEP], 2],
-  ['not pinned', live, { isPinned: false }, [OPEN, EXPAND, SLEEP], 1],
-  ['asleep', asleepTask('I1', S1, 'W1'), {}, [OPEN, EXPAND, 'tamanho', 'desafixar', 'continuar'], 2],
-  ['expanded', live, { isExpanded: true }, [OPEN, 'voltar à gradeCtrl+Alt+Shift+Enter', 'tamanho', 'desafixar', SLEEP], 2],
+  ['pinned', live, {}, [OPEN, EXPAND, RUN, 'tamanho', 'desafixar', SLEEP], 2],
+  ['not pinned', live, { isPinned: false }, [OPEN, EXPAND, RUN, SLEEP], 2],
+  ['asleep', asleepTask('I1', S1, 'W1'), {}, [OPEN, EXPAND, RUN, 'tamanho', 'desafixar', 'continuar'], 2],
+  ['expanded', live, { isExpanded: true }, [OPEN, 'voltar à gradeCtrl+Alt+Shift+Enter', RUN, 'tamanho', 'desafixar', SLEEP], 2],
 ])('the items of a panel that is %s (#966)', async (_name, activity, props, items, separators) => {
   render(panel(activity, props));
   expect((await openMenu()).map((one) => one.textContent)).toEqual(items);
@@ -127,4 +132,74 @@ test('tamanho has the four sizes on the panel\'s own; a pick goes to the pin and
   fireEvent.click(item(/^desafixar/));
   await afterRadix();
   expect(drawn()).toEqual(['#2 Task 2']);
+});
+
+const COMMANDS = { hive: ['hive test', 'seed'] };
+const withCommands = (children: ReactNode) => <WorkspaceCommandsContext.Provider value={COMMANDS}>{children}</WorkspaceCommandsContext.Provider>;
+const onDisk = (activity: TaskActivity): TaskActivity => ({ ...activity, activity: { ...activity.activity, worktree: '/wt' } });
+async function openRunMenu(n = 1): Promise<HTMLElement> {
+  await openMenu(n);
+  fireEvent.click(item(/^executar$/));
+  return (await screen.findByRole('menuitem', { name: /^outro comando…/ })).closest<HTMLElement>('[role="menu"]')!;
+}
+const field = (): HTMLElement | null => screen.queryByRole('combobox', { name: 'comando' });
+
+test.each<[string, Activity, string, string]>([
+  ['a task', onDisk(live), 'I1', 'na worktree de #1'],
+  ['a local activity', localOf(), 'local/hive', 'no checkout de hive'],
+])('executar on %s says where, then the workspace\'s commands and outro comando… (#973)', async (_name, activity, key, where) => {
+  setPanelsInView([key]);
+  render(withCommands(panel(activity)));
+  act(() => screen.getByRole('button', { name: /^menu do painel de/ }).focus());
+  await userEvent.setup().keyboard('{Enter}');
+  fireEvent.click(await screen.findByRole('menuitem', { name: /^executar$/ }));
+  const menu = (await screen.findByRole('menuitem', { name: /^outro comando…/ })).closest<HTMLElement>('[role="menu"]')!;
+  expect(within(menu).getByText(where)).toBeInTheDocument();
+  expect(within(menu).getAllByRole('menuitem').map((one) => one.textContent)).toEqual(['hive test', 'seed', 'outro comando…Ctrl+Shift+R']);
+});
+
+test('with no command only the label and outro comando… are there (#973)', async () => {
+  render(panel(onDisk(live)));
+  const menu = await openRunMenu();
+  expect(within(menu).getAllByRole('menuitem')).toHaveLength(1);
+  expect(within(menu).queryByRole('separator')).not.toBeInTheDocument();
+});
+
+test('a command starts at once, and the keyboard goes back to the terminal (#973)', async () => {
+  render(withCommands(panel(onDisk(live))));
+  answer('W1');
+  const menu = await openRunMenu();
+  fireEvent.click(within(menu).getByRole('menuitem', { name: 'seed' }));
+  await waitFor(() => expect(asks()).toEqual([{ command: 'seed' }]));
+  await afterRadix();
+  press('x');
+  expect(typedInto('W1')).toEqual(['x']);
+});
+
+test('outro comando… ends with the picker open and its field focused (#973)', async () => {
+  render(withCommands(panel(onDisk(live))));
+  const menu = await openRunMenu();
+  fireEvent.click(within(menu).getByRole('menuitem', { name: /^outro comando…/ }));
+  await afterRadix();
+  await waitFor(() => expect(field()).toHaveFocus());
+  expect(asks()).toEqual([]);
+});
+
+test('outro comando… of a panel that is not the focused one opens that panel\'s picker (#973)', async () => {
+  setPanelsInView(['I1', 'I2']);
+  render(withCommands(<>{panel(onDisk(live))}{panel(onDisk(liveTask('I2', 'W2', S2)))}</>));
+  await openMenu(2);
+  act(() => focusPanel('I1')); // opened with the mouse, the ⋯ need not have moved the focus
+  fireEvent.click(item(/^executar$/));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /^outro comando…/ }));
+  await afterRadix();
+  await waitFor(() => expect(field()).toHaveFocus());
+  expect(screen.getByRole('dialog', { name: 'executar na worktree de #2' })).toBeInTheDocument();
+  expect(readMonitorFocus()).toMatchObject({ focused: 'I2', isPicking: true });
+});
+
+test('with no worktree ready executar is disabled (#973)', async () => {
+  render(withCommands(panel(live)));
+  await openMenu();
+  expect(item(/^executar$/)).toHaveAttribute('data-disabled');
 });
