@@ -3337,6 +3337,8 @@ const en = {
   'monitor.panel.open': 'open in activities',
   'monitor.panel.expand': 'expand',
   'monitor.panel.size': 'size',
+  'monitor.panel.diff': 'see diff',
+  'monitor.panel.diffHint': 'opens the diff in activities',
   'monitor.sidebar.resizeHint': 'drag or use the arrow keys to resize', // #969
   'monitor.sidebar.activities': 'activities · {n}',
   'monitor.sidebar.workspace': '{name} activities',
@@ -8017,6 +8019,8 @@ const pt: Record<MessageKey, string> = {
   'monitor.panel.open': 'abrir em atividades',
   'monitor.panel.expand': 'expandir',
   'monitor.panel.size': 'tamanho',
+  'monitor.panel.diff': 'ver diff',
+  'monitor.panel.diffHint': 'abre o diff em atividades',
   'monitor.sidebar.resizeHint': 'arraste ou use as setas para redimensionar', // #969
   'monitor.sidebar.activities': 'atividades · {n}',
   'monitor.sidebar.workspace': 'atividades de {name}',
