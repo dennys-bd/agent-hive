@@ -70,8 +70,8 @@ export async function itemRefusal(context: ProposalContext, next: Config): Promi
   return (await nestedRefusal(only(next, workspace), machineFor, only(live.config, workspace)))?.message;
 }
 
-// What no item of a workspace's own kinds can repair: its folder, the nested repos it already has, its fork
-async function standingRefusal(context: ProposalContext): Promise<string | undefined> {
+/** What no item of a workspace's own kinds can repair: its folder, the nested repos it already has, its fork. */
+export async function standingRefusal(context: ProposalContext): Promise<string | undefined> {
   if (await isAsleep(context)) return undefined;
   const { live, workspace, machineFor } = context;
   const config = only(live.config, workspace);
