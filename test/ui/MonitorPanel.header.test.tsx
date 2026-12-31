@@ -1,5 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ComponentProps } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Worker } from '../../src/types';
 import { PanelHead } from '@/components/monitor/PanelHead';
@@ -7,7 +8,7 @@ import { PanelSessions } from '@/components/monitor/PanelSessions';
 import { setLanguage } from '@/i18n';
 import type { Activity } from '@/lib/activities';
 import { type PanelChip, panelChips } from '@/lib/monitor-panel';
-import { asleepTask, liveTask, localOf, runOf, S1, S2, sessionOf, taskOf, terminalOf } from './monitor-panel-harness';
+import { asleepTask, liveTask, localOf, noActions, runOf, S1, S2, sessionOf, taskOf, terminalOf } from './monitor-panel-harness';
 
 // A monitor's panel's title row and sessions row (#964)
 beforeEach(() => {
@@ -24,8 +25,8 @@ const sessions = (activity: Activity, shownKey?: string, onPick: (chip: PanelChi
   return <PanelSessions activity={activity} chips={chips} shown={chips.find((chip) => chip.key === shownKey)} workers={[]} onPick={onPick} />;
 };
 const two = taskOf('I1', { sessions: [{ session: sessionOf(S1), status: 'empty' }, { session: sessionOf(S2), status: 'empty' }], terminals: [terminalOf('T1')] });
-const head = (activity: Activity, workers: Worker[] = [], over: { position?: number; isPinned?: boolean } = {}) =>
-  <PanelHead activity={activity} workers={workers} position={1} isPinned {...over} />;
+const head = (activity: Activity, workers: Worker[] = [], over: Partial<ComponentProps<typeof PanelHead>> = {}) =>
+  <PanelHead activity={activity} workers={workers} position={1} isPinned isExpanded={false} actions={noActions} {...over} />;
 
 test('the title row: the workspace, the title whole in its tooltip, the status as a dot and its word (#964)', () => {
   render(head(liveTask('I1', 'W1', S1)));

@@ -6,6 +6,7 @@ import type { Session } from '../../src/types';
 import type { MonitorSlotProps } from '@/components/monitor/monitor-dock';
 import { MonitorGrid } from '@/components/monitor/MonitorGrid';
 import { MonitorPanel, type MonitorPanelProps } from '@/components/monitor/MonitorPanel';
+import type { PanelActions } from '@/components/monitor/panel-actions';
 import { setLanguage } from '@/i18n';
 import type { Activity, KeptTerminal, LocalActivity, TaskActivity } from '@/lib/activities';
 import { resetMonitorFocus } from '@/lib/monitor-focus';
@@ -84,8 +85,9 @@ export const SLOT: Omit<MonitorSlotProps, 'isShown' | 'activities' | 'sideTab'> 
   workers: [], fontFamily: 'ui-monospace, monospace', fileLinks: false, showTask: nothing,
   openActivity: nothing, openRun: nothing, ops: { holdRun: nothing, replaceRun: nothing, releaseRun: nothing },
 };
+export const noActions: PanelActions = { open: nothing, toggleExpand: nothing, isWaking: false, dialog: null };
 export const panel = (activity: Activity, props: Partial<MonitorPanelProps> = {}) =>
-  <MonitorPanel key={activity.activity.id} activity={activity} position={1} isPinned {...SLOT} {...props} />;
+  <MonitorPanel key={activity.activity.id} activity={activity} position={1} isPinned isExpanded={false} {...SLOT} {...props} />;
 
 /** The server: every GET an empty list, every other request what `answerOf` says of its url. */
 export function serve(answerOf: (url: string) => { status?: number; body: unknown } = () => ({ body: { ok: true } }), agents: string[] = []): void {

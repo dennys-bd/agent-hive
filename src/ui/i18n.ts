@@ -3331,6 +3331,7 @@ const en = {
   'monitor.panel.focus': 'focus', // #965
   'monitor.panel.sleepingFor': 'sleeping · last used {time}', // #966
   'monitor.panel.sleepingSinceYesterday': 'sleeping · last used yesterday',
+  'monitor.panel.backToGrid': 'back to the grid',
   'monitor.sidebar.resizeHint': 'drag or use the arrow keys to resize', // #969
   'monitor.sidebar.activities': 'activities · {n}',
   'monitor.sidebar.workspace': '{name} activities',
@@ -8005,6 +8006,7 @@ const pt: Record<MessageKey, string> = {
   'monitor.panel.focus': 'focar', // #965
   'monitor.panel.sleepingFor': 'dormindo {time}', // #966
   'monitor.panel.sleepingSinceYesterday': 'dormindo desde ontem',
+  'monitor.panel.backToGrid': 'voltar à grade',
   'monitor.sidebar.resizeHint': 'arraste ou use as setas para redimensionar', // #969
   'monitor.sidebar.activities': 'atividades · {n}',
   'monitor.sidebar.workspace': 'atividades de {name}',
