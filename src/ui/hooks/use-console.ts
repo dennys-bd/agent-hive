@@ -4,6 +4,7 @@ import type { ConsoleSelection } from '@/components/ConsolePanel';
 import type { State } from '../../types';
 import { getJson } from '@/lib/api';
 import { onConsoleChange } from '@/lib/console-events';
+import { isPlainTerminal } from '../../activities';
 
 /** A run command's start, handed to the console (#353): its channel's id and the new run's pty id. The footer's chip switches to it; the
  * drawer opens only with `show` (#537), a setup's ver log, since a command's start only flags the chip. */
@@ -95,6 +96,6 @@ export const useOpenStageOutput = (): OpenStageOutput | undefined => useContext(
 /** What the console's channels are read again on (#353, #351): the live command runs and the running worktree setups, as one string.
  *  The Dashboard's and a detached window's (#553). */
 export const consoleRunsOf = (state: State | undefined): string => [
-  ...(state?.terminals ?? []).flatMap((s) => (s.command === undefined ? [] : [s.terminalId])),
+  ...(state?.terminals ?? []).flatMap((s) => (isPlainTerminal(s) ? [] : [s.terminalId])),
   ...(state?.activities ?? []).flatMap((a) => (a.setup ? [a.setup.consoleId] : [])),
 ].join(' ');

@@ -35,7 +35,8 @@ const stageEntries = (state: WorkState, runOf: (activity: Activity) => { stage: 
 
 function terminalEntry(state: WorkState, terminal: Terminal): Entry {
   const activity = state.activities.find((a) => a.id === terminal.activityId);
-  const item: OpenWorkItem = terminal.command === undefined ? { kind: 'terminal' } : { kind: 'command', name: terminal.command };
+  const run = terminal.command ?? terminal.line; // #972: the box says what the stop would end, a typed line included
+  const item: OpenWorkItem = run === undefined ? { kind: 'terminal' } : { kind: 'command', name: run };
   return { key: terminal.activityId, title: activity === undefined ? terminal.terminalId : titleOf(state, activity), item };
 }
 

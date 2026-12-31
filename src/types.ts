@@ -1004,7 +1004,8 @@ export interface OpenWork { groups: OpenWorkGroup[]; experiments: string[] }
 export interface Terminal {
   terminalId: string; // uuid: what the pool, the exit trailer and Stop know it by
   startedAt: string; // ISO
-  command?: string; // the Command's name (#300), task terminals only: the pool looks it up when it starts; absent = a plain terminal
+  command?: string; // the Command's name (#300): the pool looks it up when it starts; with no line either (#972), a plain terminal
+  line?: string; // a typed line's run (#972), never with command. It may hold a secret: never logged, never in a fact, never in state.json
   activityId: string;
   cwd: string; // #696: where it wakes: the shell's cwd as it went to sleep, else its start dir
   asleep?: true; // #696: kept with no pty; absent = live
@@ -2172,8 +2173,8 @@ export type HiveEvent =
   | { type: 'clearLocalSession'; activityId: string; sessionId: string } // its limpar (#587)
   | { type: 'newLocalSession'; activityId: string; agent?: AgentId; launch?: LaunchPick; prompt?: string /* #478: its first message */ } // a new session in a workspace's local activity (#590): kept from its start, as a copy into the local is; agent: the local route's kind (#925), absent = the live default; launch: the new session dialog's picks (#257)
   | { type: 'openSession'; activityId: string; continueId?: string; prompt?: string; agent?: AgentId; launch?: LaunchPick } // agent: a new session's, the open route's kind (#925); absent = the live default; a resume runs its session's own. Abrir sessão on any task (#283), or the sidebar's session (#208); continueId = one of continuable(task); a record id (#629): a kept session opens in the task's live activity, born when none; prompt: its first message, rendered by the open route (#758); launch: a new session's picks (#257): the routes refuse it with continueId, and the reducer ignores it then: a resume runs with its record's
-  | { type: 'openTerminal'; activityId: string; command?: string; cwd?: string } // a terminal on a task, in its worktree (#283, #570): not a session; command = a workspace's command (#300); cwd = a folder of the worktree the shell route checked (#818)
-  | { type: 'openLocalTerminal'; workspace: string; cwd: string } // the terminal panel's + (#292): a terminal of that workspace's local activity, in its main checkout, `cwd` (#696)
+  | { type: 'openTerminal'; activityId: string; command?: string; line?: string; cwd?: string } // a terminal on a task, in its worktree (#283, #570): not a session; command = a workspace's command (#300); line = a typed line (#972), never with command; cwd = a folder of the worktree the shell route checked (#818)
+  | { type: 'openLocalTerminal'; workspace: string; cwd: string; command?: string; line?: string } // the terminal panel's + (#292): a terminal of that workspace's local activity, in its main checkout, `cwd` (#696); command or line: a run there (#972)
   | { type: 'sleepTerminal'; terminalId: string; cwd?: string } // #696: the pty is gone or going; cwd as read, absent = keep the held one
   | { type: 'wakeTerminal'; terminalId: string } // #696: effect: spawnTerminal again, in the same id, with the held cwd and scrollback
   | { type: 'forgetTerminal'; terminalId: string } // #696: a sleeping terminal only; effect: remove its files

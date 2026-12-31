@@ -349,3 +349,13 @@ test('startMode reads a skill stage as a prompt stage: none while blocked, start
   assert.equal(startMode(task('plan'), state), 'start');
   assert.deepEqual(startMode(task('plan', { sessions: [session('p-session-0001', ['plan'])], stopped: true }), state), { continue: true, restart: false });
 });
+
+test('a typed run is labelled by its line, does not number the plain terminals, is left out with the commands and is never the command of that name (#972)', () => {
+  const terminals: Terminal[] = [
+    { terminalId: 'w5555555-0000-4000-8000-000000000005', activityId: 'a-1', startedAt: AT, cwd: '/repo' },
+    { terminalId: 'w6666666-0000-4000-8000-000000000006', activityId: 'a-1', startedAt: AT, cwd: '/repo', line: 'test' },
+  ];
+  const labels = (commands: boolean): string[] => liveRuns(task('dev'), { workers: [], terminals }, { commands }).map((r) => r.label);
+  assert.deepEqual([labels(true), labels(false)], [['Terminal', 'test'], ['Terminal']]);
+  assert.equal(liveCommand(task('dev'), { terminals, ...recorded(task('dev')) }, 'test'), undefined);
+});

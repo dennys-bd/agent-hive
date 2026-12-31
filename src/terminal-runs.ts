@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { heldSession, isLocalActivityId, taskOfActivity } from './activities.js';
+import { heldSession, isLocalActivityId, taskOfActivity, isPlainTerminal } from './activities.js';
 import { ranAgent } from './agents.js';
 import { type Machine, pathsOf } from './machine.js';
 import { localSessionsOf } from './local-sessions.js';
@@ -20,7 +20,7 @@ export const terminalSlug = (state: State, terminal: Terminal): string =>
 
 /** The live plain terminal with that id: the only kind that sleeps. */
 export const liveShell = (state: Pick<State, 'terminals'>, terminalId: string): Terminal | undefined =>
-  state.terminals.find((t) => t.terminalId === terminalId && t.command === undefined && t.asleep === undefined);
+  state.terminals.find((t) => t.terminalId === terminalId && isPlainTerminal(t) && t.asleep === undefined);
 
 // What the shim's read loop cannot take (#696): a folder holding a line break would split it
 const LINE_BREAK = /[\r\n]/;
@@ -60,7 +60,7 @@ export function forgetTerminals(state: State, own: Terminal[], slug: (terminal: 
     state: own.reduce((acc, t) => endCaptured(acc, t.terminalId), left),
     effects: own.flatMap((t): Effect[] => [
       ...(t.asleep ? [] : [{ type: 'kill' as const, slug: slug(t), ptyId: t.terminalId }]),
-      ...(t.command === undefined ? [{ type: 'dropTerminalFiles' as const, terminalId: t.terminalId }] : []),
+      ...(isPlainTerminal(t) ? [{ type: 'dropTerminalFiles' as const, terminalId: t.terminalId }] : []),
     ]),
   };
 }

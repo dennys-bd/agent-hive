@@ -176,9 +176,13 @@ export const workersIn = (workers: Worker[], activityId: string | undefined): Wo
 export const terminalsIn = (terminals: Terminal[], activityId: string | undefined): Terminal[] =>
   (activityId === undefined ? [] : terminals.filter((t) => t.activityId === activityId && t.asleep === undefined));
 
+/** Whether a terminal is the user's own shell: it runs no command (#300) and no typed line (#972). Only a plain one sleeps, keeps files and is
+ * numbered; every other is a run of the console's, which ends with its process. */
+export const isPlainTerminal = (terminal: Pick<Terminal, 'command' | 'line'>): boolean => terminal.command === undefined && terminal.line === undefined;
+
 /** Every plain terminal the activity keeps (#696), live or asleep, in open order: what numbers them and what its lines list. */
 export const keptTerminalsIn = (terminals: Terminal[], activityId: string): Terminal[] =>
-  terminals.filter((t) => t.activityId === activityId && t.command === undefined);
+  terminals.filter((t) => t.activityId === activityId && isPlainTerminal(t));
 
 /** The task an activity works on: its record's first task (#629); undefined on a local activity, or once that task left. */
 export function taskOfActivity(state: Pick<State, 'tasks' | 'activityRecords'>, activityId: string): Task | undefined {

@@ -1,8 +1,9 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
-import { useConsoleChannels, useConsoleOpener } from '@/hooks/use-console';
+import { consoleRunsOf, useConsoleChannels, useConsoleOpener } from '@/hooks/use-console';
 import { emitConsoleChange } from '@/lib/console-events';
 import type { ChannelEntry } from '../../src/console';
+import type { State } from '../../src/types';
 
 const FORMAT: ChannelEntry = { id: 'format:hive:prettier', kind: 'format', label: 'hive · prettier', status: 'running' };
 afterEach(() => vi.unstubAllGlobals());
@@ -47,4 +48,10 @@ test('a channel opened with show selects it and lands on the console tab, even f
   expect(result.current.channels.selection).toEqual({ channel: 'lsp:hive:ts', ptyId: 'r1' });
   expect([result.current.channels.isOpen, result.current.channels.tab]).toEqual([true, 'console']);
   await waitFor(() => expect(result.current.channels.channels).toEqual([]));
+});
+
+test('the channels are read again on a command run and on a typed one, never on a plain terminal (#972)', () => {
+  const base = { activityId: 'a-1', startedAt: '2026-12-30T10:00:00.000Z', cwd: '/repo' };
+  const terminals = [{ ...base, terminalId: 'plain' }, { ...base, terminalId: 'named', command: 'test' }, { ...base, terminalId: 'typed', line: 'pnpm lint' }];
+  expect(consoleRunsOf({ terminals, activities: [] } as unknown as State)).toBe('named typed');
 });

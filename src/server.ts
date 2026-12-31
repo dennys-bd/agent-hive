@@ -24,7 +24,7 @@ import { createGithubAccount, ghEnvOf, ghLoginsOf, ghMachines, selectionOf, swit
 import { createDistroGhToken, createGhToken, type GhToken } from './github-token.js';
 import { listFilterOptions, listProjects } from './sources/github.js';
 import { branchFor, sessionsOf, taskId, taskLabel, itemSource, renamedId } from './tasks.js';
-import { activityOfWorker, recordOf, taskOfActivity, taskOfWorker } from './activities.js';
+import { activityOfWorker, recordOf, taskOfActivity, taskOfWorker, isPlainTerminal } from './activities.js';
 import { createLeftItems } from './left-items.js';
 import { taskWorkspace, parseSource, workspaceByName, workspaceScope, requireWorkspace, loadConfigIfPresent } from './config.js';
 import { commandShimDir, installCommandShims, shimWords } from './command-shim.js';
@@ -953,7 +953,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   // A clean Quit (#696): every live plain terminal reads its cwd and sleeps before the kills, so the next boot wakes it where it was
   async function sleepTerminals(runtime: Runtime): Promise<void> {
     for (const terminal of live?.state.terminals ?? []) {
-      if (terminal.command === undefined && terminal.asleep === undefined) await runEffect({ type: 'readCwd', terminalId: terminal.terminalId }, runtime);
+      if (isPlainTerminal(terminal) && terminal.asleep === undefined) await runEffect({ type: 'readCwd', terminalId: terminal.terminalId }, runtime);
     }
   }
 

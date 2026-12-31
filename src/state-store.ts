@@ -257,6 +257,8 @@ export async function saveState(hiveDir: string, state: State): Promise<void> {
   const path = join(hiveDir, STATE_FILE);
   const tmp = `${path}.tmp`;
   const { slept: _slept, semaphores: _semaphores, ...saved } = state; // #672: the sleeping runs die with the Hive; #798: so does every semaphore's line
-  await writeFile(tmp, JSON.stringify({ ...saved, tasks: saved.tasks.map(leanTask) }, null, 2));
+  // #972: a typed line may hold a secret. The whole terminal goes: without its line alone, the next boot would keep it as a plain one, asleep
+  const terminals = saved.terminals.filter((t) => t.line === undefined);
+  await writeFile(tmp, JSON.stringify({ ...saved, terminals, tasks: saved.tasks.map(leanTask) }, null, 2));
   await replaceFile(tmp, path);
 }

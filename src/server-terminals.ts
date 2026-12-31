@@ -3,7 +3,7 @@ import { needRefusal } from './machine-refusals.js';
 import { tIn } from './ui/i18n.js';
 import { randomUUID } from 'node:crypto';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
-import { heldSession, taskOfWorker } from './activities.js';
+import { heldSession, taskOfWorker, isPlainTerminal } from './activities.js';
 import { requireWorkspace, taskWorkspace, workspaceByName } from './config.js';
 import { runTmpDir, writeRunFiles } from './spawn.js';
 import { type AccountEnvAnswer, ACCOUNT_UNAVAILABLE, seamRefusalLine, type AccountSeam, type RunAccountsStore } from './account-env.js';
@@ -80,7 +80,7 @@ function uuidParam(req: Request, res: Response, next: NextFunction): void {
 
 // Why a route on a sleeping terminal refuses: unknown (a command's run is none of these routes'), or awake
 function notAsleep(state: State, terminalId: string): Refusal | undefined {
-  const terminal = state.terminals.find((t) => t.terminalId === terminalId && t.command === undefined);
+  const terminal = state.terminals.find((t) => t.terminalId === terminalId && isPlainTerminal(t));
   if (!terminal) return { status: HTTP_NOT_FOUND, message: UNKNOWN_TERMINAL_MESSAGE };
   return terminal.asleep ? undefined : { status: HTTP_CONFLICT, message: NOT_ASLEEP_MESSAGE };
 }

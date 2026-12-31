@@ -121,3 +121,7 @@ test('isOpenWork refuses a missing list, an unknown kind and a title that is not
     { groups: [{ ...group, items: [{ kind: 'robot' }] }], experiments: [] }, { groups: [{ ...group, items: [{ kind: 'stage', name: 7 }] }], experiments: [] },
   ]) assert.equal(isOpenWork(bad), false, JSON.stringify(bad));
 });
+
+test('a live typed run is listed by its line (#972)', () => {
+  assert.deepEqual(quit(stateOf({ terminals: [terminal('t1', { line: 'pnpm lint' })] })), [{ title: '#1 Fix login', items: [{ kind: 'command', name: 'pnpm lint' }] }]);
+});
