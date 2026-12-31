@@ -1,7 +1,14 @@
+import { act } from '@testing-library/react';
+import { vi } from 'vitest';
+import type { MovedTab } from '../../src/tab-carry';
 import type { LiveRun } from '../../src/task-runs';
 import type { Session } from '../../src/types';
-import type { KeptTerminal, LocalActivity, TaskActivity } from '@/lib/activities';
+import { MonitorPanel } from '@/components/monitor/MonitorPanel';
+import { setLanguage } from '@/i18n';
+import type { Activity, KeptTerminal, LocalActivity, TaskActivity } from '@/lib/activities';
+import { resetMonitorFocus } from '@/lib/monitor-focus';
 import { localPairOf, taskPairOf } from '../fixtures/work';
+import { FakeTerminal, FakeWebSocket, resetFakes } from './xterm-fakes';
 
 // What the tests of a monitor's panel share (#964): activities as activitiesOf derives them, by literal
 export const S1 = '11111111-0000-4000-8000-000000000001';
@@ -31,3 +38,87 @@ export const asleepTask = (itemId: string, id: string, ptyId?: string): TaskActi
 
 export const localOf = (over: Partial<LocalActivity> = {}, sessions: Session[] = []): LocalActivity =>
   ({ kind: 'local', ...localPairOf('hive', sessions), workspace: 'hive', runs: [], sessions: [], kept: [], ...over });
+
+// The page around a panel. A file that mounts one declares its own vi.mock of the xterm packages, FocusTerminal as the Terminal: vitest hoists
+// a mock per file
+
+// jsdom lays nothing out and observes nothing: every element measures 800x600, and a test fires the observers still connected by hand
+const observers = new Set<ResizeObserverCallback>();
+class ResizeObserverSpy {
+  private readonly callback: ResizeObserverCallback;
+  constructor(callback: ResizeObserverCallback) {
+    this.callback = callback;
+  }
+  observe(): void {
+    observers.add(this.callback);
+  }
+  unobserve(): void {}
+  disconnect(): void {
+    observers.delete(this.callback);
+  }
+}
+export const layOut = (): void => act(() => { for (const callback of [...observers]) callback([], {} as ResizeObserver); });
+
+export function setUpPanels(): void {
+  setLanguage('pt');
+  resetFakes();
+  resetMonitorFocus();
+  observers.clear();
+  vi.stubGlobal('ResizeObserver', ResizeObserverSpy);
+  vi.stubGlobal('WebSocket', FakeWebSocket);
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } })));
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+}
+export function tearDownPanels(): void {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+}
+
+const showTask = (): void => undefined;
+export const panel = (activity: Activity, props: { fileLinks?: boolean; showTask?(taskId: string): void } = {}) =>
+  <MonitorPanel key={activity.activity.id} activity={activity} workers={[]} fontFamily="ui-monospace, monospace" fileLinks={false} showTask={showTask} {...props} />;
+
+const socketsOf = (ptyId: string): FakeWebSocket[] => FakeWebSocket.all.filter((socket) => socket.path === `/ptys/${ptyId}/pty`);
+/** The ptys a socket is open on, in the order they were dialled. */
+export const attached = (): string[] => FakeWebSocket.all.filter((socket) => !socket.closed).map((socket) => socket.path.split('/')[2]);
+
+/** The daemon answers the pty's last socket: it opens and replays `frame`, which xterm parses. */
+export function answer(ptyId: string, frame = 'hi'): void {
+  act(() => {
+    const socket = socketsOf(ptyId).at(-1);
+    socket?.open();
+    socket?.receive(frame);
+    for (const term of FakeTerminal.all) term.parse();
+  });
+}
+/** The daemon closes the pty's last socket. */
+export const endOf = (ptyId: string): void => act(() => socketsOf(ptyId).at(-1)?.end());
+
+const messagesOf = (ptyId: string): { type: string; data?: string }[] => socketsOf(ptyId).flatMap((socket) => socket.sent.map((text) => JSON.parse(text) as { type: string; data?: string }));
+/** What was typed into the pty, over every socket it had. */
+export const typedInto = (ptyId: string): (string | undefined)[] => messagesOf(ptyId).filter(({ type }) => type === 'input').map(({ data }) => data);
+/** The grids posted to the pty, over every socket it had. */
+export const sizesOf = (ptyId: string): unknown[] => messagesOf(ptyId).filter(({ type }) => type === 'resize');
+
+/** A key pressed wherever the DOM focus is: only a terminal that has it, and reads keys, hears it. */
+export function press(data: string): void {
+  const term = FakeTerminal.all.find((one) => !one.disposed && one.textarea === document.activeElement);
+  if (term !== undefined && term.options.disableStdin !== true) act(() => term.type(data));
+}
+
+/** window.hive as a panel uses it, with `first` as the tabs out; `change` is main's signal over a new list. */
+export function fakeBridge(first: MovedTab[] = []) {
+  let tabs = first;
+  let signal: (() => void) | undefined;
+  const detachedTabs = vi.fn(async () => tabs);
+  const focusTab = vi.fn(async (_activity: string, _key: string) => true);
+  vi.stubGlobal('hive', { detachedTabs, focusTab, onDetachedChanged: (callback: () => void) => { signal = callback; return () => { signal = undefined; }; } });
+  const change = (next: MovedTab[]): Promise<void> => act(async () => {
+    tabs = next;
+    signal?.();
+  });
+  return { detachedTabs, focusTab, change, setSilently: (next: MovedTab[]): void => { tabs = next; } };
+}
+/** Lets every answer already on its way land. */
+export const settle = (): Promise<void> => act(async () => undefined);
