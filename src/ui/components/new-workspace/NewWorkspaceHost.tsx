@@ -5,6 +5,7 @@ import { t } from '@/i18n';
 import { clearNewWorkspace, type Creation, hideNewWorkspace, type NewWorkspaceEvent, onNewWorkspace, useNewWorkspace } from '@/lib/new-workspace';
 import { causeOf, problemLine, pushFailureText } from '@/lib/new-workspace-words';
 import { toast } from '@/lib/toast';
+import { NEW_WORKSPACE_BRANCH } from '../../../new-workspace-types';
 import { hostName } from '../../../repo-host';
 import type { Workspace } from '../../../types';
 
@@ -43,16 +44,15 @@ function tellFailure(creation: Creation, open: Open): void {
   toast.error(t('newWorkspace.toast.noPush', { name }), { description, action });
 }
 
-function tellDone({ isOpen, form, url }: Creation, open: Open): void {
+function tellDone({ isOpen, form, place, url }: Creation, open: Open): void {
   if (form === undefined) return;
   const { name, remote } = form;
-  const title = t('newWorkspace.toast.created', { name });
-  if (!isOpen || !open(name)) {
-    toast.success(title, { action: { label: t('newWorkspace.toast.open'), onClick: () => { open(name, true); } } });
-    return;
-  }
+  const description = [place?.path, NEW_WORKSPACE_BRANCH, url?.replace('https://', '')].filter((part) => part !== undefined).join(' · ');
   const page = url === undefined || remote === undefined ? undefined : { label: t('newWorkspace.toast.openHost', { host: hostName(remote.account.host) }), onClick: () => { window.open(url, '_blank', 'noreferrer'); } };
-  toast.success(title, page === undefined ? {} : { action: page });
+  const isShown = isOpen && open(name);
+  // the page's button takes the toast's second slot when the workspace still has to be opened
+  const actions = isShown ? { action: page } : { action: { label: t('newWorkspace.toast.open'), onClick: () => { open(name, true); } }, cancel: page };
+  toast.success(t('newWorkspace.toast.created', { name }), { description, ...actions });
 }
 
 /** The dialogs of a new empty workspace and what its end does (#1400). Outside the dashboard, which is inert under Settings. */

@@ -26,7 +26,8 @@ const onOpen = vi.fn((_name: string, _isForced?: boolean) => true);
 const mount = () => render(<NewWorkspaceHost workspaces={[]} onSaved={onSaved} onOpen={onOpen} onAddFolder={vi.fn()} onOpenAccounts={vi.fn()} />);
 const start = (remote?: NewRemote): void => act(() => { openNewWorkspace(); startCreation({ ...FORM, ...(remote === undefined ? {} : { remote }) }); });
 const steps = (): string[] => within(screen.getByRole('list', { name: t('newWorkspace.steps') })).getAllByRole('listitem').map((li) => li.dataset.state ?? '');
-type ToastData = { description?: string; action?: { label: string; onClick(): void } };
+type ToastAction = { label: string; onClick(): void };
+type ToastData = { description?: string; action?: ToastAction; cancel?: ToastAction };
 
 beforeEach(() => { setLanguage('en'); vi.clearAllMocks(); onOpen.mockImplementation(() => true); });
 afterEach(() => { resetNewWorkspace(); vi.unstubAllGlobals(); });
@@ -57,6 +58,17 @@ test('closed while it creates, it goes on and the toast opens the workspace (#14
   expect(onOpen).not.toHaveBeenCalled();
   (vi.mocked(toast.success).mock.calls[0]?.[1] as ToastData | undefined)?.action?.onClick();
   expect(onOpen).toHaveBeenCalledWith('api', true);
+});
+
+test('the end\'s toast says where the workspace is, and after closing leads to both pages (#1400)', async () => {
+  serve(OK);
+  mount();
+  start(REMOTE);
+  act(() => { hideNewWorkspace(); });
+  await waitFor(() => expect(toast.success).toHaveBeenCalled());
+  const data = vi.mocked(toast.success).mock.calls[0]?.[1] as ToastData | undefined;
+  expect(data?.description).toBe('/work/api · main · github.com/ana/api');
+  expect([data?.action?.label, data?.cancel?.label]).toEqual([t('newWorkspace.toast.open'), t('newWorkspace.toast.openHost', { host: 'GitHub' })]);
 });
 
 test('Settings with something unsaved stays, and the toast offers the workspace (#1400)', async () => {
