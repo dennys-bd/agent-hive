@@ -1688,8 +1688,13 @@ export function createServer(deps: ServerDeps): HiveServer {
   registerDocumentRoutes(app, { requireLive, queueSave, log, saveConfig, copy: copyDocument, dispatch });
   // POST /workspaces/:name/proposal/ask (#1407): the session that reads the repository and proposes the workspace's settings
   registerProposalAskRoute(app, { requireLive, latest: () => live?.state, dispatch, started: pool.started, language: effectiveLanguage, machineFor, proposals, log });
-  // #1408: every workspace's proposal in one summary, and one as the page shows it
-  registerProposalRoutes(app, { requireLive, proposals, machineFor, isStopped, hive: hiveVariables, log });
+  // #1408: the proposals' reads, and the user's apply and discard. An apply runs what a Settings save runs after its checks; no item touches a
+  // source, an account or a workspace's name, so the live sources stay and nothing is resolved, switched or renamed
+  registerProposalRoutes(app, {
+    requireLive, queueSave, proposals, machineFor, isStopped, hive: hiveVariables, log,
+    writeConfig: async (config) => { await writeConfigFile(home, config); log.info('settings saved'); },
+    activate: async (config) => { if (live) await reconfigure(config, live.runtime.sources, {}, {}, {}); },
+  });
   // The benchmark's experiments (#459): the one mount; every later benchmark route file registers from registerBenchmarkRoutes
   const benchRuns = registerBenchmarkRoutes(app, { requireLive, getLive: () => live, dispatch, home, pluginSource: shippedPlugin, exec, ghEnv, gitlabAccess: gitlabAccessOf, log, evaluator: benchEvaluator, runner: benchRunner, version: benchVersion, queue: benchQueue, now: () => new Date(), session: { dispatch, started: pool.started, language: effectiveLanguage, plugin: pluginRender } });
   // Ask the agent (#330): a headless run over an item's open file, answering a proposal; nothing is written. #1333: on the machine that has the agent, asked at each request

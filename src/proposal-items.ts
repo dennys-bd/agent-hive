@@ -10,7 +10,7 @@ import type { ConfigProblem } from './reason.js';
 import type { AffectedWorkspace, Config, ProposalItem, ProposalKind, ProposedItem, ProposedItemOf, VariableValue, Workspace } from './types.js';
 import { savedValues, withVariable } from './variable-save.js';
 
-const ITEMS_MAX = 50;
+export const ITEMS_MAX = 50;
 const KIND_SHOWN = 40; // of an unknown kind, in its refusal
 const LIST_MESSAGE = `items must be a list of 1 to ${ITEMS_MAX} items`;
 const TWICE_MESSAGE = 'another item of the list has the same target';
