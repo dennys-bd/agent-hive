@@ -61,7 +61,7 @@ same folder there, and two different ones in a linked worktree (see
 | the names of the ignored files | a `COPY <path>` line of `setup` for each one a worktree needs: local env and config files. Never dependencies, build output, caches, logs or an editor's folder |
 | the manifest's scripts, a task runner's file | the `testCommand` variable, the commands, the instructions file's table |
 | the CI files | a command for each check that no script covers |
-| ignored or untracked folders that hold a `.git` | a `nestedRepo` each, unless `nestedRepos` or `notNestedRepos` has the path |
+| ignored folders outside `.hive/` that hold a `.git` folder | a `nestedRepo` each, its path without the `/` at its end, unless `nestedRepos` or `notNestedRepos` has it. The Hive refuses one git does not ignore: name it at the end, with the line `.gitignore` lacks |
 | CONTRIBUTING.md and the remote's default branch | a `baseBranch`, only when the work starts from another branch than the default |
 | the docs folders and their language | the variables of the docs folders and `docsLanguage`, only when what is there differs from the value in force |
 | the config files of formatters and checkers | an editor item, as "4. Propose" says |
@@ -171,21 +171,24 @@ With nothing missing, say so and go to "End".
    for a moment, which a server or another session running in it would
    see, and that until the merge the addition is only on the PR. When the
    file held the user's changes, ask in the same question whether they may
-   go along: a commit takes the whole file, so without that yes there is
-   no PR. Declined, the file stays uncommitted and no branch is created.
+   go along, and say that they too leave this checkout until the merge: a
+   commit takes the whole file, so without that yes there is no PR. Declined, the file stays uncommitted and no branch is created.
    A file git ignores gets no offer: say why.
 
 After the yes to the PR, `<remote>` is `{% if fork %}{{ fork.baseRemote }}{% else %}origin{% endif %}`.
 `<base>` is the base branch the user named here, else the one of
-`hive_settings`, else the remote's default branch
-(`git symbolic-ref --short 'refs/remotes/<remote>/HEAD'`, without
-`<remote>/`). `<branch>` is `docs/agent-instructions`, with a number after
-it when a branch here or on `origin` has that name.
+`hive_settings`, else the one CONTRIBUTING.md names, else the remote's
+default branch (`git symbolic-ref --short 'refs/remotes/<remote>/HEAD'`,
+without `<remote>/`). `<branch>` is `docs/agent-instructions`, with a
+number after it when a branch here or on `origin` has that name. Look for
+that branch before the offer: an earlier run may have left it, with its PR
+still open. Say so in the question.
 
 1. Keep the name of the current branch, or its commit when detached, then
    `git fetch '<remote>' '<base>'`.
-2. `git switch --no-track -c '<branch>' '<remote>/<base>'`. Git refuses
-   when a changed file differs on the base: stop here, leave the file
+2. `git switch --no-track --no-overwrite-ignore -c '<branch>' '<remote>/<base>'`.
+   Git refuses when a changed file differs on the base, or when the base
+   tracks a file that is ignored here: stop here, leave the file
    uncommitted and say why.
 3. `git add -- '<file>'`, then `git commit -m '<message>' -- '<file>'`,
    which leaves everything else that is staged out. The message follows
@@ -198,8 +201,8 @@ it when a branch here or on `origin` has that name.
    and name it at the end when git refuses.
 
 With no remote there is no PR: offer the branch and the commit alone,
-started from the local base branch, or from the current one when there is
-none.
+started the same way from the local base branch, or from the current one
+when there is none.
 
 ## End
 

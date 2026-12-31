@@ -64,8 +64,15 @@ test('/hive:setup holds the five topics the Hive\'s skills read from the instruc
 test('/hive:setup takes the file alone to its PR and gives the checkout back, losing nothing (#1412)', async () => {
   const part = await section('5. The instructions file');
   inOrder(part, ["`git status --porcelain -- '<file>'`", 'The question itself holds the exact text to add', 'A no writes nothing', 'show the diff', 'Declined, the file stays uncommitted and no branch is created', "`git fetch '<remote>' '<base>'`",
-    "`git switch --no-track -c '<branch>' '<remote>/<base>'`", "`git commit -m '<message>' -- '<file>'`", '`/hive:pr --docs <file> <base>`', 'also when the commit, the push or the PR failed']);
+    "`git switch --no-track --no-overwrite-ignore -c '<branch>' '<remote>/<base>'`", "`git commit -m '<message>' -- '<file>'`", '`/hive:pr --docs <file> <base>`', 'also when the commit, the push or the PR failed']);
   for (const command of [/`git stash/, /`git [^`]*(--force|--merge|--discard-changes| -f | -m -)/, /`git (reset|restore|clean)/]) assert.doesNotMatch(await skillText(), command);
+});
+
+test('/hive:setup proposes only a nested repo the Hive takes, and starts the PR from the base this run found (#1412)', async () => {
+  const read = await section('2. Read the repository');
+  assert.ok(read.includes('ignored folders outside `.hive/` that hold a `.git` folder'), 'the Hive refuses one git does not ignore');
+  assert.ok(read.includes('without the `/` at its end'), 'nestedPathProblem refuses it');
+  inOrder(await section('5. The instructions file'), ['`<base>` is the base branch the user named here', 'else the one of `hive_settings`', 'else the one CONTRIBUTING.md names', "else the remote's default branch", 'an earlier run may have left it']);
 });
 
 test('every item kind /hive:setup names is one hive_propose takes (#1412)', async () => {
