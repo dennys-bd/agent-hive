@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { focusPanel, readMonitorFocus, setPanelsInView } from '@/lib/monitor-focus';
 import { readMonitorView } from '@/lib/monitor-view';
 import { readView, resetViewState } from '@/lib/view-state';
-import { answer, liveTask, panel, press, S1, S2, setUpPanels, tearDownPanels, typedInto } from './monitor-panel-harness';
+import { answer, asleepTask, liveTask, panel, press, S1, S2, setUpPanels, tearDownPanels, typedInto } from './monitor-panel-harness';
 import { FakeTerminal } from './xterm-fakes';
 
 vi.mock('@xterm/xterm', async () => ({ Terminal: (await import('./xterm-fakes')).FocusTerminal }));
@@ -86,4 +86,17 @@ test('a panel says its key to a screen reader, the first nine only (#965)', () =
   render(<>{panel(liveTask('I1', 'W1', S1), { position: 9 })}{panel(liveTask('I2', 'W2', S2), { position: 10 })}</>);
   expect(regionOf(1)).toHaveAttribute('aria-keyshortcuts', 'Alt+9');
   expect(regionOf(2)).not.toHaveAttribute('aria-keyshortcuts');
+});
+
+test('a click in a sleeping panel\'s terminal leaves the focus there, where copy and find are read (#965)', async () => {
+  const user = userEvent.setup();
+  setPanelsInView(['I1', 'I2']);
+  render(<>{panel(liveTask('I1', 'W1', S1))}{panel(asleepTask('I2', S2, 'W2'))}</>);
+  answer('W1');
+  answer('W2');
+  act(() => focusPanel('I1'));
+  const terminal = regionOf(2).querySelector('textarea')!;
+  await user.click(terminal);
+  expect(readMonitorFocus().focused).toBe('I2');
+  expect(terminal).toHaveFocus();
 });
