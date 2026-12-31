@@ -23,8 +23,8 @@ function workerTask(state: Counted, worker: Worker): Task | undefined {
   return held === undefined ? undefined : taskOfActivity(state, held.id);
 }
 
-// The stage a worker's run counts against: its task's, or the held run's own when the task left
-const stageOfWorker = (state: Counted, worker: Worker): string | undefined => workerTask(state, worker)?.stage ?? heldRun(heldBy(state, worker))?.stage;
+// The stage a worker's run counts against: its task's, or the held run's own, which a save that deletes the stage leaves behind its task (#861)
+const stageOfWorker = (state: Counted, worker: Worker): string | undefined => taskOfWorker(state, worker)?.stage ?? heldRun(heldBy(state, worker))?.stage;
 
 /** The workers a stage's cap counts. */
 export const stageWorkerCount = (state: Counted, stage: string): number =>

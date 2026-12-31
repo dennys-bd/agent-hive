@@ -4,7 +4,7 @@ import { activityOf, taskOfWorker } from '../src/activities.js';
 import type { LegacyStage } from '../src/config-migrate.js';
 import { initialState, reduce, type Reduced } from '../src/orchestrator.js';
 import type { Item, State, Task, Worker } from '../src/types.js';
-import { workspaceWorkerCount } from '../src/worker-count.js';
+import { stageWorkerCount, workspaceWorkerCount } from '../src/worker-count.js';
 import { chained, move } from './fakes.js';
 import { activityIdOf, withWork, type WithWork, workId } from './fixtures/work.js';
 
@@ -82,6 +82,13 @@ test('a commands run and an evaluate run count against their workspace\'s cap (#
     assert.deepEqual([1, 2, 3].map((n) => activityOf(state, idOf(n))?.[key] !== undefined), [true, false, true], key);
     assert.deepEqual([workspaceWorkerCount(state, 'hive'), workspaceWorkerCount(state, 'site')], [1, 1], key);
   }
+});
+
+test('a commands run whose task a save moved to another stage keeps counting in its own stage, and in its workspace (#861, #1401)', () => {
+  const stages: LegacyStage[] = [{ name: 'checks', from: {}, action: 'commands', commands: ['build'] }, STAGES[1]];
+  const running = green(hive(1, {}, [waiting(1, 'checks')], stages)).state;
+  const moved: State = { ...running, tasks: running.tasks.map((c) => ({ ...c, stage: 'build' })) };
+  assert.deepEqual([stageWorkerCount(moved, 'checks'), stageWorkerCount(moved, 'build'), workspaceWorkerCount(moved, 'hive')], [1, 0, 1]);
 });
 
 test('a free session does not count against its workspace\'s cap (#1401)', () => {

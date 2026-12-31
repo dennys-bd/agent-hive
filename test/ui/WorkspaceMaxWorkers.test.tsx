@@ -78,3 +78,16 @@ test.each(['', '3'])('a text the browser cannot read, typed over "%s", is marked
   expect(input()).not.toHaveAttribute('aria-invalid');
   expect(draft()).toBe('');
 });
+
+test('a field back from another section with an unreadable text in the draft is marked, keeps the mark while the text is there, and clears on blur once empty (#1401)', () => {
+  render(<Field first="?" />);
+  expect(input()).toHaveValue(null);
+  expect(input()).toHaveAttribute('aria-invalid', 'true');
+  typeUnreadable();
+  fireEvent.blur(input());
+  expect(input()).toHaveAttribute('aria-invalid', 'true');
+  Reflect.deleteProperty(input(), 'validity');
+  fireEvent.blur(input());
+  expect(input()).not.toHaveAttribute('aria-invalid');
+  expect(draft()).toBe('');
+});

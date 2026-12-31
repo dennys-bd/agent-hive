@@ -26,6 +26,8 @@ export function WorkspaceMaxWorkers({ row, onChange }: WorkspaceMaxWorkersProps)
         id={id} type="number" min={0} step={1} className="w-36" placeholder={t('settings.workspaces.maxWorkers.none')}
         defaultValue={maxWorkers === UNREADABLE ? '' : maxWorkers} aria-invalid={isValid ? undefined : true} aria-describedby={`${id}-hint`}
         onInput={({ currentTarget: { validity, value } }) => onChange({ maxWorkers: validity.badInput ? UNREADABLE : value })}
+        // back from another section the text is gone and an empty field sends no input event, so leaving it is what clears the draft
+        onBlur={({ currentTarget: { validity, value } }) => { if (maxWorkers === UNREADABLE && value === '' && !validity.badInput) onChange({ maxWorkers: '' }); }}
       />
       <p id={`${id}-hint`} className={isPaused ? 'text-foreground text-xs' : 'text-muted-foreground text-xs'}>
         {t(isPaused ? 'settings.workspaces.maxWorkers.zero' : 'settings.workspaces.maxWorkers.hint')}
