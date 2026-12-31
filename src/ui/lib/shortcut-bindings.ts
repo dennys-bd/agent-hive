@@ -49,3 +49,6 @@ export const isTextField = (target: EventTarget | null): boolean =>
 
 /** Whether a key lands inside an open dialog (#585) or confirm (#966): a flow key must not act behind it, even from one of the dialog's buttons. */
 export const isInDialog = (target: EventTarget | null): boolean => target instanceof Element && target.closest('[role="dialog"], [role="alertdialog"]') !== null;
+
+/** Whether a key lands inside an open menu (#966), whose keys are its own. */
+export const isInMenu = (target: EventTarget | null): boolean => target instanceof Element && target.closest('[role="menu"]') !== null;
