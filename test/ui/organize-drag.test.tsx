@@ -103,6 +103,7 @@ test('Escape, a cancelled pointer and a lost capture end the drag with nothing m
     expect(line()).toBeUndefined();
     up(1, left(3));
   }
+  fireEvent.keyDown(handle(1), { key: 'Escape', repeat: true }); // the drag's, still held
   expect([pinned(), readIsOrganizing()]).toEqual(['I1 I2 I3 I4', true]);
   fireEvent.keyDown(handle(1), { key: 'Escape' });
   expect(readIsOrganizing()).toBe(false);

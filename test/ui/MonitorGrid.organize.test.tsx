@@ -199,3 +199,33 @@ test('the sleeping bar stays out of the inert body (#967)', () => {
   enter();
   expect(screen.getByRole('button', { name: 'continuar' }).closest('[inert]')).toBeNull();
 });
+
+test('a held Escape closes the picker and no more, and one that leaves the mode does not reach the terminal it wakes (#967)', async () => {
+  const user = userEvent.setup();
+  draw(1);
+  enter();
+  await user.click(add());
+  await user.keyboard('{Escape}');
+  await afterRadix();
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape', repeat: true });
+  expect(readIsOrganizing()).toBe(true);
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+  expect(readIsOrganizing()).toBe(false);
+  expect(fireEvent.keyDown(document.activeElement!, { key: 'Escape', repeat: true })).toBe(false);
+  fireEvent.keyUp(document.activeElement!, { key: 'Escape' });
+  press('a');
+  expect(typedInto('W1')).toEqual(['a']);
+});
+
+test('Enter held on concluir does not reach the terminal that takes the keyboard (#967)', async () => {
+  const user = userEvent.setup();
+  draw(1);
+  act(() => focusPanel('I1'));
+  enter();
+  screen.getByRole('button', { name: 'concluir' }).focus();
+  await user.keyboard('{Enter>}');
+  expect(readIsOrganizing()).toBe(false);
+  expect(fireEvent.keyDown(document.activeElement!, { key: 'Enter', repeat: true })).toBe(false);
+  expect(typedInto('W1')).toEqual([]);
+  await user.keyboard('{/Enter}');
+});

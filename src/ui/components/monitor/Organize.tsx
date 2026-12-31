@@ -107,8 +107,9 @@ export function PinCell({ activities, cell, onPicked }: { activities: readonly A
   );
 }
 
+// Not a repeat: the press it comes from closed the picker or ended a drag, and is still held
 const isPlainEscape = (event: KeyboardEvent): boolean =>
-  event.key === 'Escape' && !event.isComposing && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
+  event.key === 'Escape' && !event.repeat && !event.isComposing && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
 
 /** Escape drops the draft, unless something else closes on that key. It acts last, on window's bubble phase, and judges the page as the key found it,
  * at the capture phase: Settings closes on the way without preventing the event. */

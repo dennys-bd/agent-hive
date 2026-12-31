@@ -1,6 +1,7 @@
 // What the monitor's grid does in organizar (#967): moves and unpins its panels, and keeps the keyboard on a handle while the terminals are inert.
 import { type RefObject, useEffect, useRef } from 'react';
 import { type HandleDrag, useOrganizeDrag } from '@/components/monitor/organize-drag';
+import { swallowRepeats } from '@/lib/dock-layout';
 import { focusPanel, readMonitorFocus, setExpanded } from '@/lib/monitor-focus';
 import { type DropTarget, movePin, stepTarget } from '@/lib/monitor-organize';
 import { updateMonitorView, withLayout, withoutPin } from '@/lib/monitor-view';
@@ -42,7 +43,9 @@ function useHandleFocus(scroller: RefObject<HTMLDivElement | null>, keys: readon
     }
     wanted.current = undefined;
     const { focused } = readMonitorFocus();
-    if (focused !== undefined) focusPanel(focused); // `inert` is off by now, so its terminal takes the keyboard
+    if (focused === undefined) return;
+    swallowRepeats(); // the Escape, or the Enter on concluir, may still be held, and the terminal would send it to its agent
+    focusPanel(focused); // `inert` is off by now, so its terminal takes the keyboard
   }, [isOrganizing]);
   useEffect(() => {
     if (!isDrawn || wanted.current === undefined) return;
