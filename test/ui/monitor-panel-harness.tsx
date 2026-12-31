@@ -76,8 +76,8 @@ export function tearDownPanels(): void {
 }
 
 const showTask = (): void => undefined;
-export const panel = (activity: Activity, props: { fileLinks?: boolean; showTask?(taskId: string): void } = {}) =>
-  <MonitorPanel key={activity.activity.id} activity={activity} workers={[]} fontFamily="ui-monospace, monospace" fileLinks={false} showTask={showTask} {...props} />;
+export const panel = (activity: Activity, props: { fileLinks?: boolean; position?: number; isPinned?: boolean; showTask?(taskId: string): void } = {}) =>
+  <MonitorPanel key={activity.activity.id} activity={activity} position={1} isPinned workers={[]} fontFamily="ui-monospace, monospace" fileLinks={false} showTask={showTask} {...props} />;
 
 const socketsOf = (ptyId: string): FakeWebSocket[] => FakeWebSocket.all.filter((socket) => socket.path === `/ptys/${ptyId}/pty`);
 /** The ptys a socket is open on, in the order they were dialled. */

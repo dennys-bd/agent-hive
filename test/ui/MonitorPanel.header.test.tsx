@@ -24,9 +24,11 @@ const sessions = (activity: Activity, shownKey?: string, onPick: (chip: PanelChi
   return <PanelSessions activity={activity} chips={chips} shown={chips.find((chip) => chip.key === shownKey)} workers={[]} onPick={onPick} />;
 };
 const two = taskOf('I1', { sessions: [{ session: sessionOf(S1), status: 'empty' }, { session: sessionOf(S2), status: 'empty' }], terminals: [terminalOf('T1')] });
+const head = (activity: Activity, workers: Worker[] = [], over: { position?: number; isPinned?: boolean } = {}) =>
+  <PanelHead activity={activity} workers={workers} position={1} isPinned {...over} />;
 
 test('the title row: the workspace, the title whole in its tooltip, the status as a dot and its word (#964)', () => {
-  render(<PanelHead activity={liveTask('I1', 'W1', S1)} workers={[]} />);
+  render(head(liveTask('I1', 'W1', S1)));
   expect(screen.getByTitle('hive')).toBeInTheDocument();
   expect(screen.getByTitle('#1 Task 1')).toHaveTextContent('#1 Task 1');
   expect(screen.getByTitle('trabalhando')).toHaveClass('text-working');
@@ -34,13 +36,13 @@ test('the title row: the workspace, the title whole in its tooltip, the status a
 });
 
 test('a sleeping activity reads dormindo, one with its own word that word, a local activity local (#964)', () => {
-  const { rerender } = render(<PanelHead activity={asleepTask('I1', S1)} workers={[]} />);
+  const { rerender } = render(head(asleepTask('I1', S1)));
   expect(screen.getByText('dormindo')).toBeInTheDocument();
-  rerender(<PanelHead activity={{ ...asleepTask('I1', S1), status: 'working' }} workers={[]} />); // a commands stage: the task works, its session sleeps
+  rerender(head({ ...asleepTask('I1', S1), status: 'working' })); // a commands stage: the task works, its session sleeps
   expect(screen.getByTitle('dormindo')).toHaveClass('text-muted-foreground');
-  rerender(<PanelHead activity={taskOf('I1', { status: 'external', word: { text: 'aguarda CI', title: '2 checks', className: 'text-external', dot: 'bg-external' } })} workers={[]} />);
+  rerender(head(taskOf('I1', { status: 'external', word: { text: 'aguarda CI', title: '2 checks', className: 'text-external', dot: 'bg-external' } })));
   expect(screen.getByTitle('2 checks')).toHaveTextContent('aguarda CI');
-  rerender(<PanelHead activity={localOf({ sleeping: true })} workers={[]} />);
+  rerender(head(localOf({ sleeping: true })));
   expect(screen.getByTitle('local')).toHaveTextContent('local');
 });
 
@@ -48,14 +50,14 @@ test('an API error\'s wait says in its tooltip how long is left (#964)', () => {
   const activity = taskOf('I1', { status: 'backoff' });
   const until = new Date(Date.now() + 5.5 * 60_000).toISOString();
   const worker = { id: 'w1', status: 'backoff', activityId: activity.activity.id, backoff: { until } } as Worker;
-  render(<PanelHead activity={activity} workers={[worker]} />);
+  render(head(activity, [worker]));
   expect(screen.getByTitle('aguardando · 5m')).toHaveTextContent('aguardando');
 });
 
 test('below 270px the word leaves the sight and stays for a screen reader; a word with no dot stays (#964)', () => {
-  const { rerender } = render(<PanelHead activity={liveTask('I1', 'W1', S1)} workers={[]} />);
+  const { rerender } = render(head(liveTask('I1', 'W1', S1)));
   expect(screen.getByText('trabalhando')).toHaveClass('@max-[270px]:sr-only');
-  rerender(<PanelHead activity={taskOf('I1', { status: 'empty', word: { text: 'PR aberto', className: 'text-external' } })} workers={[]} />);
+  rerender(head(taskOf('I1', { status: 'empty', word: { text: 'PR aberto', className: 'text-external' } })));
   expect(screen.getByText('PR aberto')).not.toHaveClass('@max-[270px]:sr-only');
 });
 
@@ -110,4 +112,19 @@ test('the meta: the stage and the time, the time alone outside the flow, the che
   rerender(sessions(localOf()));
   expect(screen.getByText('checkout')).toBeInTheDocument();
   expect(await screen.findByText('checkout · main')).toBeInTheDocument();
+});
+
+test('the position comes first, for the eye alone, with its key in the tooltip up to the ninth (#965)', () => {
+  const { rerender } = render(head(liveTask('I1', 'W1', S1), [], { position: 9 }));
+  expect(screen.getByText('9')).toHaveAttribute('aria-hidden', 'true');
+  expect(screen.getByText('9')).toHaveAttribute('title', 'focar · Alt+9');
+  rerender(head(liveTask('I1', 'W1', S1), [], { position: 10 }));
+  expect(screen.getByText('10')).not.toHaveAttribute('title');
+});
+
+test('only a panel that is not pinned has the pin (#965)', () => {
+  const { rerender } = render(head(liveTask('I1', 'W1', S1)));
+  expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  rerender(head(liveTask('I1', 'W1', S1), [], { isPinned: false }));
+  expect(screen.getByRole('button', { name: 'fixar #1 Task 1 no monitor' })).toHaveAttribute('title', 'fixar no monitor');
 });

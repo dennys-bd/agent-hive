@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import type { ILinkHandler } from '@xterm/xterm';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { focusPanel, readMonitorFocus, setPanelsInView } from '@/lib/monitor-focus';
+import { readMonitorView } from '@/lib/monitor-view';
+import { readView, resetViewState } from '@/lib/view-state';
 import { answer, liveTask, panel, press, S1, S2, setUpPanels, tearDownPanels, typedInto } from './monitor-panel-harness';
 import { FakeTerminal } from './xterm-fakes';
 
@@ -65,4 +67,23 @@ test('a click inside the link confirm, a portal of the panel, neither moves the 
   await user.click(within(dialog).getByText('Abrir link'));
   expect(readMonitorFocus()).toBe(before);
   expect(dialog).toContainElement(document.activeElement as HTMLElement);
+});
+
+test('the head\'s pin pins the activity, kept across a restart, and gives its terminal the keyboard (#965)', async () => {
+  const user = userEvent.setup();
+  setPanelsInView(['I1', 'I2']);
+  render(<>{panel(liveTask('I1', 'W1', S1))}{panel(liveTask('I2', 'W2', S2), { position: 2, isPinned: false })}</>);
+  answer('W2');
+  await user.click(screen.getByRole('button', { name: 'fixar #2 Task 2 no monitor' }));
+  press('x');
+  expect(typedInto('W2')).toEqual(['x']);
+  const stored: unknown = JSON.parse(JSON.stringify(readView('monitor'))); // what the write posts for `monitor`, and GET /view-state answers
+  resetViewState({ monitor: stored });
+  expect(readMonitorView().pins).toEqual([{ activity: 'I2', size: '1x1' }]);
+});
+
+test('a panel says its key to a screen reader, the first nine only (#965)', () => {
+  render(<>{panel(liveTask('I1', 'W1', S1), { position: 9 })}{panel(liveTask('I2', 'W2', S2), { position: 10 })}</>);
+  expect(regionOf(1)).toHaveAttribute('aria-keyshortcuts', 'Alt+9');
+  expect(regionOf(2)).not.toHaveAttribute('aria-keyshortcuts');
 });
