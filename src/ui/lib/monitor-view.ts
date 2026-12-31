@@ -60,12 +60,12 @@ export function withShown(view: MonitorView, activity: string, session: ShownSes
   return isSame ? view : { ...view, shown: { ...view.shown, [activity]: session } };
 }
 
+const isSamePins = (a: readonly MonitorPin[], b: readonly MonitorPin[]): boolean =>
+  a.length === b.length && a.every((pin, i) => pin.activity === b[i].activity && pin.size === b[i].size);
+
 /** The order, the sizes and the columns at once: what arranging the grid ends with. */
-export function withLayout(view: MonitorView, pins: readonly MonitorPin[], columns: MonitorColumns): MonitorView {
-  const isSame = view.columns === columns && view.pins.length === pins.length
-    && pins.every((pin, i) => pin.activity === view.pins[i].activity && pin.size === view.pins[i].size);
-  return isSame ? view : { ...view, pins, columns };
-}
+export const withLayout = (view: MonitorView, pins: readonly MonitorPin[], columns: MonitorColumns): MonitorView =>
+  (view.columns === columns && isSamePins(view.pins, pins) ? view : { ...view, pins, columns });
 
 export function withSection(view: MonitorView, section: MonitorSection, change: Partial<SectionView>): MonitorView {
   const before = view.sections[section];
@@ -164,10 +164,28 @@ export function parseMonitorView(value: unknown): MonitorView {
 // The view state's snapshot is the one copy: the parse is kept by the raw value's identity, so useSyncExternalStore gets a stable object
 let parsed: { raw: unknown; view: MonitorView } = { raw: undefined, view: DEFAULT_MONITOR_VIEW };
 
-export function readMonitorView(): MonitorView {
+/** The view as stored, without organizar's draft (#967). */
+export function readStoredMonitorView(): MonitorView {
   const raw = readView('monitor');
   if (raw !== parsed.raw) parsed = { raw, view: parseMonitorView(raw) };
   return parsed.view;
+}
+
+/** What organizar changes and only concluir keeps (#967). */
+export type MonitorLayout = Pick<MonitorView, 'pins' | 'columns' | 'autoPin'>;
+const layoutOf = ({ pins, columns, autoPin }: MonitorLayout): MonitorLayout => ({ pins, columns, autoPin });
+const isSameLayout = (a: MonitorLayout, b: MonitorLayout): boolean => a.columns === b.columns && a.autoPin === b.autoPin && isSamePins(a.pins, b.pins);
+
+// In memory while the mode is on, laid over the stored view here, where every writer passes: the picker, the sidebar's pin and the × cannot escape it
+let draft: MonitorLayout | undefined;
+// Kept by the pair it was made of, for the same reason as `parsed`
+let laid: { stored: MonitorView; draft: MonitorLayout; view: MonitorView } | undefined;
+
+export function readMonitorView(): MonitorView {
+  const stored = readStoredMonitorView();
+  if (draft === undefined) return stored;
+  if (laid?.stored !== stored || laid.draft !== draft) laid = { stored, draft, view: { ...stored, ...draft } };
+  return laid.view;
 }
 
 const listeners = new Set<() => void>();
@@ -175,14 +193,61 @@ const subscribe = (listener: () => void): (() => void) => {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 };
+const tell = (): void => { for (const listener of listeners) listener(); };
 
-/** Writes what `change` answers and tells every reader; the same view back writes nothing. */
+const isRestSame = (a: MonitorView, b: MonitorView): boolean =>
+  a.filter === b.filter && a.shown === b.shown && a.sections === b.sections && a.collapsedWorkspaces === b.collapsedWorkspaces;
+
+/** Writes what `change` answers and tells every reader; the same view back writes nothing. In organizar the layout goes to the draft and the rest
+ * to the store (#967). */
 export function updateMonitorView(change: (view: MonitorView) => MonitorView): void {
   const before = readMonitorView();
   const next = change(before);
   if (next === before) return;
-  writeView('monitor', next);
-  for (const listener of listeners) listener();
+  if (draft === undefined) writeView('monitor', next);
+  else {
+    if (!isRestSame(next, before)) writeView('monitor', { ...next, ...layoutOf(readStoredMonitorView()) });
+    draft = layoutOf(next);
+  }
+  tell();
 }
 
 export const useMonitorView = (): MonitorView => useSyncExternalStore(subscribe, readMonitorView);
+
+export const readIsOrganizing = (): boolean => draft !== undefined;
+export const useIsOrganizing = (): boolean => useSyncExternalStore(subscribe, readIsOrganizing);
+
+/** organizar (#967): from here the layout changes in a draft. Nothing while it is on. */
+export function startOrganizing(): void {
+  if (draft !== undefined) return;
+  draft = layoutOf(readStoredMonitorView());
+  tell();
+}
+
+/** concluir: the draft is kept, in one write. */
+export function finishOrganizing(): void {
+  if (draft === undefined) return;
+  const kept = draft;
+  const stored = readStoredMonitorView();
+  draft = undefined;
+  if (!isSameLayout(kept, stored)) writeView('monitor', { ...stored, ...kept });
+  tell();
+}
+
+/** esc: the view is what was stored. */
+export function cancelOrganizing(): void {
+  if (draft === undefined) return;
+  draft = undefined;
+  tell();
+}
+
+/** The pins the Hive makes (#967), last. In organizar they go to the store and to the draft, so neither way out loses them. */
+export function pinByItself(keys: readonly string[]): void {
+  const pinned = (view: MonitorView): MonitorView => keys.reduce((next, key) => withPin(next, key), view);
+  const [stored, shown] = [readStoredMonitorView(), readMonitorView()];
+  const [nextStored, nextShown] = [pinned(stored), pinned(shown)];
+  if (nextStored === stored && nextShown === shown) return;
+  if (nextStored !== stored) writeView('monitor', nextStored);
+  if (draft !== undefined) draft = layoutOf(nextShown);
+  tell();
+}

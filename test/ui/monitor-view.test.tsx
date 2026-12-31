@@ -1,8 +1,9 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import {
-  DEFAULT_MONITOR_VIEW, type MonitorView, parseMonitorView, readMonitorView, updateMonitorView, useMonitorView, withAutoPin, withFilter, withLayout,
-  withoutPin, withPin, withSection, withShown, withSize, withWorkspaceOpen,
+  cancelOrganizing, DEFAULT_MONITOR_VIEW, finishOrganizing, type MonitorView, parseMonitorView, pinByItself, readIsOrganizing, readMonitorView,
+  readStoredMonitorView, startOrganizing, updateMonitorView, useIsOrganizing, useMonitorView, withAutoPin, withFilter, withLayout, withoutPin, withPin,
+  withSection, withShown, withSize, withWorkspaceOpen,
 } from '@/lib/monitor-view';
 import { readView, resetViewState, VIEW_WRITE_DELAY_MS } from '@/lib/view-state';
 
@@ -122,4 +123,92 @@ test('a value stored before collapsedWorkspaces keeps its pins; a malformed one 
   const { collapsedWorkspaces: _, ...older } = VIEW;
   expect(parseMonitorView(older)).toEqual({ ...VIEW, collapsedWorkspaces: [] });
   for (const bad of ['site', {}, [''], [7], null]) expect(parseMonitorView({ ...VIEW, collapsedWorkspaces: bad }), JSON.stringify(bad)).toEqual(DEFAULT_MONITOR_VIEW);
+});
+
+// organizar (#967): a draft of the pins, the columns and the switch over the stored view
+function arrange(): MonitorView {
+  updateMonitorView((view) => withSize(view, 'A', '2x2'));
+  updateMonitorView((view) => withPin(view, 'C'));
+  updateMonitorView((view) => withoutPin(view, 'local/hive'));
+  updateMonitorView((view) => withLayout(view, [...view.pins].reverse(), 2));
+  updateMonitorView((view) => withAutoPin(view, false));
+  return { ...VIEW, pins: [{ activity: 'C', size: '1x1' }, { activity: 'A', size: '2x2' }], columns: 2, autoPin: false };
+}
+
+test('in the mode every change of the layout reads back and posts nothing; concluir posts them all at once (#967)', async () => {
+  resetViewState({ monitor: VIEW });
+  startOrganizing();
+  expect(readMonitorView()).toEqual(VIEW);
+  const arranged = arrange();
+  const drafted = readMonitorView();
+  expect(drafted).toEqual(arranged);
+  expect(readMonitorView()).toBe(drafted); // one stable object, or useSyncExternalStore would loop
+  expect(readStoredMonitorView()).toEqual(VIEW);
+  await vi.advanceTimersByTimeAsync(VIEW_WRITE_DELAY_MS);
+  expect(posts()).toEqual([]);
+  finishOrganizing();
+  expect([readIsOrganizing(), readMonitorView()]).toEqual([false, arranged]);
+  await vi.advanceTimersByTimeAsync(VIEW_WRITE_DELAY_MS);
+  expect(posts()).toEqual([['/view-state/monitor', { value: arranged }]]);
+});
+
+test('esc drops the draft whole and posts nothing; concluir with nothing changed posts nothing either (#967)', async () => {
+  resetViewState({ monitor: VIEW });
+  startOrganizing();
+  arrange();
+  cancelOrganizing();
+  expect([readIsOrganizing(), readMonitorView()]).toEqual([false, VIEW]);
+  startOrganizing();
+  updateMonitorView((view) => withSize(view, 'A', '2x2'));
+  updateMonitorView((view) => withSize(view, 'A', '1x1'));
+  finishOrganizing();
+  await vi.advanceTimersByTimeAsync(VIEW_WRITE_DELAY_MS);
+  expect(posts()).toEqual([]);
+});
+
+test('starting again in the mode keeps the draft (#967)', () => {
+  startOrganizing();
+  updateMonitorView((view) => withPin(view, 'A'));
+  startOrganizing();
+  expect(readMonitorView().pins).toEqual([{ activity: 'A', size: '1x1' }]);
+});
+
+test('a session pick and a sidebar section changed in the mode are stored at once, without the draft, and survive esc (#967)', async () => {
+  resetViewState({ monitor: VIEW });
+  startOrganizing();
+  updateMonitorView((view) => withPin(view, 'C'));
+  updateMonitorView((view) => withShown(view, 'B', { ptyId: 'p9' }));
+  updateMonitorView((view) => withSection(view, 'machine', { isOpen: false }));
+  const stored = withSection(withShown(VIEW, 'B', { ptyId: 'p9' }), 'machine', { isOpen: false });
+  expect(readMonitorView()).toEqual(withPin(stored, 'C'));
+  await vi.advanceTimersByTimeAsync(VIEW_WRITE_DELAY_MS);
+  expect(posts()).toEqual([['/view-state/monitor', { value: stored }]]);
+  cancelOrganizing();
+  expect(readMonitorView()).toEqual(stored);
+});
+
+test.each<[string, () => void]>([['esc', cancelOrganizing], ['concluir', finishOrganizing]])('what the Hive pins by itself in the mode survives %s, last (#967)', (_name, leave) => {
+  resetViewState({ monitor: VIEW });
+  startOrganizing();
+  pinByItself(['C', 'A']);
+  const pins = [...VIEW.pins, { activity: 'C', size: '1x1' }];
+  expect([readMonitorView().pins, readStoredMonitorView().pins]).toEqual([pins, pins]);
+  leave();
+  expect(readMonitorView().pins).toEqual(pins);
+});
+
+test('pinByItself with every key pinned posts nothing (#967)', async () => {
+  resetViewState({ monitor: VIEW });
+  pinByItself(['A']);
+  await vi.advanceTimersByTimeAsync(VIEW_WRITE_DELAY_MS);
+  expect(posts()).toEqual([]);
+});
+
+test('a reader hears the mode begin and end (#967)', () => {
+  const { result } = renderHook(() => ({ isOn: useIsOrganizing(), pins: useMonitorView().pins.length }));
+  act(startOrganizing);
+  act(() => updateMonitorView((view) => withPin(view, 'A')));
+  expect(result.current).toEqual({ isOn: true, pins: 1 });
+  act(cancelOrganizing);
+  expect(result.current).toEqual({ isOn: false, pins: 0 });
 });
