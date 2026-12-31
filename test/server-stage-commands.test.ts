@@ -204,6 +204,7 @@ test('a commands stage runs its command in a pty of its own, listed under its ta
   const run = runOn(server);
   assert.ok(run);
   assert.deepEqual(await getJson(`${base}/ptys`), { stops: { groups: [{ title: '#1 from Ready', items: [{ kind: 'stage', name: run.stage }] }], experiments: [] }, ptys: [{ id: run.ptyId, taskId: TASK_ID, status: 'terminal', label: '#1 from Ready' }] });
+  assert.deepEqual(await getJson(`${base}/command-runs`), [], 'a stage\'s run is no command run of the activity (#971)');
   ptys[0].emit('ok\r\n');
   ptys[0].exit(0);
   await waitFor(() => server.getState()?.tasks[0]?.stage === 'review');

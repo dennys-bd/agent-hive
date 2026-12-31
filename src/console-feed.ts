@@ -17,7 +17,7 @@ export interface ConsoleFeed {
   group?: string; // the stage execution this run belongs to (#755): its console tab shows only that group's runs
   onTimeout(): void; // after the timeout line: how this run is stopped
   onData?(data: string): void;
-  onEnd?(exitCode: number): void; // TIMED_OUT_EXIT once its timeout fired
+  onEnd?(exitCode: number, isStopped: boolean): void; // TIMED_OUT_EXIT once its timeout fired; isStopped (#971): the host was asked for the kill, and not by the timeout
 }
 
 /** The run `ptyId` on `channel` (#353, #511): false when the host does not have its pty, which then failed to spawn and begins no run. The
@@ -41,7 +41,7 @@ export function feedConsole({ ptys, consoleStore }: ConsoleFeedDeps, channel: Ch
     clearTimeout(timer);
     const code = timedOut ? TIMED_OUT_EXIT : killed ? 0 : exitCode;
     consoleStore.end(ptyId, code);
-    feed.onEnd?.(code);
+    feed.onEnd?.(code, killed && !timedOut);
   });
   return true;
 }

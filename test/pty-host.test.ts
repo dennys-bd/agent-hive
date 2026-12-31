@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createPtyHost, MODES_OFF, NO_PTY, PTY_SCROLLBACK_BYTES, releasedOnExit } from '../src/pty-host.js';
 import { SLEPT_MAX } from '../src/types.js';
-import { fakePtys } from './fakes.js';
+import { FAKE_PID, fakePtys } from './fakes.js';
 import { tempDir } from './temp-dir.js';
 import { assertMode } from './posix-only.js';
 
@@ -167,6 +167,44 @@ test('a kill that throws leaves no mark: the pty\'s own exit after it still read
   assert.deepEqual(heard, [[1, false]]);
 });
 
+test('killWith hands the pty\'s pid over with the run already marked: an exit while the tree ends is a killed one, and the pty is not killed again (#971)', async () => {
+  const { host, pty } = hosted();
+  const heard: [number, boolean][] = [];
+  host.subscribe('W1', () => {}, (exitCode, killed) => heard.push([exitCode, killed]));
+  const pids: (number | undefined)[] = [];
+  assert.equal(await host.killWith('W1', async (pid) => { pids.push(pid); pty.exit(1); }), true);
+  assert.deepEqual([pids, heard, pty.killed], [[pty.pid], [[1, true]], 0]);
+});
+
+test('killWith kills a pty still live once its tree ended, and an unknown id answers false with no tree to end (#971)', async () => {
+  const { host, pty } = hosted();
+  let killedMeanwhile = -1;
+  assert.equal(await host.killWith('W1', async () => { killedMeanwhile = pty.killed; }), true);
+  assert.deepEqual([killedMeanwhile, pty.killed], [0, 1]);
+  assert.equal(await host.killWith('nope', async () => assert.fail('no tree for an unknown pty')), false);
+});
+
+test('killWith kills the pty even when ending its tree fails, and rejects after that (#971)', async () => {
+  const { host, pty } = hosted();
+  const heard: boolean[] = [];
+  host.subscribe('W1', () => {}, (_exitCode, killed) => heard.push(killed));
+  await assert.rejects(host.killWith('W1', async () => { throw new Error('no answer'); }), /no answer/);
+  assert.equal(pty.killed, 1);
+  pty.exit(1);
+  assert.deepEqual(heard, [true]);
+});
+
+test('killWith leaves alone a new pty that took the id while the old one\'s tree ended (#971)', async () => {
+  const { spawnPty, ptys } = fakePtys();
+  const host = createPtyHost(spawnPty);
+  host.spawn('W1', ['/bin/sh', '-c', 'make'], WORKTREE, ENV);
+  await host.killWith('W1', async () => {
+    ptys[0].exit(0);
+    host.spawn('W1', ['/bin/sh', '-c', 'make'], WORKTREE, ENV);
+  });
+  assert.deepEqual(ptys.map((pty) => pty.killed), [0, 0]);
+});
+
 test('a sleeping run\'s replay ends as not killed, even for a run the host killed: nothing that replays it reads the code as a status (#644)', () => {
   const { host, pty } = agent();
   host.kill('A1');
@@ -178,7 +216,7 @@ test('a sleeping run\'s replay ends as not killed, even for a run the host kille
 
 test('pid answers the pty\'s own process id, undefined for an unknown one (#696)', () => {
   const { host } = hosted();
-  assert.deepEqual([host.pid('W1'), host.pid('nope')], [4000, undefined]);
+  assert.deepEqual([host.pid('W1'), host.pid('nope')], [FAKE_PID, undefined]);
 });
 
 test('a kept terminal\'s exit writes its ring to its log, 0600, and keeps it for its sleeping tab past SLEPT_MAX agent runs (#696)', async (t) => {

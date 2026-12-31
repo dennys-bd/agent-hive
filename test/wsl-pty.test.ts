@@ -9,6 +9,8 @@ import type { AgentRun, McpServer } from '../src/agents/runner.js';
 import { MachineError, type MachineFs, type MachineInfo, type RunInputs, type RunSpec } from '../src/machine.js';
 import { createPtyHost } from '../src/pty-host.js';
 import { ptyCommand } from '../src/spawn.js';
+import type { Exec } from '../src/types.js';
+import { STOP_SCRIPT } from '../src/wsl/distro-stop.js';
 import { createWslPty, type WslPtyDeps, withoutConptyTitle } from '../src/wsl/wsl-pty.js';
 import { fakeMachine, HOST_PATHS } from './fake-machine.js';
 import { fakePtys } from './fakes.js';
@@ -71,8 +73,8 @@ function distroDisk() {
   return { dirs, files, plugin, removed, writes, fs };
 }
 
-function setup(over: Partial<WslPtyDeps> = {}, disk = distroDisk(), facts: Partial<MachineInfo> = {}) {
-  const machine = fakeMachine({ env: {}, fs: disk.fs, info: { platform: 'linux', homedir: DISTRO_HOME, tmpdir: '/tmp', path: '/usr/bin:/bin', ...facts } });
+function setup(over: Partial<WslPtyDeps> = {}, disk = distroDisk(), facts: Partial<MachineInfo> = {}, exec?: Exec) {
+  const machine = fakeMachine({ env: {}, fs: disk.fs, info: { platform: 'linux', homedir: DISTRO_HOME, tmpdir: '/tmp', path: '/usr/bin:/bin', ...facts }, ...(exec === undefined ? {} : { exec }) });
   const fake = fakePtys();
   const deps: WslPtyDeps = {
     command: WSL, distro: DISTRO, machine, ptys: createPtyHost(fake.spawnPty), home: HOME, relayPort: RELAY, secret: SECRET,
@@ -500,4 +502,42 @@ test('a start that fails after its writes leaves no language-server file; a term
   assert.deepEqual([...failed.disk.files.keys()], []);
   const terminal = setup({ lsp: () => assert.fail('a terminal runs no agent') });
   await terminal.pty.spawn({ ptyId: 'T1', slug: 'hive-1-task', workspace: 'acme', cwd: CWD, terminal: true }, HANDLERS).started;
+});
+
+const COMMAND: RunSpec = { ptyId: 'C1', slug: 'hive-1-task', workspace: 'acme', cwd: CWD, terminal: true, run: { command: 'make', env: {}, endTree: true } };
+
+// `spec` started, then stopped: what the distro was asked and the errors reported, the pty killed once either way
+async function stopped(spec: RunSpec, answer: () => Promise<{ stdout: string }>) {
+  const asked: string[][] = [];
+  const errors: string[] = [];
+  const { fake, pty } = setup({}, distroDisk(), {}, async (_file, args) => {
+    if (!args.includes(STOP_SCRIPT)) return { stdout: '' };
+    asked.push(args);
+    return answer();
+  });
+  const handle = pty.spawn(spec, { onExit: () => {}, onError: (message) => { errors.push(message); } });
+  await handle.started;
+  const killing = handle.kill();
+  const [spawned] = fake.ptys;
+  assert.ok(spawned);
+  for (let turns = 0; turns < 100 && spawned.killed === 0; turns += 1) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(spawned.killed, 1);
+  spawned.exit(1);
+  await killing;
+  return { asked, errors };
+}
+
+test('a command\'s kill ends its processes in the distro by the pty id, then the pty (#971)', async () => {
+  assert.deepEqual(await stopped(COMMAND, async () => ({ stdout: '' })), { asked: [['-c', STOP_SCRIPT, 'sh', 'C1']], errors: [] });
+});
+
+test('a stop that fails in the distro is reported by the distro\'s name, and the pty is killed all the same (#971)', async () => {
+  const { errors } = await stopped(COMMAND, async () => { throw new Error('the helper is gone'); });
+  assert.deepEqual(errors, [`processes of the command may still run in ${DISTRO}: the helper is gone`]);
+});
+
+test('an agent run, a plain terminal and a run with no endTree are killed with nothing asked of the distro (#971)', async () => {
+  const { run: _run, ...terminal } = COMMAND;
+  const specs: RunSpec[] = [agentSpec(), terminal, { ...COMMAND, run: { command: 'make', env: {} } }];
+  for (const spec of specs) assert.deepEqual(await stopped(spec, async () => assert.fail('nothing to ask')), { asked: [], errors: [] });
 });
