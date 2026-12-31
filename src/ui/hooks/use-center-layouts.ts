@@ -62,12 +62,12 @@ function viewOf(store: Store, activity: Activity, fallback: boolean): CenterLayo
   return kept ?? (!fallback || main === undefined ? undefined : initialLayout(main)); // a detached window shows only what it was sent (#553)
 }
 
-// A request's tab once it can open (#457): anything but a run at once (a diff, a PR, the console, a file, #717); a run once it is live, a
-// start's (no tab) being the task's stage run
+// A request's tab once it can open (#457): anything but a run at once (a diff, a PR, the console, a file, #717); a run once it is live or
+// asleep, whose tab shows what it left (#968); a start's (no tab) only once the task's stage run is live
 function readyRef(activity: Activity, { tab }: TabRequest): CenterTabRef | undefined {
   if (tab !== undefined && tab.kind !== 'run') return tab;
-  const run = activity.runs.find((r) => (tab === undefined ? r.kind === 'stage' : r.ptyId === tab.ptyId));
-  return run === undefined ? undefined : { kind: 'run', ptyId: run.ptyId };
+  const ptyId = tab === undefined ? activity.runs.find((r) => r.kind === 'stage')?.ptyId : tabRuns(activity).find((id) => id === tab.ptyId);
+  return ptyId === undefined ? undefined : { kind: 'run', ptyId };
 }
 
 const withEntry = (layouts: Record<string, CenterLayout>, id: string, layout: CenterLayout | undefined): Record<string, CenterLayout> => {
