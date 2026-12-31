@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { pluginSource } from '../src/hooks-settings.js';
 import { CHANGELOG_FILE, type Changelog, noteFor, readChangelog } from '../src/plugin-changelog.js';
 import { fakeLog } from './fakes.js';
 import { tempDir } from './temp-dir.js';
@@ -59,4 +60,25 @@ test('readChangelog is silent only on a missing file: another read error logs on
   assert.equal(noisy.lines.length, 1, noisy.lines.join('\n'));
   assert.match(noisy.lines[0] ?? '', /^WARN plugin changelog: changelog\.yaml: /);
   assert.ok(!(noisy.lines[0] ?? '').includes(dir), noisy.lines[0]);
+});
+
+// The text of a shipped item by its id: a skill, else an agent, a template or plain
+async function shippedText(id: string): Promise<string> {
+  const name = id.replace(/^hive:/, '');
+  for (const path of [`skills/${name}/SKILL.md.liquid`, `agents/${name}.md.liquid`, `agents/${name}.md`]) {
+    const file = join(pluginSource(), path);
+    if (await access(file).then(() => true, () => false)) return readFile(file, 'utf8');
+  }
+  return assert.fail(`${id} is no shipped item`);
+}
+
+test('the shipped changelog reads clean, tells of /hive:setup, and names only items and headings that exist (#1412)', async () => {
+  const { log, lines } = fakeLog();
+  const changelog = await readChangelog(pluginSource(), log);
+  assert.deepEqual(lines, []);
+  assert.ok(noteFor(changelog, 'hive:setup', '# /hive:setup', '0.1.0', '0.2.0'), 'an update from 0.1.0 shows the note');
+  for (const [id, notes] of Object.values(changelog).flatMap((items) => Object.entries(items))) {
+    const headings = (await shippedText(id)).split(/\r?\n/);
+    for (const heading of Object.keys(notes)) assert.ok(headings.includes(heading), `${id} has no heading ${heading}`);
+  }
 });
