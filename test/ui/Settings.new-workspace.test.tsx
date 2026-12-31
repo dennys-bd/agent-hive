@@ -69,15 +69,21 @@ test('save waits from the write of the workspace until the page has it, on a pag
   expect(names()).toEqual(['hive2', 'api']);
 });
 
-test('a failed read of the new workspace keeps save held, since a save would remove it (#1400)', async () => {
+test('a failed read of the new workspace keeps save held, since a save would remove it, until trying again reads it (#1400)', async () => {
   const user = userEvent.setup();
-  serve({ ...ANSWERS, 'GET /settings': { status: 500, body: { error: 'boom' } } });
+  const answers: Answers = { ...ANSWERS, 'GET /settings': { status: 500, body: { error: 'boom' } } };
+  serve(answers);
   render(<Settings info={infoWith([HIVE])} onSaved={vi.fn()} />);
   await openSection(user);
   await editFirst(user);
   createApi();
-  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('boom'));
+  await waitFor(() => expect(toast.error).toHaveBeenCalledWith('boom', expect.anything()));
   expect(save()).toBeDisabled();
+  answers['GET /settings'] = ANSWERS['GET /settings'] as Answers[string];
+  const retry = vi.mocked(toast.error).mock.calls[0]?.[1] as unknown as { action: { onClick(): void } } | undefined;
+  act(() => { retry?.action.onClick(); });
+  await waitFor(() => expect(save()).toBeEnabled());
+  expect(names()).toEqual(['hive2', 'api']);
 });
 
 test('a save confirmed while the workspace is being written is not sent (#1400)', async () => {

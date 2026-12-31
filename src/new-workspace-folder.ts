@@ -185,13 +185,21 @@ async function make(deps: NewFolderDeps, spot: Spot, name: string): Promise<Fold
   }
 }
 
+// One folder at a time on each machine: two creations of the same one would both find it empty, and the loser's undo would take the winner's .git
+const making = new Map<MachineId, Promise<unknown>>();
+function inTurn<T>(id: MachineId, job: () => Promise<T>): Promise<T> {
+  const turn = (making.get(id) ?? Promise.resolve()).then(job, job);
+  making.set(id, turn);
+  return turn;
+}
+
 /** Step 1. A stopped distro is refused, never woken; one with no Node is waited for. */
 export async function createFolder(deps: NewFolderDeps, place: NewWorkspacePlace): Promise<FolderAnswer> {
   const { problems, spot } = await locate(deps, place);
   if (spot === undefined || problems.length > 0) return { problems };
   const release = deps.hold?.(spot.id);
   try {
-    return await make(deps, spot, place.name);
+    return await inTurn(spot.id, () => make(deps, spot, place.name));
   } finally {
     release?.();
   }

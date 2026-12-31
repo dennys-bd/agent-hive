@@ -17,7 +17,7 @@ const UNREACHABLE = /Could not resolve host|Failed to connect|Couldn't connect|C
 export interface RemoteCall extends AccountCall { gitlabHosts: readonly string[] }
 export type RemoteTarget = Pick<NewRemote, 'account' | 'owner' | 'repository'>;
 export type RemoteAnswer = { url: string } | { failure: RemoteFailure };
-interface Found { empty_repo?: boolean; ssh_url?: string; ssh_url_to_repo?: string }
+interface Found { private?: boolean; visibility?: string; empty_repo?: boolean; ssh_url?: string; ssh_url_to_repo?: string }
 
 const isGithub = ({ host }: RemoteAccount): boolean => host === GITHUB_HOST;
 const pageOf = ({ account, owner, repository }: RemoteTarget): string => `https://${account.host}/${owner}/${repository}`;
@@ -58,6 +58,8 @@ export async function listOwners(call: RemoteCall, account: RemoteAccount): Prom
   return [personal, ...groups.map(({ full_path: path }) => ({ path, kind: path.includes('/') ? 'subgroup' as const : 'group' as const }))];
 }
 
+const visibilityOf = (isPrivate: boolean): string => (isPrivate ? 'private' : 'public'); // GitLab's words
+
 async function lookUp(call: RemoteCall, target: RemoteTarget): Promise<Found | undefined> {
   const { account, owner, repository } = target;
   try {
@@ -70,8 +72,11 @@ async function lookUp(call: RemoteCall, target: RemoteTarget): Promise<Found | u
 
 export const isTaken = async (call: RemoteCall, target: RemoteTarget): Promise<boolean> => (await lookUp(call, target)) !== undefined;
 
-async function isEmpty(call: RemoteCall, { account, owner, repository }: RemoteTarget, found: Found): Promise<boolean> {
-  if (!isGithub(account)) return found.empty_repo === true;
+// Whether a repository that is there can be the one a lost answer made: empty, and as visible as asked, so a retry that turned to private
+// never pushes to a public one
+async function isOurs(call: RemoteCall, { account, owner, repository, isPrivate }: NewRemote, found: Found): Promise<boolean> {
+  if (!isGithub(account)) return found.empty_repo === true && found.visibility === visibilityOf(isPrivate);
+  if (found.private !== isPrivate) return false;
   return (await api<unknown[]>(call, account, `repos/${owner}/${repository}/branches?per_page=1`)).length === 0;
 }
 
@@ -82,7 +87,7 @@ async function create(call: RemoteCall, { account, owner, repository, isPrivate 
     return;
   }
   const namespace = isOwn ? [] : ['-F', `namespace_id=${(await api<{ id: number }>(call, account, `groups/${encodeURIComponent(owner)}`)).id}`];
-  await api(call, account, 'projects', ['-f', `name=${repository}`, '-f', `path=${repository}`, '-f', `visibility=${isPrivate ? 'private' : 'public'}`, ...namespace]);
+  await api(call, account, 'projects', ['-f', `name=${repository}`, '-f', `path=${repository}`, '-f', `visibility=${visibilityOf(isPrivate)}`, ...namespace]);
 }
 
 // A creation that failed may have worked: the host is asked again, unless it said the account may not
@@ -92,14 +97,14 @@ async function settle(call: RemoteCall, remote: NewRemote, err: unknown): Promis
   const found = await lookUp(call, remote).catch(() => undefined);
   if (found === undefined) return { failure };
   if (failure.code !== 'silent') return { failure: { code: 'taken' } };
-  return (await isEmpty(call, remote, found).catch(() => false)) ? { url: pageOf(remote) } : { failure };
+  return (await isOurs(call, remote, found).catch(() => false)) ? { url: pageOf(remote) } : { failure };
 }
 
-/** Step 3. canAdopt: the last try for this same repository got no answer, so an empty one that is there is that try's. */
+/** Step 3. canAdopt: the last try for this same repository got no answer, so an empty one that is there, as visible as asked, is that try's. */
 export async function createRemote(call: RemoteCall, remote: NewRemote, canAdopt: boolean): Promise<RemoteAnswer> {
   try {
     const found = await lookUp(call, remote);
-    if (found !== undefined) return canAdopt && (await isEmpty(call, remote, found)) ? { url: pageOf(remote) } : { failure: { code: 'taken' } };
+    if (found !== undefined) return canAdopt && (await isOurs(call, remote, found)) ? { url: pageOf(remote) } : { failure: { code: 'taken' } };
   } catch (err) {
     return { failure: failureOf(call, err) };
   }

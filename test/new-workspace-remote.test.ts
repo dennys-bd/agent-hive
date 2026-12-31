@@ -50,7 +50,7 @@ test('the owners: the account itself, then its organizations or groups (#1400)',
 });
 
 test('a repository is taken when it answers and free on a 404; any other failure is thrown (#1400)', async () => {
-  assert.equal(await isTaken(fake({ 'gh api repos/ana/api': { id: 1 } }).call, remoteOf(GITHUB)), true);
+  assert.equal(await isTaken(fake({ 'gh api repos/ana/api': { private: true } }).call, remoteOf(GITHUB)), true);
   assert.equal(await isTaken(fake({ 'gh api repos/ana/api': http(404) }).call, remoteOf(GITHUB)), false);
   await assert.rejects(isTaken(fake({ 'gh api repos/ana/api': http(500) }).call, remoteOf(GITHUB)));
 });
@@ -80,24 +80,26 @@ test('each failure of the creation has its code (#1400)', async () => {
   const empty = { 'gh api repos/ana/api/branches': list() };
   const full = { 'gh api repos/ana/api/branches': list({ name: 'main' }) };
   const done = { url: 'https://github.com/ana/api' };
-  assert.deepEqual(await codeOf({ id: 1 }, {}), { failure: { code: 'taken' } });
+  assert.deepEqual(await codeOf({ private: true }, {}), { failure: { code: 'taken' } });
   for (const status of [401, 403, 404]) assert.deepEqual(await codeOf(http(404), http(status)), { failure: { code: 'permission' } });
-  assert.deepEqual(await codeOf([http(404), { id: 1 }], http(422)), { failure: { code: 'taken' } });
+  assert.deepEqual(await codeOf([http(404), { private: true }], http(422)), { failure: { code: 'taken' } });
   assert.deepEqual(await codeOf(http(404), http(422, `bad ${TOKEN} name`)), { failure: { code: 'refused', words: 'gh: bad *** name (HTTP 422)' } });
   assert.deepEqual(await codeOf(http(404), lost()), { failure: { code: 'silent' } });
-  assert.deepEqual(await codeOf([http(404), { id: 1 }], lost(), empty), done, 'created by the request that lost its answer');
-  assert.deepEqual(await codeOf([http(404), { id: 1 }], lost(), full), { failure: { code: 'silent' } });
-  assert.deepEqual(await codeOf([http(404), { id: 1 }], http(502), empty), done, 'a gateway that failed after the host created it');
+  assert.deepEqual(await codeOf([http(404), { private: true }], lost(), empty), done, 'created by the request that lost its answer');
+  assert.deepEqual(await codeOf([http(404), { private: true }], lost(), full), { failure: { code: 'silent' } });
+  assert.deepEqual(await codeOf([http(404), { private: true }], http(502), empty), done, 'a gateway that failed after the host created it');
   assert.deepEqual(await codeOf(http(404), http(503)), { failure: { code: 'silent' } });
-  assert.deepEqual(await codeOf({ id: 1 }, {}, empty, true), done);
-  assert.deepEqual(await codeOf({ id: 1 }, {}, full, true), { failure: { code: 'taken' } });
+  assert.deepEqual(await codeOf({ private: true }, {}, empty, true), done);
+  assert.deepEqual(await codeOf({ private: true }, {}, full, true), { failure: { code: 'taken' } });
+  assert.deepEqual(await codeOf({ private: false }, {}, empty, true), { failure: { code: 'taken' } }, 'a public one is never adopted as the private one asked for');
   assert.deepEqual(await codeOf(lost(), {}), { failure: { code: 'silent' } });
 });
 
 test('GitLab adopts by empty_repo (#1400)', async () => {
   const at = (project: Reply): Promise<unknown> => createRemote(fake({ 'glab api projects/ana%2Fapi': project }).call, remoteOf(GITLAB), true);
-  assert.deepEqual(await at({ empty_repo: true }), { url: 'https://git.example.com/ana/api' });
-  assert.deepEqual(await at({ empty_repo: false }), { failure: { code: 'taken' } });
+  assert.deepEqual(await at({ empty_repo: true, visibility: 'private' }), { url: 'https://git.example.com/ana/api' });
+  assert.deepEqual(await at({ empty_repo: false, visibility: 'private' }), { failure: { code: 'taken' } });
+  assert.deepEqual(await at({ empty_repo: true, visibility: 'public' }), { failure: { code: 'taken' } });
 });
 
 const pushOf = (replies: Record<string, Reply | Reply[]>): Fake => fake({ 'git -C /w remote get-url': new Error('no origin'), 'git -C /w': '', ...replies });

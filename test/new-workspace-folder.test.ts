@@ -121,3 +121,12 @@ test('each place problem is told as the rule says it (#1400)', async (t) => {
   assert.deepEqual(await problemOf('~bob/dev', async () => WSL), [{ code: 'place', problem: { code: 'bad_folder' } }]);
   assert.deepEqual(await problemOf('\\\\wsl.localhost\\Fedora\\home', async () => WSL), [{ code: 'place', problem: { code: 'unknown_distro', distro: 'Fedora', installed: ['Ubuntu'] } }]);
 });
+
+test('two creations of one folder at once: one is whole and the other is refused (#1400)', async (t) => {
+  const { deps, parent, git } = await kit(t);
+  const place = { name: 'api', parent };
+  const answers = await Promise.all([createFolder(deps, place), createFolder(deps, place)]);
+  assert.deepEqual(answers.filter((answer) => 'path' in answer), [{ path: join(parent, 'api'), machine: 'local' }]);
+  assert.deepEqual(answers.flatMap(codes), ['not_empty']);
+  assert.equal(await git('-C', join(parent, 'api'), 'log', '--format=%s'), 'Initial commit');
+});

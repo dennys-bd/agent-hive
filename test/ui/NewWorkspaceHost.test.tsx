@@ -57,7 +57,7 @@ test('closed while it creates, it goes on and the toast opens the workspace (#14
   await waitFor(() => expect(toast.success).toHaveBeenCalled());
   expect(onOpen).not.toHaveBeenCalled();
   (vi.mocked(toast.success).mock.calls[0]?.[1] as ToastData | undefined)?.action?.onClick();
-  expect(onOpen).toHaveBeenCalledWith('api', true);
+  expect(onOpen).toHaveBeenCalledWith('api');
 });
 
 test('the end\'s toast says where the workspace is, and after closing leads to both pages (#1400)', async () => {
@@ -71,13 +71,31 @@ test('the end\'s toast says where the workspace is, and after closing leads to b
   expect([data?.action?.label, data?.cancel?.label]).toEqual([t('newWorkspace.toast.open'), t('newWorkspace.toast.openHost', { host: 'GitHub' })]);
 });
 
-test('Settings with something unsaved stays, and the toast offers the workspace (#1400)', async () => {
+test('Settings with something unsaved stays, and the toast\'s open asks before it drops the edits (#1400)', async () => {
+  const user = userEvent.setup();
   serve(OK);
   onOpen.mockImplementation((_name, isForced) => isForced === true);
   mount();
   start();
   await waitFor(() => expect(toast.success).toHaveBeenCalled());
   expect((vi.mocked(toast.success).mock.calls[0]?.[1] as ToastData | undefined)?.action?.label).toBe(t('newWorkspace.toast.open'));
+  act(() => { (vi.mocked(toast.success).mock.calls[0]?.[1] as ToastData | undefined)?.action?.onClick(); });
+  expect(screen.getByRole('alertdialog')).toHaveTextContent(t('settings.discard.message'));
+  expect(onOpen).not.toHaveBeenCalledWith('api', true);
+  await user.click(screen.getByRole('button', { name: new RegExp(`^${t('settings.discard.confirm')}`) }));
+  expect(onOpen).toHaveBeenCalledWith('api', true);
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+});
+
+test('a retry reads the accounts of the machine step 1 used, not of the one the form guessed (#1400)', async () => {
+  const { asked } = serve({
+    ...OK, 'POST /new-workspace/folder': { body: { path: '/home/u/api', machine: 'wsl:Ubuntu' } }, 'POST /new-workspace/remote': refused({ code: 'taken' }),
+    'GET /new-workspace/accounts?machine=wsl%3AUbuntu': { body: { accounts: [ACCOUNT], missing: [], unread: [] } },
+  });
+  mount();
+  start(REMOTE);
+  await waitFor(() => expect(asked).toContain('GET /new-workspace/accounts?machine=wsl%3AUbuntu'));
+  expect(asked).not.toContain('GET /new-workspace/accounts?machine=local');
 });
 
 test('a refused remote keeps its fields to edit, and trying again finishes it (#1400)', async () => {

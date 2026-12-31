@@ -76,14 +76,15 @@ export function StepsDialog({ creation, form, onClose, onOpenAccounts }: { creat
   const id = useId();
   const isFailed = creation.phase === 'failed';
   const isRemoteOpen = isFailed && creation.at === 'remote';
-  const remote = useNewRemote({ initial: isRemoteOpen ? form.remote : undefined, name: form.name, machine: form.machine, isRetry: true });
+  const machine = creation.place?.machine ?? form.machine; // where step 1 put it: a /home/… sent as local lands on the default distro
+  const remote = useNewRemote({ initial: isRemoteOpen ? form.remote : undefined, name: form.name, machine, isRetry: true });
   const note: MessageKey = !isFailed ? 'newWorkspace.background' : creation.at === 'workspace' ? 'newWorkspace.saveFailed.closeNote' : 'newWorkspace.closeNote';
   return (
     <DialogBase open title={t('newWorkspace.title')} primaryKey="mod" cancelLabel={t(leaveKey(creation))} primary={primaryOf(creation, remote)} onOpenChange={(open) => { if (!open) onClose(); }}>
       <div className="-mx-1 flex max-h-[65vh] min-w-0 flex-col gap-4 overflow-y-auto px-1">
         <Steps creation={creation} form={form} />
         {isFailed && <p role="alert" className="text-[13px] [overflow-wrap:anywhere]">{reasonOf(creation, form)}</p>}
-        {isRemoteOpen && <RemoteFields id={id} form={remote} machine={form.machine} onOpenAccounts={onOpenAccounts} />}
+        {isRemoteOpen && <RemoteFields id={id} form={remote} machine={machine} onOpenAccounts={onOpenAccounts} />}
         <p className="text-muted-foreground text-xs">{t(note)}</p>
       </div>
     </DialogBase>
