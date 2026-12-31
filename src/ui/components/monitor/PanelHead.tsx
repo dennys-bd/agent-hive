@@ -21,8 +21,9 @@ import { backoffLabel } from '@/lib/usage';
 /** position: from 1, the grid's order. */
 interface PanelHeadProps { activity: Activity; workers: Worker[]; position: number; isPinned: boolean; isExpanded: boolean; size: PanelSize; actions: PanelActions }
 
-// The sidebar's own word for a task that waits (#1313), then dormindo, then the status. A wait after an API error says how long is left (#805)
-function wordOf(activity: Activity, workers: Worker[]): StateWord {
+/** The sidebar's own word for a task that waits (#1313), then dormindo, then the status. A wait after an API error says how long is left (#805).
+ * detalhes says it too (#968). */
+export function wordOf(activity: Activity, workers: Worker[]): StateWord {
   if (activity.kind === 'task' && activity.word !== undefined) return activity.word;
   if (activity.sleeping) return { text: t('session.sleeping'), className: STATUS_TEXT.empty, dot: STATUS_DOT.empty }; // a commands stage may work meanwhile
   const status = panelStatus(activity);

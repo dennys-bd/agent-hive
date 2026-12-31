@@ -15,7 +15,7 @@ import { fixedKeyAt, isMac } from '@/lib/shortcut-bindings';
 import { STATUS_BORDER, type TaskState } from '@/lib/status';
 
 /** position: from 1, the grid's order, which its key goes by. The rest is what the slot hands every panel. */
-export interface MonitorPanelProps extends Omit<MonitorSlotProps, 'isShown' | 'activities' | 'sideTab'> { activity: Activity; position: number; isPinned: boolean; size: PanelSize; isExpanded: boolean }
+export interface MonitorPanelProps extends Omit<MonitorSlotProps, 'isShown' | 'activities' | 'sideTab' | 'isSideOpen'> { activity: Activity; position: number; isPinned: boolean; size: PanelSize; isExpanded: boolean }
 
 // Working and sleeping are the rest state: a border on each would leave none to notice
 const BORDERED: readonly TaskState[] = ['waiting', 'approval', 'external', 'backoff'];

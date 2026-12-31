@@ -117,8 +117,11 @@ export function effectiveBindings(shortcuts: Shortcuts, isMac: boolean): Binding
 
 // Two keys meet when one can fire where the other acts (#585): the same scope, or either one global. The flow's keys act only with the flow
 // shown and an activity's only with one shown, so Alt+1–9 can be both. The files tree sits inside the activities view, so its keys meet the
-// activities' too (#818), never the flow's. A markdown editor sits in the activities and in the plugins view, so its keys meet both
-const NESTED_SCOPES: readonly (readonly [ShortcutScope, ShortcutScope])[] = [['files', 'activities'], ['markdown', 'activities'], ['markdown', 'plugins']];
+// activities' too (#818), never the flow's. A markdown editor sits in the activities and in the plugins view, so its keys meet both. The
+// monitor's right sidebar holds the files tree and busca (#968)
+const NESTED_SCOPES: readonly (readonly [ShortcutScope, ShortcutScope])[] = [
+  ['files', 'activities'], ['markdown', 'activities'], ['markdown', 'plugins'], ['files', 'monitor'], ['search', 'monitor'],
+];
 const isNested = (a: ShortcutScope, b: ShortcutScope): boolean => NESTED_SCOPES.some(([inner, outer]) => (a === inner && b === outer) || (a === outer && b === inner));
 const scopesMeet = (a: ShortcutScope, b: ShortcutScope): boolean => a === b || a === 'global' || b === 'global' || isNested(a, b);
 
@@ -126,7 +129,11 @@ interface Held { binding: string; scope: ShortcutScope; id?: OperationId }
 
 // #225: a global key that does nothing inside a dialog leaves its binding to the dialog's own keys
 const yieldsTo = (a: Held, b: Held): boolean => b.scope === 'dialogs' && a.id !== undefined && YIELDS_TO_DIALOGS.includes(a.id);
-const meet = (a: Held, b: Held): boolean => a.binding === b.binding && scopesMeet(a.scope, b.scope) && !yieldsTo(a, b) && !yieldsTo(b, a);
+// #968: two rows of the activities that open busca in the monitor too
+const ALSO_IN_MONITOR: readonly OperationId[] = ['searchInFiles', 'replaceInFiles'];
+const meetsInMonitor = (a: Held, b: Held): boolean => b.scope === 'monitor' && a.id !== undefined && ALSO_IN_MONITOR.includes(a.id);
+const canMeet = (a: Held, b: Held): boolean => scopesMeet(a.scope, b.scope) || meetsInMonitor(a, b) || meetsInMonitor(b, a);
+const meet = (a: Held, b: Held): boolean => a.binding === b.binding && canMeet(a, b) && !yieldsTo(a, b) && !yieldsTo(b, a);
 
 // Every fixed key that is a binding, canonical. A bare letter or Escape is none, so no shortcut can take it anyway
 function fixedHeld(isMac: boolean): (Held & { fixed: FixedShortcut })[] {

@@ -162,6 +162,15 @@ test('the monitor\'s filters are Alt+1 to Alt+3 on macOS and unbound off it, whe
   assert.throws(() => parseShortcuts({ monitorPinned: 'Alt+1' }, OTHER), /Alt\+1/); // focusPanel's own key there
 });
 
+test('a monitor key meets the files tree\'s, busca\'s and the two that open busca, which act there too, and no other key of the activities (#968)', () => {
+  assert.deepEqual(collisions({ monitorPinned: 'CmdOrCtrl+Backspace' }, MAC), [['treeDelete', 'monitorPinned']]);
+  assert.deepEqual(collisions({ monitorPinned: 'CmdOrCtrl+Alt+W' }, MAC), [['searchWholeWord', 'monitorPinned']]);
+  assert.deepEqual(collisions({ monitorPinned: 'CmdOrCtrl+Shift+H' }, OTHER), [['replaceInFiles', 'monitorPinned']]);
+  assert.deepEqual(collisions({ searchInFiles: 'CmdOrCtrl+Enter' }, MAC), [['searchInFiles', 'monitorOpen']]);
+  assert.deepEqual(collisions({ monitorPinned: 'CmdOrCtrl+K' }, MAC), [], 'clear acts only with an activity shown');
+  assert.throws(() => parseShortcuts({ monitorPinned: 'CmdOrCtrl+Shift+F' }, MAC), { message: 'hive.config.json: "shortcuts.searchInFiles" and "shortcuts.monitorPinned" are both CmdOrCtrl+Shift+F' });
+});
+
 test('findInTerminal is Cmd+F on macOS and F3 elsewhere; Ctrl+Shift+F off macOS and ⌘⇧F on it are searchInFiles, ⌘⇧H / Ctrl+Shift+H replaceInFiles (#12, #868)', () => {
   assert.deepEqual(pair('findInTerminal'), ['CmdOrCtrl+F', 'F3']);
   assert.deepEqual([pair('searchInFiles'), pair('replaceInFiles')], [['CmdOrCtrl+Shift+F', 'CmdOrCtrl+Shift+F'], ['CmdOrCtrl+Shift+H', 'CmdOrCtrl+Shift+H']]);

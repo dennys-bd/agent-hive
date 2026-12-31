@@ -265,11 +265,12 @@ test('in benchmark every pane is disabled at .35, unavailable in benchmark, and 
   expect(buttons()[0]).toHaveAttribute('title', 'arquivos · indisponível em plugins');
 });
 
-test('in the monitor every pane is disabled, unavailable in monitor, and variáveis is not rendered (#963)', () => {
-  render(header(shellOf({ center: 'monitor', panes: { active: undefined, enabled: { files: false, search: false, details: false, variables: false }, pick: vi.fn() } })));
+test('in the monitor the panes are named plainly, the active one pressed, and variáveis is not rendered (#968)', () => {
+  render(header(shellOf({ center: 'monitor', panes: { active: 'search', enabled: { files: true, search: true, details: true, variables: false }, pick: vi.fn() } })));
   const buttons = within(column('right') as HTMLElement).getAllByRole('button');
-  expect(buttons.map((b) => b.getAttribute('title'))).toEqual(['arquivos · indisponível em monitor', 'detalhes · indisponível em monitor', 'busca · indisponível em monitor']);
-  for (const button of buttons) expect(button).toBeDisabled();
+  expect(buttons.map((b) => b.getAttribute('title'))).toEqual(['arquivos', 'detalhes', 'busca']);
+  expect(buttons.map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'true']);
+  for (const button of buttons) expect(button).toBeEnabled();
 });
 
 test('on Windows the header carries data-window-overlay="columns", so index.css clears the caption buttons in its last column and its borders stay on the panes\'; not on macOS (#648)', () => {

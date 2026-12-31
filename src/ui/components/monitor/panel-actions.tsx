@@ -5,6 +5,7 @@ import type { OperationId } from '../../../types';
 import { useConfirmLoss } from '@/components/AgentLossConfirm';
 import { sleepTerminal } from '@/components/close-tab-notice';
 import type { MonitorSlotProps } from '@/components/monitor/monitor-dock';
+import { openInActivities } from '@/components/monitor/open-in-activities';
 import { useSleep } from '@/components/sleep-notice';
 import { continueSession, continueSleeping, wakeTerminal } from '@/components/sleeping-run';
 import { type Activity, activityKey } from '@/lib/activities';
@@ -127,7 +128,7 @@ export function usePanelActions(args: PanelActionArgs): PanelActions {
   };
   const actions: PanelActions = {
     ...waking,
-    open: () => { if (chip?.ptyId === undefined) openActivity(key); else openRun(key, chip.ptyId); }, // a kept session whose run is gone has no tab
+    open: () => openInActivities(activity, { openActivity, openRun }),
     toggleExpand: () => toggleExpand(key),
     ...(live === undefined || chip === undefined ? {} : { sleep: () => sleep(live, chip.shown) }),
     dialog: loss.dialog,

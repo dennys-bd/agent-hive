@@ -41,7 +41,8 @@ test('the key fills the grid with the focused panel; every socket stays, and a h
   expect(attached()).toEqual(['W1', 'W2', 'W3']);
   expect(sizesOf('W2')).toHaveLength(sizes);
   const cell = screen.getByRole('region', { name: '#1 Task 1' }).parentElement!;
-  expect(cell.parentElement!.style.gridTemplateColumns).toBe('repeat(1, minmax(0, 1fr))');
+  expect(cell.parentElement!.style.gridTemplateColumns).toBe('repeat(1, minmax(300px, 1fr))'); // the lone column's minimum (#968)
+  expect(cell.parentElement!).toHaveClass('overflow-x-auto');
   toggle();
   expect(inSight()).toEqual(ALL);
 });

@@ -14,10 +14,10 @@ import { focusPanel, readMonitorFocus } from '@/lib/monitor-focus';
 import { FILTER_SHORTCUTS, type MonitorFilter, updateMonitorView, withFilter } from '@/lib/monitor-view';
 
 /** What every slot of the monitor gets (#963), so a leaf fills its slot without touching the wiring. sideTab: the right sidebar's picked tab,
- * which MainDock holds. workers to approvalBar: what a MonitorPanel needs beyond its activity (#964, #966). The rest of the state is in
+ * which MainDock holds; isSideOpen: whether that sidebar shows (#968). workers to approvalBar: what a MonitorPanel needs beyond its activity (#964, #966). The rest of the state is in
  * monitor-view.ts and monitor-focus.ts. */
 export interface MonitorSlotProps {
-  isShown: boolean; activities: readonly Activity[]; sideTab: SideTab;
+  isShown: boolean; activities: readonly Activity[]; sideTab: SideTab; isSideOpen: boolean;
   workers: Worker[]; fontFamily: string; fileLinks: boolean; showTask(taskId: string): void;
   openActivity(key: string): void; // the activities view on this activity
   openRun(key: string, ptyId: string): void; // on this run's tab, or its detached window

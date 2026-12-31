@@ -361,7 +361,7 @@ export function MainDock(props: MainDockProps) {
     id: 'automation', title: t('dock.automation'), ownHeader: true, body: <FlowShownContext.Provider value={isFlow}>{automation(open)}</FlowShownContext.Provider>,
   }];
   const benchmark = useBenchmarkDock({ isShown: selection.center === 'benchmark', experiments: props.experiments ?? NO_EXPERIMENTS, workspaces, activate, rateLimits: props.rateLimits, slots: { openFlowSettings: props.openFlowSettings } }); // #461: the fifth view
-  const monitor = useMonitorDock({ isShown: selection.center === 'monitor', activities, sideTab, workers, fontFamily, fileLinks, showTask: showFlow, openActivity: open, openRun: openRunHere, ops: layouts, approvalBar: props.approvalBar }); // #963: the third view
+  const monitor = useMonitorDock({ isShown: selection.center === 'monitor', activities, sideTab, isSideOpen: shown[detailSide] === 'detail', workers, fontFamily, fileLinks, showTask: showFlow, openActivity: open, openRun: openRunHere, ops: layouts, approvalBar: props.approvalBar }); // #963: the third view
   const viewRight = selection.center === 'monitor' ? monitor.right : selection.center === 'plugins' ? plugins.right : selection.center === 'benchmark' ? benchmark.right : undefined;
   const panels: DockPanel[] = [
     // First in the list, as in PANELS: the tab a shared side opens on (#457, #746)
@@ -373,7 +373,7 @@ export function MainDock(props: MainDockProps) {
   // #220: the rail's dot reads every workspace, as the window shows them all; the map opens through ⌘/'s own listener (search.openShortcuts is Settings › atalhos)
   const hasWaiting = hasHeader && pendingSessions({ tasks, workers, activityRecords: activityRecords ?? NO_RECORDS }).length > 0;
   const shell = useHeaderShell({ center: selection.center, current, layout: frameLayout, isRightHidden, bar, sideTab, setSideTab, activateTab, close });
-  useSearchSide({ isOn: selection.center === 'activities' && current !== undefined, sideTab, setSideTab, activate, size: frameLayout.sizes.right, isShown: shown[detailSide] === 'detail', resize: dock.resize }); // ⌘⇧F, ⌘⇧H (#868)
+  useSearchSide({ isOn: selection.center === 'monitor' || (selection.center === 'activities' && current !== undefined), sideTab, setSideTab, activate, size: frameLayout.sizes.right, isShown: shown[detailSide] === 'detail', resize: dock.resize }); // ⌘⇧F, ⌘⇧H (#868), in the monitor too (#968)
   const content = (
     <>
       {header?.(shell)}

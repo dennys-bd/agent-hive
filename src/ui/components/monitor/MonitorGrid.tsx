@@ -6,7 +6,7 @@ import { MonitorPanel } from '@/components/monitor/MonitorPanel';
 import type { Activity } from '@/lib/activities';
 import { focusPanel, isDomFocusOnNothing, readMonitorFocus, setPanelsInView, useMonitorFocus } from '@/lib/monitor-focus';
 import {
-  columnsFor, GAP, type GridPanel, isBelow, matchingPanels, MAX_SHARED_ROWS, type PackedGrid, packPanels, pinnedCounts, ROW_HEIGHT, settleOrder, SIDE_PADDING,
+  columnsFor, GAP, type GridPanel, isBelow, matchingPanels, MAX_SHARED_ROWS, MIN_PANEL, type PackedGrid, packPanels, pinnedCounts, ROW_HEIGHT, settleOrder, SIDE_PADDING,
 } from '@/lib/monitor-grid';
 import { type MonitorFilter, type MonitorView, useMonitorView } from '@/lib/monitor-view';
 
@@ -80,7 +80,7 @@ function useFocusedInSight(scroller: RefObject<HTMLDivElement | null>, keys: rea
   }, [scroller, keysRequest, at]);
 }
 
-interface PanelsProps extends Omit<MonitorSlotProps, 'isShown' | 'activities' | 'sideTab'> { panels: readonly GridPanel[]; cells: PackedGrid['cells']; expanded?: string }
+interface PanelsProps extends Omit<MonitorSlotProps, 'isShown' | 'activities' | 'sideTab' | 'isSideOpen'> { panels: readonly GridPanel[]; cells: PackedGrid['cells']; expanded?: string }
 
 // Keyed by activity, never by filter: a panel two filters show keeps its terminal. The expanded one (#966) hides the others and unmounts none, or each
 // ⌃N would connect and replay a terminal again. `hidden` takes the place of `grid`: together the later class in the sheet would win
@@ -96,13 +96,16 @@ const Panels = ({ panels, cells, expanded, ...rest }: PanelsProps) => panels.map
   );
 });
 
+// columnsFor drops a column before a panel goes under MIN_PANEL, so only a lone one can be short of room (#968). More of them take no minimum: the
+// measured width is rounded, and a fraction of a pixel would show a scrollbar
+const trackOf = (columns: number): string => (columns === 1 ? `minmax(${MIN_PANEL}px, 1fr)` : 'minmax(0, 1fr)');
 const gridStyle = (columns: number, rows: number) => ({
-  gap: GAP, padding: `${GAP}px ${SIDE_PADDING}px`, gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+  gap: GAP, padding: `${GAP}px ${SIDE_PADDING}px`, gridTemplateColumns: `repeat(${columns}, ${trackOf(columns)})`,
   gridTemplateRows: `repeat(${rows}, ${rows > MAX_SHARED_ROWS ? `${ROW_HEIGHT}px` : 'minmax(0, 1fr)'})`,
 });
 
 // Mounted only while the monitor shows, so coming back settles the order again
-function ShownGrid({ activities, ...slot }: Omit<MonitorSlotProps, 'isShown' | 'sideTab'>) {
+function ShownGrid({ activities, ...slot }: Omit<MonitorSlotProps, 'isShown' | 'sideTab' | 'isSideOpen'>) {
   const view = useMonitorView();
   const panels = useSettledPanels(activities, view);
   const scroller = useRef<HTMLDivElement>(null);
@@ -116,6 +119,7 @@ function ShownGrid({ activities, ...slot }: Omit<MonitorSlotProps, 'isShown' | '
   const expanded = isExpanded ? keys.find((key) => key === focused) : undefined;
   const columns = columnsFor(box?.width ?? 0, view.columns);
   const { cells, rows } = packPanels(panels.map(({ size }) => size), columns);
+  const isLone = columns === 1 || expanded !== undefined; // an expanded panel is the grid's one column
   const isWhole = box === undefined || expanded !== undefined; // nothing is out of sight behind an expanded panel (#966)
   const below = new Set(isWhole ? [] : keys.filter((_, i) => isBelow(cells[i], { rows, scrollTop: box.scrollTop, height: box.height })));
   return (
@@ -123,7 +127,7 @@ function ShownGrid({ activities, ...slot }: Omit<MonitorSlotProps, 'isShown' | '
       <MonitorBar counts={pinnedCounts(activities, view, below)} />
       <div
         ref={scroller} style={isEmpty ? undefined : expanded === undefined ? gridStyle(columns, rows) : gridStyle(1, 1)}
-        className={`min-h-0 flex-1 overflow-y-auto overflow-x-hidden ${isEmpty ? 'flex items-center justify-center' : 'grid'}`}
+        className={`min-h-0 flex-1 overflow-y-auto ${isLone && !isEmpty ? 'overflow-x-auto' : 'overflow-x-hidden'} ${isEmpty ? 'flex items-center justify-center' : 'grid'}`}
       >
         {isEmpty && <MonitorEmpty filter={view.filter} activities={activities} onPicked={onPicked} />}
         {/* a first draw at the wrong column count would post a wrong size to every pty */}
@@ -135,6 +139,6 @@ function ShownGrid({ activities, ...slot }: Omit<MonitorSlotProps, 'isShown' | '
 
 /** The monitor's centre (#963): mounted under every view, drawing nothing while hidden; the focus store's list stays as it was. Shown, the bar and
  * the filter's panels in their grid, or its empty state (#965). */
-export function MonitorGrid({ isShown, sideTab: _sideTab, ...slot }: MonitorSlotProps) {
+export function MonitorGrid({ isShown, sideTab: _sideTab, isSideOpen: _isSideOpen, ...slot }: MonitorSlotProps) {
   return isShown ? <ShownGrid {...slot} /> : null;
 }
