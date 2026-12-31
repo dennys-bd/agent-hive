@@ -3353,6 +3353,7 @@ const en = {
   'monitor.pinActivity': 'pin activity', // #965
   'monitor.picker.search': 'search activity',
   'monitor.picker.none': 'no activity to pin',
+  'monitor.autoPin': 'pin what needs you by itself', // #967
   'monitor.side.from': 'from the focused panel', // #968
   'monitor.side.fromName': 'from the focused panel · {name}',
   'monitor.side.none': 'no focused panel',
@@ -8045,6 +8046,7 @@ const pt: Record<MessageKey, string> = {
   'monitor.pinActivity': 'fixar atividade', // #965
   'monitor.picker.search': 'buscar atividade',
   'monitor.picker.none': 'nenhuma atividade para fixar',
+  'monitor.autoPin': 'fixar sozinho o que precisa de você', // #967
   'monitor.side.from': 'do painel em foco', // #968
   'monitor.side.fromName': 'do painel em foco · {name}',
   'monitor.side.none': 'nenhum painel em foco',

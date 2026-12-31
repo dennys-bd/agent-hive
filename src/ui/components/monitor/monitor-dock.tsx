@@ -6,6 +6,7 @@ import { MonitorGrid } from '@/components/monitor/MonitorGrid';
 import { MonitorSide } from '@/components/monitor/MonitorSide';
 import { MonitorSidebar } from '@/components/monitor/MonitorSidebar';
 import { acceptsMonitorKey } from '@/components/monitor/panel-actions';
+import { useAutoPin } from '@/hooks/use-auto-pin';
 import type { CenterOps } from '@/hooks/use-center-layouts';
 import { t } from '@/i18n';
 import type { Activity, TaskActivity } from '@/lib/activities';
@@ -36,7 +37,8 @@ const showFilter = (filter: MonitorFilter): void => updateMonitorView((view) => 
 /** The monitor in the dock (#963), beside MainDock, which is at its line limit: the left column's panel, the right body while the view is shown,
  * and the centre, always mounted so its terminals can outlive a switch of view. */
 export function useMonitorDock(props: MonitorSlotProps): MonitorDock {
-  const { isShown } = props;
+  const { isShown, activities } = props;
+  useAutoPin(activities);
   // Here and not in the header's bar, which a benchmark run's Hive does not mount
   useEffect(() => (isShown ? onFixedKey('focusPanel', focusAt, acceptsMonitorKey) : undefined), [isShown]);
   // Not refused in a text field: xterm's input is one (#965)
