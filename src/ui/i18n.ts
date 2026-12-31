@@ -1884,7 +1884,7 @@ const en = {
   'settings.error.taskRuleEmpty': 'source {source}: rule {n} sets no property',
   'settings.error.taskPropsNoWorkspace': 'source {source}: choose the default workspace or add a rule that sets workspace',
   'settings.workspaces': 'workspaces',
-  'settings.workspaces.add': '+ workspace',
+  'settings.workspaces.addFolder': 'add folder',
   'settings.workspaces.card': 'workspace {n}', // #511: an unnamed workspace card's name
   'settings.workspaces.choose': 'choose…',
   'settings.workspaces.name': 'name',
@@ -6512,7 +6512,7 @@ const pt: Record<MessageKey, string> = {
   'settings.error.taskRuleEmpty': 'source {source}: a regra {n} não define nenhuma propriedade',
   'settings.error.taskPropsNoWorkspace': 'source {source}: escolha o workspace padrão ou crie uma regra que defina workspace',
   'settings.workspaces': 'workspaces',
-  'settings.workspaces.add': '+ workspace',
+  'settings.workspaces.addFolder': 'adicionar pasta',
   'settings.workspaces.card': 'workspace {n}',
   'settings.workspaces.choose': 'escolher…',
   'settings.workspaces.name': 'nome',

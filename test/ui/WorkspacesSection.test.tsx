@@ -195,7 +195,7 @@ test('each workspace is a card with name, folder, setup + timeout per step, the 
   expect(env.getByRole('button', { name: t('settings.env.add') })).toBeInTheDocument();
   const remove = hive.getByRole('button', { name: t('settings.workspaces.remove', { n: 1 }) });
   expect(remove).toBeEnabled();
-  await user.click(screen.getByRole('button', { name: t('settings.workspaces.add') }));
+  await user.click(screen.getByRole('button', { name: t('settings.workspaces.addFolder') }));
   expect(screen.getByLabelText(`${t('settings.workspaces.name')} 3`)).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: t('settings.workspaces.remove', { n: 3 }) }));
   await user.click(screen.getByRole('button', { name: t('settings.workspaces.remove', { n: 2 }) }));
@@ -206,7 +206,7 @@ test('+ workspace sits on the heading row, before the first workspace card', asy
   const user = userEvent.setup();
   render(<Settings info={info} onSaved={vi.fn()} />);
   await open(user, 'workspaces');
-  const add = screen.getByRole('button', { name: t('settings.workspaces.add') });
+  const add = screen.getByRole('button', { name: t('settings.workspaces.addFolder') });
   const heading = screen.getByRole('heading', { level: 1, name: t('settings.section.workspaces') });
   expect(heading.closest('header')).toContainElement(add);
   expect(add.compareDocumentPosition(screen.getByRole('region', { name: 'hive' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -314,7 +314,7 @@ test('+ workspace gives the new card the first preset no other row uses (#78)', 
   const user = userEvent.setup();
   render(<Settings info={info} onSaved={vi.fn()} />);
   await open(user, 'workspaces');
-  await user.click(screen.getByRole('button', { name: t('settings.workspaces.add') }));
+  await user.click(screen.getByRole('button', { name: t('settings.workspaces.addFolder') }));
   await user.click(card(t('settings.workspaces.card', { n: 3 })).getByRole('button', { name: t('settings.workspaces.colorLabel') }));
   expect(selectedColor()).toBe(0); // hive's is custom, web's is PRESETS[1]
 });

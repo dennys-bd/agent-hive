@@ -172,7 +172,7 @@ export function App() {
       <MergeToastHost state={state} openTask={openTask} />
       <CopyToastHost state={state} />
       <NewWorkspaceHost
-        workspaces={info.config?.comb.workspaces ?? []} onOpen={openWorkspace} onAddFolder={() => openSettings({ section: 'workspaces' })} onOpenAccounts={() => openSettings({ section: 'execution' })}
+        workspaces={info.config?.comb.workspaces ?? []} onOpen={openWorkspace} onAddFolder={(folder) => openSettings({ section: 'workspaces', folder })} onOpenAccounts={() => openSettings({ section: 'execution' })}
         onSaved={() => { if (!settingsOpen) reload().catch((err: Error) => { toast.error(err.message); }); }}
       />
       <ReportHost />

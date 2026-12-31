@@ -11,6 +11,7 @@ import { type MessageKey, t } from '../i18n.js';
 import { type ClickupDraft, clickupDraft, clickupProblem, EMPTY_CLICKUP, nestedProblem } from './settings-clickup.js';
 import { EMPTY_JIRA, type JiraDraft, jiraDraft, jiraProblem } from './settings-jira.js';
 import { endDraft, endFrom } from './settings-end.js';
+import type { SettingsView } from './settings-sections.js';
 import { type EditorDraft, editorDraft, editorFrom, editorProblem } from './settings-format.js';
 import { type NestedRepoDraft, nestedPaths } from './settings-nested.js';
 import { nextWorkspaceColor } from '../../workspace-color.js';
@@ -92,12 +93,15 @@ export interface SettingsProblem { section: SettingsSection; message: string; tr
 
 const DEFAULT_OWNER = '@me';
 export const emptyWorkspace = (rows: readonly { color: string }[] = []): WorkspaceDraft => ({ id: crypto.randomUUID(), name: '', savedName: '', path: '', env: [], setup: '', setupTimeout: '', teardown: '', teardownTimeout: '', fork: null, baseBranch: '', memoryCap: String(MEMORY_CAP_DEFAULT), color: nextWorkspaceColor(rows), nestedRepos: [], notNestedRepos: [], benchmarkPrIn: BENCHMARK_PR_IN_NEW, machine: LOCAL_MACHINE });
-const workspaceDraft = (p: Workspace): WorkspaceDraft => ({
+export const workspaceDraft = (p: Workspace): WorkspaceDraft => ({
   ...emptyWorkspace(), name: p.name, savedName: p.name, path: p.path, env: envRows(p.env),
   setup: p.setup ?? '', setupTimeout: p.setupTimeout ?? '', teardown: p.teardown ?? '', teardownTimeout: p.teardownTimeout ?? '',
   fork: p.fork, baseBranch: p.baseBranch ?? '', memoryCap: String(p.memoryCap), color: p.color, benchmarkPrIn: p.benchmarkPrIn, machine: p.machine,
   nestedRepos: p.nestedRepos.map((path) => ({ id: crypto.randomUUID(), path })), notNestedRepos: p.notNestedRepos,
 });
+/** #1400: the draft with a folder the user asked to add as it is: a row like the ones "add folder" makes, not saved yet. */
+export const withFolder = (draft: SettingsDraft, folder: SettingsView['folder']): SettingsDraft =>
+  (folder === undefined ? draft : { ...draft, workspaces: [...draft.workspaces, { ...emptyWorkspace(draft.workspaces), ...folder }] });
 // A first setup's one row: the folder the Hive started in, named after it (#202, #179), else empty. As if typed (#1327): a proposed WSL UNC
 // folder is one to place, not a switch turned off.
 const proposedRow = (path?: string): WorkspaceDraft => (path === undefined ? emptyWorkspace() : edited({ ...emptyWorkspace(), name: workspaceNameFor(path) }, path));

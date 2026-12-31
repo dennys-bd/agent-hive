@@ -407,7 +407,7 @@ test('the workspaces list opens the general tab with the saved rows, or one name
   await open(user, 'workspaces');
   expect(screen.getByLabelText(`${t('settings.workspaces.name')} 1`)).toHaveValue('hive');
   expect(screen.getByRole('button', { name: t('settings.workspaces.remove', { n: 1 }) })).toBeDisabled();
-  await user.click(screen.getByRole('button', { name: t('settings.workspaces.add') }));
+  await user.click(screen.getByRole('button', { name: t('settings.workspaces.addFolder') }));
   await user.type(screen.getByLabelText(`${t('settings.workspaces.name')} 2`), 'hive');
   await user.type(screen.getByLabelText(`${t('settings.workspaces.path')} 2`), '/site');
   fetchMock.mockClear();
@@ -439,7 +439,7 @@ test('each workspace row has its worktree setup and timeout per step: the saved 
   await user.type(script, '{Enter}RUN pnpm install');
   await user.clear(timeout);
   await user.type(timeout, '7m');
-  await user.click(screen.getByRole('button', { name: t('settings.workspaces.add') }));
+  await user.click(screen.getByRole('button', { name: t('settings.workspaces.addFolder') }));
   await user.type(screen.getByLabelText(`${t('settings.workspaces.name')} 2`), 'site');
   await user.type(screen.getByLabelText(`${t('settings.workspaces.path')} 2`), '/site');
   fetchMock.mockClear();
@@ -499,7 +499,7 @@ test('Choose… shows only inside the viewer, one per row, and fills that row\'s
   await user.click(screen.getByRole('button', { name: t('settings.workspaces.choose') }));
   await waitFor(() => expect(chooseFolder).toHaveBeenCalledTimes(1));
   expect(screen.getByLabelText(`${t('settings.workspaces.path')} 1`)).toHaveValue('/repo');
-  await user.click(screen.getByRole('button', { name: t('settings.workspaces.add') }));
+  await user.click(screen.getByRole('button', { name: t('settings.workspaces.addFolder') }));
   await user.click(screen.getAllByRole('button', { name: t('settings.workspaces.choose') })[1]);
   await waitFor(() => expect(screen.getByLabelText(`${t('settings.workspaces.path')} 2`)).toHaveValue('/picked/repo'));
   expect(screen.getByLabelText(`${t('settings.workspaces.name')} 2`)).toHaveValue('repo');
