@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { DiffScope } from '../../types';
 import type { Selection } from '@/components/DetailPanel';
-import { type Activity, activityKey } from '@/lib/activities';
+import { type Activity, activityKey, localKey } from '@/lib/activities';
 import { type CenterTabRef, consoleRef } from '@/lib/center-layout';
 import type { Dock } from '@/hooks/use-dock';
 import { isView, type PanelId, type ViewId } from '@/lib/dock-layout';
+import { clearAskedWorkspace, useAskedWorkspace } from '@/lib/open-workspace';
 
 /** What the center should open once its run is there (#457, #458): a tab of the activity's layout, or with no tab a started task's stage
  * run. A new object on every request, so opening a tab already in the layout shows it again. */
@@ -90,6 +91,12 @@ export function useActivity(activities: Activity[], onSelect: (selection: Select
     show(key);
   }, [show]);
   const open = useCallback((key: string) => openWith(key), [openWith]);
+  const asked = useAskedWorkspace(); // #1400: a workspace just created, opened once the state lists it
+  useEffect(() => {
+    if (asked === undefined || !locals.split('\n').includes(localKey(asked))) return;
+    clearAskedWorkspace();
+    open(localKey(asked));
+  }, [asked, locals, open]);
   const openRun = useCallback((key: string, ptyId: string) => openWith(key, { tab: { kind: 'run', ptyId } }), [openWith]);
   const openDiff = useCallback((taskId: string, scope: DiffScope, checkpoint?: number) => openWith(taskId, { tab: { kind: 'diff', scope, ...(checkpoint === undefined ? {} : { checkpoint }) } }), [openWith]);
   const openFile = useCallback((key: string, path: string, kind: FileTabKind = 'file') => openWith(key, { tab: { kind, path } }), [openWith]);

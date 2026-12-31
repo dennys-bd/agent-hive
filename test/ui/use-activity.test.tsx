@@ -2,9 +2,12 @@ import { act, renderHook } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 import { useActivity } from '@/hooks/use-activity';
 import { useDock } from '@/hooks/use-dock';
+import type { Activity } from '@/lib/activities';
 import { DEFAULT_DOCK_LAYOUT, inEveryView } from '@/lib/dock-layout';
+import { askForWorkspace } from '@/lib/open-workspace';
 import { resetViewState } from '@/lib/view-state';
 import type { SidebarsPerView } from '../../src/types';
+import { localPairOf } from '../fixtures/work';
 
 const PER_VIEW: SidebarsPerView = { left: true, right: true, rightTab: true };
 const SHARED: SidebarsPerView = { left: false, right: false, rightTab: false };
@@ -58,4 +61,19 @@ test("benchmark is a view as the others: its tab sets the center and the dock's 
   expect([result.current.selection.center, result.current.dock.view]).toEqual(['benchmark', 'benchmark']);
   expect(result.current.dock.layout.open.left).toBe(false);
   expect(result.current.dock.active).toEqual({ left: 'benchmark' });
+});
+
+test('an asked workspace opens on its local activity once it is listed, and only once (#1400)', () => {
+  const local = (workspace: string): Activity => ({ kind: 'local', ...localPairOf(workspace), workspace, runs: [], sessions: [], kept: [] });
+  const { result, rerender } = renderHook(({ list }: { list: Activity[] }) => {
+    const dock = useDock(SHARED);
+    return { dock, selection: useActivity(list, vi.fn(), dock) };
+  }, { initialProps: { list: [local('hive')] } });
+  act(() => { result.current.selection.activateTab('automation'); askForWorkspace('api'); });
+  expect(result.current.selection.current).toBeUndefined();
+  rerender({ list: [local('hive'), local('api')] });
+  expect([result.current.selection.center, result.current.selection.current?.activity.workspace]).toEqual(['activities', 'api']);
+  act(() => { result.current.selection.pick('local/hive'); });
+  rerender({ list: [local('hive'), local('api')] });
+  expect(result.current.selection.current?.activity.workspace).toBe('hive');
 });
