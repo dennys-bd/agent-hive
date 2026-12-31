@@ -43,14 +43,14 @@ function propose(config: Config, workspace: string, sent: object[], id: string =
 
 type Answer = [status: number, body: Record<string, unknown>];
 // onCheck: runs at each git call, as something that happens while the checks run. activation: fails before or after the live config changes
-interface Options { onCheck?(store: ProposalStore): Promise<unknown>; failWrite?: boolean; activation?: 'before' | 'after'; markApplied?: ProposalStore['markApplied'] }
+interface Options { onCheck?(store: ProposalStore): Promise<unknown>; failWrite?: boolean; activation?: 'before' | 'after'; markApplied?: ProposalStore['markApplied']; beforeDiscard?(store: ProposalStore): Promise<unknown> }
 interface Rig {
   home: string; config: Config; store: ProposalStore; lines: string[]; written: Config[]; notified: string[]; current(): Config;
   get(path: string): Promise<Answer>; post(path: string, body: unknown): Promise<Answer>;
 }
 
 // The routes alone over a real store; every folder is its own git top level
-async function serve(t: TestContext, { onCheck, failWrite = false, activation, markApplied }: Options = {}): Promise<Rig> {
+async function serve(t: TestContext, { onCheck, failWrite = false, activation, markApplied, beforeDiscard }: Options = {}): Promise<Rig> {
   const config = configWith();
   let current = config;
   const [written, notified]: [Config[], string[]] = [[], []];
@@ -61,7 +61,7 @@ async function serve(t: TestContext, { onCheck, failWrite = false, activation, m
   const app = express().use(express.json());
   registerProposalRoutes(app, {
     requireLive: () => ({ state: initialState(0), runtime: { config: current } }), machineFor: () => machine, isStopped: async () => false, hive: [], log,
-    proposals: { ...store, ...(markApplied === undefined ? {} : { markApplied }) },
+    proposals: { ...store, ...(markApplied === undefined ? {} : { markApplied }), discard: async (workspace, id) => { await beforeDiscard?.(store); return store.discard(workspace, id); } },
     queueSave: (save) => save(),
     writeConfig: async (next) => {
       if (failWrite) throw new TypeError('hidden/path');
@@ -158,6 +158,14 @@ test('a proposal saved while the checks run makes the apply stale: nothing is wr
   const [status, answer] = await post('app/proposal/apply', { id: 'p1', items: ['i1'] });
   assert.deepEqual([status, answer.code], [409, 'stale_proposal']);
   assert.deepEqual([written, await store.read('app')], [[], { proposal: next }]);
+});
+
+test('a proposal saved between a discard\'s check and its write is kept, and the discard is stale (#1408)', async (t) => {
+  const next = propose(configWith(), 'app', [TEARDOWN], 'p2');
+  const { config, store, post } = await serve(t, { beforeDiscard: (held) => held.save('app', next) });
+  await store.save('app', propose(config, 'app', [SETUP]));
+  const [status, answer] = await post('app/proposal/discard', { id: 'p1' });
+  assert.deepEqual([status, answer.code, await store.read('app')], [409, 'stale_proposal', { proposal: next }]);
 });
 
 test('a file that cannot be written is no refusal: no item is named and none is marked (#1408)', async (t) => {
