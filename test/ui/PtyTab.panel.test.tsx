@@ -58,6 +58,15 @@ test('without the DOM focus the cursor is solid in the focused panel, hollow in 
   expect([takeKeys.mock.calls.length, hasKeys()]).toEqual([0, false]);
 });
 
+test('in a panel the cursor shows before the terminal ever had the focus: it is asked for before any output; outside one nothing is written (#964)', () => {
+  const { unmount } = render(view({ isFocused: false }));
+  expect(FakeTerminal.all[0].written).toEqual(['\x1b[?47l']);
+  unmount();
+  resetFakes();
+  render(<PtyTab tab={STAGE} label="#1 Task 1 · etapa" active fileLinks={false} fontFamily="ui-monospace, monospace" onExit={onExit} />);
+  expect(FakeTerminal.all[0].written).toEqual([]);
+});
+
 test('outside a panel a shown tab takes the DOM focus by itself, its idle cursor hollow (#964)', () => {
   render(<PtyTab tab={STAGE} label="#1 Task 1 · etapa" active fileLinks={false} fontFamily="ui-monospace, monospace" onExit={onExit} />);
   expect([hasKeys(), cursor()]).toEqual([true, 'outline']);

@@ -25,14 +25,14 @@ function bodyOf(chip: PanelChip | undefined, tabs: readonly MovedTab[] | undefin
 }
 
 const Note = ({ children }: { children: ReactNode }) => (
-  <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-3 text-center text-muted-foreground text-xs leading-4">{children}</div>
+  <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-3 text-center text-xs leading-4">{children}</div>
 );
 
 // Why it is gone (its tab closed, or past the last sleeping runs kept) the page cannot tell; a terminal holds no conversation to come back
 const NoOutput = ({ hasConversation = false }: { hasConversation?: boolean }) => (
   <Note>
     <p>{t('monitor.panel.noOutput')}</p>
-    {hasConversation && <p>{t('monitor.panel.noOutputWhy')}</p>}
+    {hasConversation && <p className="text-muted-foreground">{t('monitor.panel.noOutputWhy')}</p>}
   </Note>
 );
 
@@ -58,7 +58,7 @@ function PanelRun({ activity, body, panel, fontFamily, fileLinks }: TerminalProp
   if (body.isAsleep && isSilent) return <NoOutput hasConversation={body.run.kind !== 'terminal'} />;
   const tab = activityRunTab(activity, { ...body.run, ptyId: body.ptyId }); // a captured session's pty is its terminal's, not its run's
   return (
-    <div className="flex min-h-0 flex-1 flex-col px-1.5 py-1">
+    <div className="flex min-h-0 flex-1 flex-col bg-background px-1.5 py-1">
       <PtyTab
         tab={tab} activityId={activity.activity.id} label={tabLabel(tab)} active fileLinks={fileLinks} fontFamily={fontFamily}
         onExit={onExit} isAsleep={body.isAsleep} panel={panel}
@@ -87,7 +87,7 @@ export function PanelTerminal({ activity, chip, fontFamily, fileLinks, showTask 
     if (keysRequest > 0 && holdsKeys && isFocused && grant()) (button.current ?? box.current)?.focus();
   }, [keysRequest, holdsKeys, isFocused, grant]);
   return (
-    <div ref={box} tabIndex={holdsKeys ? -1 : undefined} className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-b-[7px] bg-background outline-none">
+    <div ref={box} tabIndex={holdsKeys ? -1 : undefined} className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-b-[7px] outline-none">
       {body.kind === 'none' && <NoOutput />}
       {body.kind === 'noOutput' && <NoOutput hasConversation />}
       {body.kind === 'detached' && <DetachedNote activityKey={key} ptyId={body.ptyId} button={button} />}

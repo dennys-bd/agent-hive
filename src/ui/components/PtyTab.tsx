@@ -52,6 +52,10 @@ export function fitOnResize(view: FitView, postSize: () => void): ResizeObserver
 // A sleeping run's pane (#672), as the user's design draws it: the transcript at .45, its colours grey too
 const SLEEPING_OPACITY = 0.45;
 
+// xterm draws no cursor until its first DOM focus or a change of screen buffer, so a panel never focused would have none (#964). Leaving the
+// alternate screen a new terminal is not in changes nothing else
+const INIT_CURSOR = '\x1b[?47l';
+
 // The cursor without the DOM focus: none on a run that ended (#672), solid in the monitor's focused panel, whose keyboard may be in a sidebar (#964)
 type IdleCursor = 'none' | 'block' | 'outline';
 function idleCursor(isAsleep: boolean, panel: PanelKeys | undefined): IdleCursor {
@@ -112,6 +116,7 @@ export function PtyTab({ tab, activityId, label, active, focused = true, fileLin
   const open = useRef<OpenTerminal | undefined>(undefined);
   const font = useRef(fontFamily); // the latest font (#376), read when the terminal is created: a font change alone never recreates it
   const asleep = useRef(isAsleep); // read when the terminal is created, as the font is (#672)
+  const isInPanel = panel !== undefined;
   const cursor = idleCursor(isAsleep, panel);
   const latestCursor = useRef(cursor); // read when the terminal is created too (#964)
   const [pendingUrl, setPendingUrl] = useState<string>(); // an untrusted http(s) link the user clicked (#404)
@@ -136,6 +141,7 @@ export function PtyTab({ tab, activityId, label, active, focused = true, fileLin
     xterm.loadAddon(fit);
     const search = loadSearch(xterm);
     xterm.open(element);
+    if (isInPanel) xterm.write(INIT_CURSOR);
     setFindTarget({ term: xterm, search });
     terminalPaste(xterm, () => window.hive?.clipboardFiles() ?? Promise.resolve([])); // #843: after open, which gives it its element; outside the viewer, the text
     const { disconnect, postSize } = connectPty(xterm, ptyId, (hasOutput) => onExit(ptyId, hasOutput)); // before the first fit, so its grid reaches the pty
@@ -157,11 +163,10 @@ export function PtyTab({ tab, activityId, label, active, focused = true, fileLin
       xterm.dispose();
       open.current = undefined;
     };
-  }, [ptyId, fileKey, refLinks, fileLinks, onExit, taskRefs, files, onFind, setFindTarget]);
+  }, [ptyId, fileKey, refLinks, fileLinks, onExit, taskRefs, files, onFind, setFindTarget, isInPanel]);
   // The tab the user turns to (#808): fitted and its grid posted at once, past the resize debounce, so its pty follows the view in front;
   // the host drops a grid the pty already has. A mount already active and focused posts here too. A panel's terminal takes no focus by itself
   // (usePanelKeys), and its first shown fit posts its grid
-  const isInPanel = panel !== undefined;
   useEffect(() => {
     const current = open.current;
     if (isInPanel || !active || !focused || isAsleep || current === undefined) return;
