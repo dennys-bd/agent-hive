@@ -31,16 +31,16 @@ function configWith(app: Partial<Workspace> = {}, off: OptionalTool[] = []): Con
 }
 const withoutApp = (config: Config): Config => ({ ...config, comb: { ...config.comb, workspaces: config.comb.workspaces.filter((w) => w.name !== 'app') } });
 
-interface Options { worker?: Worker; header?: string; config?: Config; isGoneBySave?: boolean }
+interface Options { worker?: Worker; header?: string; config?: Config; isGoneBySave?: boolean; whileRead?: (config: Config) => Config }
 interface Rig { client: Client; store: ProposalStore; records: RecordInput[]; config(): Config; drop(): void }
 
-async function rig(t: TestContext, { worker = STAGE, header = 'p1', config: first = configWith(), isGoneBySave = false }: Options = {}): Promise<Rig> {
+async function rig(t: TestContext, { worker = STAGE, header = 'p1', config: first = configWith(), isGoneBySave = false, whileRead }: Options = {}): Promise<Rig> {
   let config = first;
   const drop = (): void => { config = withoutApp(config); };
   const state: State = withLocal(withWork({ ...initialState(1), workspaces: ['app', 'site'], tasks: [TASK], workers: [worker] }, ITEM_ID), 'app');
   const store = createProposalStore({ home: await tempDir(t, 'home-'), log: fakeLog().log, isLive: (name) => config.comb.workspaces.some((w) => w.name === name), notify: () => undefined });
   const { facts, records } = fakeFacts();
-  const proposals: McpDeps['proposals'] = { read: store.read, save: async (name, proposal) => { if (isGoneBySave) drop(); return store.save(name, proposal); } };
+  const proposals: McpDeps['proposals'] = { read: async (name) => { if (whileRead) config = whileRead(config); return store.read(name); }, save: async (name, proposal) => { if (isGoneBySave) drop(); return store.save(name, proposal); } };
   const deps = { live: () => ({ state, config, sources: new Map() }), facts, proposals, hiveVariables: [] } as unknown as McpDeps; // what the two tools read
   const server = new McpServer({ name: 'hive', version: '0.0.0' });
   registerOptionalTools(server, deps, header, config.mcp.off, false);
@@ -134,6 +134,13 @@ test('a workspace that leaves while the proposal is saved is refused, never answ
   const { client, store } = await rig(t, { isGoneBySave: true });
   assert.deepEqual(await propose(client, SETUP), { text: UNKNOWN_WORKER_MESSAGE, isError: true });
   assert.deepEqual(await store.read('app'), {});
+});
+
+test('hive_settings answers the config as it is after the file was read, and refuses when the workspace left meanwhile (#1407)', async (t) => {
+  const changed = await rig(t, { config: configWith({ setup: 'RUN old' }), whileRead: () => configWith({ setup: 'RUN new' }) });
+  assert.equal((JSON.parse((await call(changed.client, 'hive_settings')).text) as { setup?: string }).setup, 'RUN new');
+  const left = await rig(t, { whileRead: withoutApp });
+  assert.deepEqual(await call(left.client, 'hive_settings'), { text: UNKNOWN_WORKER_MESSAGE, isError: true });
 });
 
 test('tools/list shows the shape of an item, and lacks a tool turned off (#1407)', async (t) => {
