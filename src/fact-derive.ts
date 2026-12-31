@@ -174,7 +174,7 @@ function runEnds(prev: State, next: State, event: HiveEvent, now: number): Recor
 }
 
 // A terminal the user opened that left the state, a task's or a workspace's: a human working beside the runs. The boot drops every terminal,
-// dead with the Hive: none written then. A terminal is no stage run: its activity and task only
+// dead with the Hive: none written then. A terminal is no stage run: its activity and task only. A typed line (#972) is never written: it may hold a secret
 function terminalEnds(prev: State, next: State, event: HiveEvent, now: number): RecordInput[] {
   if (event.type === 'boot') return [];
   const kept = new Set(next.terminals.map((t) => t.terminalId));

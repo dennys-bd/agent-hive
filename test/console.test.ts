@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CHANNEL_KINDS, CHARS_PER_LINE, checkChannel, commandChannel, crlf, formatChannel, lspChannel, commandLine, createConsoleStore, failLine, okLine, runHeader, runLabel, orphanTeardownRunId, teardownRunId, stageChannel } from '../src/console.js';
+import { CHANNEL_KINDS, CHARS_PER_LINE, checkChannel, commandChannel, crlf, formatChannel, lspChannel, commandLine, createConsoleStore, failLine, okLine, runHeader, runLabel, orphanTeardownRunId, teardownRunId, stageChannel, lineChannel } from '../src/console.js';
 
 const TEST = commandChannel('hive', 'test');
 const DEV = commandChannel('site', 'dev');
@@ -200,4 +200,9 @@ test('history(id, group) returns only that group\'s finished and live runs, with
 test('checkChannel keys a command-line checker by workspace and id, kind check; CHANNEL_KINDS lists it (#782)', () => {
   assert.deepEqual(checkChannel('hive', 'mypy'), { id: 'check:hive:mypy', kind: 'check', label: 'hive · mypy' });
   assert.ok(CHANNEL_KINDS.includes('check'));
+});
+
+test('a workspace\'s typed lines share one channel, whose id no command\'s can be, whatever its name (#972)', () => {
+  assert.deepEqual(lineChannel('hive'), { id: 'line:hive', kind: 'command', label: 'hive · >_' });
+  for (const name of ['line', 'line:hive', '>_', ':']) assert.notEqual(commandChannel('hive', name).id, lineChannel('hive').id);
 });

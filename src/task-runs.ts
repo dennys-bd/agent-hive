@@ -1,5 +1,5 @@
 import { ranAgent } from './agents.js';
-import { activityOf, keptTerminalsIn, localActivityId, recordOf } from './activities.js';
+import { activityOf, keptTerminalsIn, localActivityId, recordOf, isPlainTerminal } from './activities.js';
 import { stageRunLaunch, withLaunch } from './launch-pick.js';
 import { localSessionsOf } from './local-sessions.js';
 import { canOpenSession, inAction, taskId, stageOf, inFlow, isBlocked, onSource, resolveWorkspace, sessionsOf, terminalsOf, workersOf, worktreeSessions, type WorkersState } from './tasks.js';
@@ -233,7 +233,8 @@ function workerRun(activity: Activity | undefined, worker: Worker, sessions: Ses
  * several, sleeping ones included (#696), so a terminal keeps its number while another sleeps. Derived, not stored: a forgotten one renumbers
  * the rest. */
 export function terminalLabel(terminal: Terminal, plain: Terminal[]): string {
-  if (terminal.command !== undefined) return terminal.command;
+  const run = terminal.command ?? terminal.line; // #972: a typed line has no name but itself
+  if (run !== undefined) return run;
   return plain.length > 1 ? `${TERMINAL} ${plain.findIndex((t) => t.terminalId === terminal.terminalId) + 1}` : TERMINAL;
 }
 
@@ -254,7 +255,7 @@ export function liveRuns(task: Task, state: Pick<State, 'workers' | 'terminals' 
   const activity = activityOf(state, taskId(task));
   const plain = activity === undefined ? [] : keptTerminalsIn(state.terminals, activity.id); // #696: numbered among the kept ones
   const terminals = own
-    .filter((t) => commands || t.command === undefined)
+    .filter((t) => commands || isPlainTerminal(t))
     .map((t) => terminalRun(state, t, plain));
   const sessions = sessionsOf(state, taskId(task));
   return [...workersOf(state, task).flatMap((w) => workerRun(activity, w, sessions, state.stages)), ...terminals];

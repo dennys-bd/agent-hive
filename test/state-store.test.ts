@@ -1009,3 +1009,12 @@ test('a task\'s priority survives a save and a load; a saved 0, fraction or text
   await writeFile(join(dir, 'state.json'), JSON.stringify({ ...initialState(1), tasks: [0, 1.5, 'high', null].map((priority) => ({ ...task, priority })) }));
   assert.deepEqual((await loadState(dir)).tasks, [task, task, task, task]);
 });
+
+test('a typed run is never written: the file holds neither its line nor its terminal, and the plain one beside it stays (#972)', async (t) => {
+  const dir = await tempDir(t, '');
+  const plain = { terminalId: uuid(1), activityId: OWNER, startedAt: '2026-12-30T10:00:00.000Z', cwd: '/repo' };
+  const typed = { ...plain, terminalId: uuid(2), line: 'TOKEN=marker-972 pnpm lint' };
+  await saveState(dir, { ...initialState(1), ...owned, terminals: [plain, typed] });
+  const text = await readFile(join(dir, 'state.json'), 'utf8');
+  assert.deepEqual([text.includes('marker-972'), text.includes(typed.terminalId), text.includes(plain.terminalId)], [false, false, true]);
+});

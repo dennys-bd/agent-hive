@@ -3,7 +3,7 @@ import { AGENTS, liveDefaultAgent } from './agents.js';
 import { withoutHold } from './approval.js';
 import { withLaunch } from './launch-pick.js';
 import { pendingEnd, withoutPending } from './handoff.js';
-import { activityOf, activityOfWorker, ensureLocal, localActivityId, recordTaskId, slugOf, taskOfActivity, taskOfWorker, withActivity, withLocalActivities } from './activities.js';
+import { activityOf, activityOfWorker, ensureLocal, localActivityId, recordTaskId, slugOf, taskOfActivity, taskOfWorker, withActivity, withLocalActivities, isPlainTerminal } from './activities.js';
 import { forgetFailedSession, markFreeRun, runSessionId, sessionBaseline, touchFreeSession, forgetSession, withResult } from './record-kit.js';
 import { canOpenSession, inAction, inFlow, sessionsOf, taskId, runningFirst, stageOf, continuable } from './tasks.js';
 import { forgetTerminals, slept, terminalSlug } from './terminal-runs.js';
@@ -58,7 +58,7 @@ export function stop(state: State, ptyId: string, close?: CloseAction, cause?: S
   if (staged) return haltCommands(state, staged.id); // #755: a commands stage's pty: killed, no verdict; a cause or a close means nothing to it
   const terminal = state.terminals.find((t) => t.terminalId === ptyId && t.asleep === undefined);
   // #696: a plain terminal sleeps, its cwd read first; a command's run (#300) ends, and leaves on its exit
-  if (terminal) return { state, effects: [terminal.command === undefined ? { type: 'readCwd', terminalId: ptyId } : { type: 'kill', slug: terminalSlug(state, terminal), ptyId }] };
+  if (terminal) return { state, effects: [isPlainTerminal(terminal) ? { type: 'readCwd', terminalId: ptyId } : { type: 'kill', slug: terminalSlug(state, terminal), ptyId }] };
   const worker = liveWorker(state, ptyId);
   if (!worker) return none(state);
   // #696: a captured session's claude runs in a terminal's pty: killed by its run's MCP config path, the terminal stays; no sleep cause, it has no tab
@@ -84,7 +84,7 @@ export function stop(state: State, ptyId: string, close?: CloseAction, cause?: S
 export function exit(state: State, ptyId: string, end = Date.now()): Reduced {
   if (state.cleanStop) return none(state);
   const terminal = state.terminals.find((t) => t.terminalId === ptyId);
-  if (terminal?.command !== undefined) return none({ ...state, terminals: state.terminals.filter((t) => t !== terminal) }); // a command's run holds nothing else (#283)
+  if (terminal !== undefined && !isPlainTerminal(terminal)) return none({ ...state, terminals: state.terminals.filter((t) => t !== terminal) }); // a command's or a typed line's run holds nothing else (#283, #972)
   if (terminal) return none(terminal.asleep ? state : slept(state, terminal)); // #696: its shell ended by itself: it sleeps on the cwd it held
   const worker = liveWorker(state, ptyId);
   return worker ? none(closeRun(state, worker, end, !worker.done && !worker.blocked)) : none(state);
@@ -126,7 +126,7 @@ export function boot(state: State): Reduced {
     const task = s.freeSession ? undefined : taskOfWorker(state, s);
     return task ? [taskId(task)] : [];
   });
-  const terminals = state.terminals.flatMap((t): Terminal[] => (t.command === undefined ? [{ ...t, asleep: true }] : [])); // #696: kept, with no pty
+  const terminals = state.terminals.flatMap((t): Terminal[] => (isPlainTerminal(t) ? [{ ...t, asleep: true }] : [])); // #696: kept, with no pty
   const start: State = { ...rest, signal: openingSignal(state.signal, state.signals.onOpen), terminals }; // #727
   // #1314: a run the Quit found before its first hook (its distro's Node was on its way) has no transcript, so the stage never continues it
   const unopened = cleanStop ? occupied.filter((s) => !s.freeSession && s.seenAt === undefined && activityOfWorker(state, s)?.blockedSession === undefined) : []; // a blocked one ran: hive_stop came from it (#1196)
@@ -265,11 +265,14 @@ export function clearSessions(state: State, { activityId, sessionId }: Extract<H
 // there keeps the same tasks array.
 const onTop = ({ state, effects }: Reduced, id: string): Reduced => ({ state: { ...state, tasks: runningFirst(state.tasks, id, state) }, effects });
 
+// What a terminal runs (#300, #972): a command's name or a typed line, and neither key on a plain one
+const runKeys = (command?: string, line?: string): Pick<Terminal, 'command' | 'line'> => ({ ...(command === undefined ? {} : { command }), ...(line === undefined ? {} : { line }) });
+
 /** The terminal panel's + (#292): a terminal of a workspace's local activity in its main checkout, with no task, no worker and no cap, like a
  * task's terminal (#283). An unknown workspace opens nothing. No task, so nothing moves to the top of a stage (#356). */
-export function openLocalTerminal(state: State, { workspace, cwd }: Extract<HiveEvent, { type: 'openLocalTerminal' }>): Reduced {
+export function openLocalTerminal(state: State, { workspace, cwd, command, line }: Extract<HiveEvent, { type: 'openLocalTerminal' }>): Reduced {
   if (!state.workspaces.includes(workspace)) return none(state);
-  const terminal: Terminal = { terminalId: randomUUID(), activityId: localActivityId(workspace), startedAt: new Date().toISOString(), cwd }; // #696: the checkout
+  const terminal: Terminal = { terminalId: randomUUID(), activityId: localActivityId(workspace), startedAt: new Date().toISOString(), cwd, ...runKeys(command, line) }; // #696: the checkout
   const local = ensureLocal(state, workspace);
   const activity = local.activities.find((a) => a.id === terminal.activityId);
   if (!activity) return none(state);
@@ -281,12 +284,12 @@ export function openLocalTerminal(state: State, { workspace, cwd }: Extract<Hive
  * task on top of its stage, as a start does (#356). With a command (#300) it keeps only the name: the pool looks the line up when it starts,
  * so a stale click never runs something else. It starts in the event's cwd, a folder of the worktree the files tree asked for (#818), else
  * the worktree. A refused open changes nothing. */
-export function openTerminal(state: State, { activityId, command, cwd }: Extract<HiveEvent, { type: 'openTerminal' }>): Reduced {
+export function openTerminal(state: State, { activityId, command, line, cwd }: Extract<HiveEvent, { type: 'openTerminal' }>): Reduced {
   const id = recordTaskId(state, activityId);
   const task = state.tasks.find((c) => taskId(c) === id);
   const activity = activityOf(state, id); // a worktree on disk is a live activity's (#629)
   if (!task || !canOpenSession(task, activity) || activity?.worktree === undefined || activity.worktreeGone) return none(state);
-  const terminal: Terminal = { terminalId: randomUUID(), activityId: activity.id, startedAt: new Date().toISOString(), cwd: cwd ?? activity.worktree, ...(command === undefined ? {} : { command }) }; // #696: it starts in the worktree
+  const terminal: Terminal = { terminalId: randomUUID(), activityId: activity.id, startedAt: new Date().toISOString(), cwd: cwd ?? activity.worktree, ...runKeys(command, line) }; // #696: it starts in the worktree
   return onTop({ state: { ...state, terminals: [...state.terminals, terminal] }, effects: [{ type: 'spawnTerminal', terminal, activity, task }] }, id);
 }
 

@@ -196,3 +196,57 @@ test('every run of a fork workspace gets GH_REPO, its base repository: the origi
   assert.equal((await postJson(`${plain.base}/tasks/${TASK}/open`, { kind: 'terminal' })).status, 200);
   assert.equal(plain.workers[0].launch.env?.GH_REPO, undefined);
 });
+
+const LINE = 'pwd; exit 3';
+const RUN = { command: LINE, env: {}, endTree: true };
+
+test('a typed line launches in the task\'s worktree with the workspace\'s env alone, echoed and run through the user\'s shell, and is not kept as a terminal is (#972)', async (t) => {
+  const { base, server, workers } = await start(t, ENV);
+  assert.equal((await postJson(`${base}/tasks/${TASK}/open`, { kind: 'terminal' })).status, 200);
+  await server.dispatch({ type: 'openTerminal', activityId: workId(server.getState()!, TASK), line: LINE });
+  await waitFor(() => workers.length === 2);
+  const { launch } = workers[1];
+  assert.deepEqual([launch.terminal, launch.run, launch.cwd, launch.env, launch.keep], [true, RUN, workers[0].launch.cwd, ENV, undefined]);
+  assert.ok(ptyCommand(launch).includes(`\\r\\n' '${LINE}' && "\${SHELL:-sh}" -c '${LINE}'; hive_code=$?`), ptyCommand(launch));
+});
+
+test('a local activity runs a command and a typed line in the workspace\'s checkout; a name with no line there fails in the bar (#972)', async (t) => {
+  const { base, server, workers } = await start(t, ENV);
+  assert.equal((await postJson(`${base}/activities/${encodeURIComponent(localActivityId(WORKSPACE))}/shell`)).status, 200);
+  const checkout = workers[0].launch.cwd;
+  await server.dispatch({ type: 'openLocalTerminal', workspace: WORKSPACE, cwd: checkout, command: FRONT.name });
+  await server.dispatch({ type: 'openLocalTerminal', workspace: WORKSPACE, cwd: checkout, line: LINE });
+  await waitFor(() => workers.length === 3);
+  assert.deepEqual(workers.slice(1).map(({ launch }) => [launch.slug, launch.cwd, launch.run, launch.env, launch.keep]), [
+    [workers[0].launch.slug, checkout, { command: FRONT_LINE, env: FRONT.env, endTree: true }, ENV, undefined],
+    [workers[0].launch.slug, checkout, RUN, ENV, undefined],
+  ]);
+  await server.dispatch({ type: 'openLocalTerminal', workspace: WORKSPACE, cwd: checkout, command: 'Gone' });
+  await waitFor(() => server.getState()?.error !== undefined);
+  assert.deepEqual([server.getState()?.error, workers.length], ['comando "Gone" não está habilitado no workspace hive', 3]);
+});
+
+const LOCAL_RUN = `/activities/${encodeURIComponent(localActivityId(WORKSPACE))}/run`;
+
+test('POST /activities/:id/run takes a typed line on a task, needs its worktree as a command does, and answers the run; a refused line runs nothing (#972)', async (t) => {
+  const { base, server, workers } = await start(t);
+  assert.equal((await postJson(`${base}/tasks/${TASK}/open`, { kind: 'terminal' })).status, 200);
+  const run = (line: string): Promise<Response> => postJson(`${base}${workPath(server, TASK)}/run`, { line });
+  assert.equal((await run('ls\nrm x')).status, 400);
+  assert.deepEqual([workers.length, server.getState()?.terminals.length], [1, 1], 'nothing dispatched, no pty');
+  const answer = (await (await run(` ${LINE} `)).json()) as OpenResult;
+  assert.deepEqual([answer.ptyId, workers[1].launch.run], [server.getState()?.terminals.at(-1)?.terminalId, RUN]);
+  await server.dispatch({ type: 'worktreeGone', activityId: activityOf(server.getState()!, TASK)!.id });
+  const gone = await run(LINE);
+  assert.deepEqual([gone.status, await gone.json()], [409, { error: 'tarefa sem worktree' }]);
+});
+
+test('on a local activity /run starts a command and a typed line in the checkout; a workspace the config lost is 404 (#972)', async (t) => {
+  const { base, server, workers } = await start(t);
+  assert.equal((await postJson(`${base}/activities/${encodeURIComponent(localActivityId(WORKSPACE))}/shell`)).status, 200);
+  for (const body of [{ command: FRONT.name }, { line: LINE }]) assert.equal((await postJson(`${base}${LOCAL_RUN}`, body)).status, 200);
+  assert.deepEqual(workers.slice(1).map(({ launch }) => [launch.cwd, launch.run?.command]), [[workers[0].launch.cwd, FRONT_LINE], [workers[0].launch.cwd, LINE]]);
+  await server.dispatch({ type: 'setWorkspaces', workspaces: [WORKSPACE, 'gone'], sourceWorkspaces: {}, commands: {}, workspaceColors: {}, workspaceMachines: {} }); // a save raced the click
+  const gone = await postJson(`${base}/activities/${encodeURIComponent(localActivityId('gone'))}/run`, { line: LINE });
+  assert.deepEqual([gone.status, await gone.json()], [404, { error: 'workspace desconhecido' }]);
+});

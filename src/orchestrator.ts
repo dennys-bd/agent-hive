@@ -6,7 +6,7 @@ import { benchmarkReduce, isBenchmarkEvent } from './benchmark-reducer.js';
 import { isLocked } from './benchmark/arms.js';
 import { openRunOf, withBase, withLocal, withRunPick } from './task-runs.js';
 import { withColumnWrite } from './column-write.js';
-import { activityOf, activityOfWorker, resultOf, liveTaskId, pruneWork, recordTaskId, slugOf, taskOfActivity, taskOfWorker, withActivity, withForkSync, withLocalActivities } from './activities.js';
+import { activityOf, activityOfWorker, resultOf, liveTaskId, pruneWork, recordTaskId, slugOf, taskOfActivity, taskOfWorker, withActivity, withForkSync, withLocalActivities, isPlainTerminal } from './activities.js';
 import { stageRunLaunch } from './launch-pick.js';
 import { forgetFailedFreeRun, forgetFailedSession, forgetUnwritten, touchSession, withDecompositionIssue, withEpic, withoutPr, withPr, withCopy, withCopyDismissed, withDocument, withResult, withTurn } from './record-kit.js';
 import { liveDefaultAgent, ranAgent } from './agents.js';
@@ -643,7 +643,7 @@ function spawnFailed(state: State, ptyId: string, message: string): Reduced {
   const terminal = state.terminals.find((s) => s.terminalId === ptyId);
   // A terminal is the bar only (#283). Its first open never ran: it goes, with whatever files its spawn made; a wake's failure sleeps it
   // again and a command's run leaves, as their exit does (#696)
-  if (terminal !== undefined && terminal.command === undefined && terminal.woken === undefined) {
+  if (terminal !== undefined && isPlainTerminal(terminal) && terminal.woken === undefined) {
     return { state: { ...state, terminals: state.terminals.filter((t) => t !== terminal), error: message }, effects: [{ type: 'dropTerminalFiles', terminalId: ptyId }] };
   }
   if (terminal) return none({ ...exit(state, ptyId).state, error: message });

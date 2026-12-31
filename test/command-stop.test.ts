@@ -77,7 +77,7 @@ for (const { name, command, files } of SHAPES) test(`stopping a command ends ${n
   await handle.started;
   const runs = createCommandRunStore();
   const channel = commandChannel('hive', 'stop');
-  runs.begin({ activityId: 'a1', name: 'stop', ptyId, channelId: channel.id });
+  runs.begin({ activityId: 'a1', name: 'stop', ptyId, channelId: channel.id }, 'hive');
   feedConsole({ ptys, consoleStore: createConsoleStore(() => MAX_LINES) }, channel, ptyId, {
     label: '#1', onTimeout: () => undefined, onEnd: (code, isStopped) => runs.end(ptyId, code, isStopped),
   });

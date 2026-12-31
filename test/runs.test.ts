@@ -373,3 +373,33 @@ test('a manual start\'s picks win over the stage\'s specialized agent on the ses
   const started = reduce(designing(), { type: 'start', itemId: ITEM.itemId, runPick: { launch } }).state;
   assert.deepEqual(sessionsOf(started, ITEM.itemId).map((s) => s.launch), [launch]);
 });
+
+test('a typed line opens on a task in its worktree and on a local activity in the checkout, and the terminal keeps the line; so does a local command (#972)', () => {
+  const start = onTask();
+  const onWork = reduce(start, { type: 'openTerminal', activityId: workId(start, 'board:I1'), line: 'pnpm lint' });
+  const [terminal] = onWork.state.terminals;
+  assert.deepEqual([terminal.line, 'command' in terminal, terminal.cwd], ['pnpm lint', false, WORKTREE]);
+  assert.deepEqual(onWork.effects.map((e) => e.type), ['spawnTerminal']);
+  const local = withLocal({ ...initialState(1), workspaces: ['hive'] }, 'hive', []);
+  const opened = (event: { line: string } | { command: string }): Terminal => reduce(local, { type: 'openLocalTerminal', workspace: 'hive', cwd: '/repo', ...event }).state.terminals[0];
+  assert.deepEqual([opened({ line: 'pwd' }).line, opened({ line: 'pwd' }).cwd], ['pwd', '/repo']);
+  assert.equal(opened({ command: 'test' }).command, 'test');
+});
+
+test('a typed run is no plain terminal: a stop kills it with no cwd read, its exit and a failed spawn drop it with no file to remove, and it never sleeps (#972)', () => {
+  const start = withShell({ line: 'pnpm lint' });
+  assert.deepEqual(reduce(start, { type: 'stop', ptyId: SHELL_ID }).effects, [{ type: 'kill', slug: 'hive-1-t', ptyId: SHELL_ID }]);
+  assert.deepEqual(reduce(start, { type: 'exit', ptyId: SHELL_ID }).state.terminals, []);
+  const failed = reduce(start, { type: 'spawnFailed', ptyId: SHELL_ID, message: 'no pty' });
+  assert.deepEqual([failed.state.terminals, failed.state.error, failed.effects], [[], 'no pty', []]);
+  assert.equal(reduce(start, { type: 'sleepTerminal', terminalId: SHELL_ID }).state, start);
+  const closed = closeTerminals(start, start.tasks[0]);
+  assert.deepEqual(closed.effects, [{ type: 'kill', slug: 'hive-1-t', ptyId: SHELL_ID }], 'its activity goes: killed, with no terminal files');
+});
+
+test('a boot drops a typed run and keeps the plain terminal beside it (#972)', () => {
+  const live = withShell();
+  const typed: Terminal = { ...live.terminals[0], terminalId: LIVE_ID, line: 'pnpm lint' };
+  const booted = reduce({ ...live, terminals: [...live.terminals, typed] }, { type: 'boot' }).state;
+  assert.deepEqual(booted.terminals.map((t) => [t.terminalId, t.asleep]), [[SHELL_ID, true]]);
+});

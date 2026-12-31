@@ -232,9 +232,10 @@ const TERMINAL_SHELL = [
 ].join(' ');
 
 // The one shell string of the repo (#283, #251), in three renders: an agent's run, a terminal, whose shell starts on the Hive's init files
-// (#259), and a workspace's run command (#300). The pty host runs it through `sh -c`, so there is no argv to pass. Everything user-controlled
-// goes through shellQuote: the agent's command (#633) and its argv, which its runner rendered (#924), word by word; a run command's line and env values are quoted
-// whole, and its env names passed ENV_NAME in the parser and the form, since `export NAME=` cannot quote a name.
+// (#259), and a workspace's run command (#300) or a line typed for an activity (#972), rendered alike. The pty host runs it through `sh -c`, so
+// there is no argv to pass. Everything user-controlled goes through shellQuote: the agent's command (#633) and its argv, which its runner
+// rendered (#924), word by word; a command's or a typed line and env values are quoted whole, and env names passed ENV_NAME in the parser and
+// the form, since `export NAME=` cannot quote a name.
 export function ptyCommand(o: PtyLaunch): string {
   // The secret from hive.secret, whose path the env ptyEnv gave the run holds (#467): curl reads the header from the file, so neither
   // sh -c's argv nor curl's ever holds the value

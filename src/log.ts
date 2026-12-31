@@ -283,7 +283,7 @@ export function describeEvent(event: HiveEvent): string {
   }
 }
 
-// A terminal's line: its task (#283), or its workspace when it runs on a main checkout (#292); a run command by its name only, never the line nor the env (#300).
+// A terminal's line: its task (#283), or its workspace when it runs on a main checkout (#292); a run command by its name only, never the line nor the env (#300). A typed line (#972) is never named: it may hold a secret.
 function describeTerminal({ terminal, activity, task }: Extract<Effect, { type: 'spawnTerminal' }>): string {
   const owner = task ? `#${task.item.id} slug=${activity.slug ?? '-'}` : `workspace=${localWorkspaceOf(terminal.activityId) ?? '-'}`;
   return `spawnTerminal ${owner} pty=${shortId(terminal.terminalId)}${terminal.command === undefined ? '' : ` command=${JSON.stringify(terminal.command)}`}`;
