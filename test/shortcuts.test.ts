@@ -129,7 +129,7 @@ test('the registry is the map: the eleven scopes in order, every row in its scop
   assert.deepEqual(rows('search'), ['searchMatchCase', 'searchWholeWord', 'searchRegex', 'searchReplaceAll']);
   assert.deepEqual(rows('markdown'), ['foldAll', 'unfoldAll']);
   assert.deepEqual(rows('flow'), ['searchTasks', 'fixed:moveFocus', 'fixed:openDetails', 'fixed:closeDetails', 'fixed:runStages', 'fixed:freeSession', 'fixed:approve', 'fixed:feedback', 'fixed:openActivity', 'fixed:autoTask', 'fixed:taskMenu', 'fixed:pickSource', 'refreshFlow', 'goBack', 'flowEntry0', 'flowEntry1', 'flowEntry2', 'flowEntry3', 'flowEntry4', 'flowEntry5', 'flowEntry6', 'flowEntry7', 'flowEntry8', 'flowEntry9', 'zoomOut', 'zoomIn', 'zoomReset', 'fixed:zoomFit']);
-  assert.deepEqual(rows('monitor'), ['monitorPinned', 'monitorActive', 'monitorNeedsYou', 'fixed:focusPanel']);
+  assert.deepEqual(rows('monitor'), ['monitorPinned', 'monitorActive', 'monitorNeedsYou', 'monitorOpen', 'monitorExpand', 'monitorSleep', 'fixed:focusPanel']);
   assert.deepEqual(rows('plugins'), ['searchPlugins', 'askAgent', 'toggleEditorMode']);
   assert.deepEqual(rows('benchmark'), ['benchmarkSearch']);
   assert.deepEqual(rows('dialogs'), ['confirm', 'feedbackQueue', 'switchStartMode', 'fixed:cancel']);
@@ -145,6 +145,13 @@ test('focusPanel is Ctrl+1 to Ctrl+9 on macOS and Alt+1 to Alt+9 off it, live, m
   const nine = (prefix: string): string[] => ['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => `${prefix}${digit}`);
   assert.deepEqual(fixedShortcut('focusPanel').keys, { mac: nine('Ctrl+'), other: nine('Alt+') });
   assert.deepEqual([fixedShortcut('focusPanel').scope, fixedShortcut('focusPanel').soon], ['monitor', undefined]);
+  assert.deepEqual([collisions({}, MAC), collisions({}, OTHER)], [[], []]);
+});
+
+test('the focused panel\'s three keys have a default on every platform and meet no other key of its scope (#966)', () => {
+  assert.deepEqual([pair('monitorOpen'), pair('monitorExpand'), pair('monitorSleep')], [
+    ['CmdOrCtrl+Enter', 'CmdOrCtrl+Shift+Enter'], ['CmdOrCtrl+Shift+Enter', 'CmdOrCtrl+Alt+Shift+Enter'], ['CmdOrCtrl+.', 'CmdOrCtrl+Shift+.'],
+  ]);
   assert.deepEqual([collisions({}, MAC), collisions({}, OTHER)], [[], []]);
 });
 
@@ -315,7 +322,7 @@ test('problems is a global key on ⌘⇧M on every platform; switchStartMode kee
   assert.deepEqual([shortcutDef('switchStartMode').scope, pair('switchStartMode')], ['dialogs', ['CmdOrCtrl+Shift+M', 'CmdOrCtrl+Shift+M']]);
   assert.deepEqual([collisions({}, MAC), collisions({}, OTHER)], [[], []]);
   assert.deepEqual(parseShortcuts({}, MAC), {});
-  assert.deepEqual(collisions({ problems: 'CmdOrCtrl+Enter' }, MAC), [], 'a dialog key: problems does nothing in a dialog');
+  assert.deepEqual(collisions({ problems: 'CmdOrCtrl+Enter' }, MAC), [['problems', 'monitorOpen']], 'it does not meet confirm, a dialog key; it meets the monitor\'s');
   assert.deepEqual(collisions({ toggleConsole: 'CmdOrCtrl+Shift+M' }, MAC), [['toggleConsole', 'problems'], ['toggleConsole', 'switchStartMode']], 'any other global key still meets both');
   assert.deepEqual(collisions({ problems: 'CmdOrCtrl+K' }, MAC), [['problems', 'clear']], 'it still meets the activities');
 });
