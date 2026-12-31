@@ -129,7 +129,7 @@ test('the registry is the map: the eleven scopes in order, every row in its scop
   assert.deepEqual(rows('search'), ['searchMatchCase', 'searchWholeWord', 'searchRegex', 'searchReplaceAll']);
   assert.deepEqual(rows('markdown'), ['foldAll', 'unfoldAll']);
   assert.deepEqual(rows('flow'), ['searchTasks', 'fixed:moveFocus', 'fixed:openDetails', 'fixed:closeDetails', 'fixed:runStages', 'fixed:freeSession', 'fixed:approve', 'fixed:feedback', 'fixed:openActivity', 'fixed:autoTask', 'fixed:taskMenu', 'fixed:pickSource', 'refreshFlow', 'goBack', 'flowEntry0', 'flowEntry1', 'flowEntry2', 'flowEntry3', 'flowEntry4', 'flowEntry5', 'flowEntry6', 'flowEntry7', 'flowEntry8', 'flowEntry9', 'zoomOut', 'zoomIn', 'zoomReset', 'fixed:zoomFit']);
-  assert.deepEqual(rows('monitor'), ['monitorPinned', 'monitorActive', 'monitorNeedsYou', 'fixed:focusPanel']);
+  assert.deepEqual(rows('monitor'), ['monitorPinned', 'monitorActive', 'monitorNeedsYou', 'monitorOpenActivity', 'fixed:focusPanel']);
   assert.deepEqual(rows('plugins'), ['searchPlugins', 'askAgent', 'toggleEditorMode']);
   assert.deepEqual(rows('benchmark'), ['benchmarkSearch']);
   assert.deepEqual(rows('dialogs'), ['confirm', 'feedbackQueue', 'switchStartMode', 'fixed:cancel']);
@@ -153,6 +153,21 @@ test('the monitor\'s filters are Alt+1 to Alt+3 on macOS and unbound off it, whe
   assert.deepEqual([collisions({}, MAC), collisions({}, OTHER)], [[], []]);
   assert.deepEqual(parseShortcuts({ monitorPinned: 'CmdOrCtrl+Alt+Shift+1', monitorActive: null }, OTHER), { monitorPinned: 'CmdOrCtrl+Alt+Shift+1', monitorActive: null });
   assert.throws(() => parseShortcuts({ monitorPinned: 'Alt+1' }, OTHER), /Alt\+1/); // focusPanel's own key there
+});
+
+test('monitorOpenActivity is ⌘↵ on macOS and Ctrl+Shift+Enter elsewhere, in a terminal too (#968)', () => {
+  assert.deepEqual(pair('monitorOpenActivity'), ['CmdOrCtrl+Enter', 'CmdOrCtrl+Shift+Enter']);
+  assert.deepEqual([shortcutDef('monitorOpenActivity').scope, shortcutDef('monitorOpenActivity').inTerminal], ['monitor', true]);
+  assert.deepEqual([collisions({}, MAC), collisions({}, OTHER)], [[], []]);
+});
+
+test('a monitor key meets the files tree\'s, busca\'s and the two that open busca, which act there too, and no other key of the activities (#968)', () => {
+  assert.deepEqual(collisions({ monitorPinned: 'CmdOrCtrl+Backspace' }, MAC), [['treeDelete', 'monitorPinned']]);
+  assert.deepEqual(collisions({ monitorPinned: 'CmdOrCtrl+Alt+W' }, MAC), [['searchWholeWord', 'monitorPinned']]);
+  assert.deepEqual(collisions({ monitorPinned: 'CmdOrCtrl+Shift+H' }, OTHER), [['replaceInFiles', 'monitorPinned']]);
+  assert.deepEqual(collisions({ searchInFiles: 'CmdOrCtrl+Enter' }, MAC), [['searchInFiles', 'monitorOpenActivity']]);
+  assert.deepEqual(collisions({ monitorPinned: 'CmdOrCtrl+K' }, MAC), [], 'clear acts only with an activity shown');
+  assert.throws(() => parseShortcuts({ monitorPinned: 'CmdOrCtrl+Shift+F' }, MAC), { message: 'hive.config.json: "shortcuts.searchInFiles" and "shortcuts.monitorPinned" are both CmdOrCtrl+Shift+F' });
 });
 
 test('findInTerminal is Cmd+F on macOS and F3 elsewhere; Ctrl+Shift+F off macOS and ⌘⇧F on it are searchInFiles, ⌘⇧H / Ctrl+Shift+H replaceInFiles (#12, #868)', () => {
@@ -315,7 +330,8 @@ test('problems is a global key on ⌘⇧M on every platform; switchStartMode kee
   assert.deepEqual([shortcutDef('switchStartMode').scope, pair('switchStartMode')], ['dialogs', ['CmdOrCtrl+Shift+M', 'CmdOrCtrl+Shift+M']]);
   assert.deepEqual([collisions({}, MAC), collisions({}, OTHER)], [[], []]);
   assert.deepEqual(parseShortcuts({}, MAC), {});
-  assert.deepEqual(collisions({ problems: 'CmdOrCtrl+Enter' }, MAC), [], 'a dialog key: problems does nothing in a dialog');
+  // #968: the monitor's key shares the dialogs' binding, and problems does act in the monitor
+  assert.deepEqual(collisions({ problems: 'CmdOrCtrl+Enter' }, MAC), [['problems', 'monitorOpenActivity']], 'no dialog key: problems does nothing in a dialog');
   assert.deepEqual(collisions({ toggleConsole: 'CmdOrCtrl+Shift+M' }, MAC), [['toggleConsole', 'problems'], ['toggleConsole', 'switchStartMode']], 'any other global key still meets both');
   assert.deepEqual(collisions({ problems: 'CmdOrCtrl+K' }, MAC), [['problems', 'clear']], 'it still meets the activities');
 });

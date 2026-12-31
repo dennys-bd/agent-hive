@@ -82,7 +82,7 @@ function useFocusedInSight(scroller: RefObject<HTMLDivElement | null>, keys: rea
   }, [scroller, keysRequest, at]);
 }
 
-interface PanelsProps extends Omit<MonitorSlotProps, 'isShown' | 'activities' | 'sideTab'> { panels: readonly GridPanel[]; cells: PackedGrid['cells'] }
+interface PanelsProps extends Pick<MonitorSlotProps, 'workers' | 'fontFamily' | 'fileLinks' | 'showTask'> { panels: readonly GridPanel[]; cells: PackedGrid['cells'] }
 
 // Keyed by activity, never by filter: a panel two filters show keeps its terminal
 const Panels = ({ panels, cells, ...rest }: PanelsProps) => panels.map(({ key, activity, isPinned }, i) => (

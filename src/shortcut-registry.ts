@@ -143,6 +143,7 @@ export const SHORTCUT_MAP: readonly (ShortcutDef | FixedShortcut)[] = [
   row('monitorPinned', { mac: 'Alt+1', other: null }, 'monitor'),
   row('monitorActive', { mac: 'Alt+2', other: null }, 'monitor'),
   row('monitorNeedsYou', { mac: 'Alt+3', other: null }, 'monitor'),
+  row('monitorOpenActivity', { mac: 'CmdOrCtrl+Enter', other: 'CmdOrCtrl+Shift+Enter' }, 'monitor'), // #968: the dialogs' keys too, which the monitor never meets
   // #963: the monitor's panels by position. macOS: loses to "switch to desktop N" when the user turns it on, as goToTab
   fixed('focusPanel', 'monitor', { mac: digits('Ctrl+', 1, 9), other: digits('Alt+', 1, 9) }, { macNote: 'shortcuts.focusPanel.macNote' }),
   row('searchPlugins', both('CmdOrCtrl+F'), 'plugins'), // #313, #1233: the open item's find, or the plugins sidebar's search with none open; it acts only with that view shown, so it meets no other ⌘F

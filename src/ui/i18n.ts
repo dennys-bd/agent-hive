@@ -2958,6 +2958,7 @@ const en = {
   'shortcuts.monitorPinned': 'show the pinned activities', // #965
   'shortcuts.monitorActive': 'show all active activities',
   'shortcuts.monitorNeedsYou': 'show the activities that need you',
+  'shortcuts.monitorOpenActivity': 'open the focused panel in activities', // #968
   'shortcuts.benchmarkSearch': 'search experiments', // #458
   'shortcuts.askAgent': 'ask the agent', // #331
   'shortcuts.toggleEditorMode': 'switch visual and text', // #1233
@@ -7629,6 +7630,7 @@ const pt: Record<MessageKey, string> = {
   'shortcuts.monitorPinned': 'mostrar as atividades fixadas', // #965
   'shortcuts.monitorActive': 'mostrar todas as atividades ativas',
   'shortcuts.monitorNeedsYou': 'mostrar as atividades que precisam de você',
+  'shortcuts.monitorOpenActivity': 'abrir o painel em foco em atividades', // #968
   'shortcuts.benchmarkSearch': 'buscar nos experimentos', // #458
   'shortcuts.askAgent': 'pedir ao agente', // #331
   'shortcuts.toggleEditorMode': 'alternar visual e texto', // #1233

@@ -126,9 +126,12 @@ export function fakeBridge(first: MovedTab[] = []) {
 /** Lets every answer already on its way land. */
 export const settle = (): Promise<void> => act(async () => undefined);
 
+// The slot props no panel reads (#968)
+export const NAV: Pick<MonitorSlotProps, 'isSideOpen' | 'openActivity' | 'openRun'> = { isSideOpen: false, openActivity: () => undefined, openRun: () => undefined };
+
 // The grid around the panels (#965)
 export const grid = (activities: readonly Activity[], props: Partial<MonitorSlotProps> = {}) =>
-  <MonitorGrid isShown activities={activities} sideTab="files" workers={[]} fontFamily="ui-monospace, monospace" fileLinks={false} showTask={showTask} {...props} />;
+  <MonitorGrid isShown activities={activities} sideTab="files" workers={[]} fontFamily="ui-monospace, monospace" fileLinks={false} showTask={showTask} {...NAV} {...props} />;
 
 /** The page gives every element this size, and the observers hear of it. */
 export function measure(width = 1400, height = 800): void {
