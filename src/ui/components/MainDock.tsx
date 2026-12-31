@@ -326,7 +326,7 @@ export function MainDock(props: MainDockProps) {
       openPreview: openFileAs({ preview: true }), openChanges: openFileAs({ changes: true }), createTask: (title) => createDialog.open({ title, workspace: selection.center === 'activities' ? current?.activity.workspace : undefined }),
     },
   };
-  const quick = useQuickActions({ workspaces, current, openRun: openUserRun, newActivity: openNewActivity, hasKeys: hasHeader, search: searchHost });
+  const quick = useQuickActions({ workspaces, current, openRun: openUserRun, newActivity: openNewActivity, hasKeys: hasHeader, isMonitor: selection.center === 'monitor', search: searchHost });
   const plugins = usePluginsDock({ isShown: selection.center === 'plugins', workspaces, activate, fontFamily }); // #313: the fourth view, wired beside MainDock
   // The home has no worktree to show files or details of (redesign 08), nor a plugins list, update or mcp screen anything for it (#492): the
   // right side is hidden, not closed, so the saved layout keeps it. A local activity shows its checkout there (#633)

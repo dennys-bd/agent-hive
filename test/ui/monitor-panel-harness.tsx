@@ -1,5 +1,6 @@
 import { act } from '@testing-library/react';
 import { vi } from 'vitest';
+import type { CommandRun } from '../../src/command-runs';
 import type { MovedTab } from '../../src/tab-carry';
 import type { LiveRun } from '../../src/task-runs';
 import type { Session } from '../../src/types';
@@ -7,6 +8,7 @@ import type { MonitorSlotProps } from '@/components/monitor/monitor-dock';
 import { MonitorGrid } from '@/components/monitor/MonitorGrid';
 import { MonitorPanel, type MonitorPanelProps } from '@/components/monitor/MonitorPanel';
 import type { PanelActions } from '@/components/monitor/panel-actions';
+import type { CommandRuns } from '@/hooks/use-command-runs';
 import { setLanguage } from '@/i18n';
 import type { Activity, KeptTerminal, LocalActivity, TaskActivity } from '@/lib/activities';
 import { resetMonitorFocus } from '@/lib/monitor-focus';
@@ -22,6 +24,9 @@ export const sessionOf = (id: string, lastUsedAt = '2026-07-05T09:00:00.000Z', e
   ({ id, startedAt: lastUsedAt, stages: ['dev'], lastUsedAt, agent: 'claude', ...extra });
 export const runOf = (ptyId: string, extra: Partial<LiveRun> = {}): LiveRun => ({ ptyId, label: 'Claude', kind: 'session', agent: 'claude', ...extra });
 export const terminalOf = (terminalId: string, extra: Partial<KeptTerminal> = {}): KeptTerminal => ({ terminalId, label: 'Terminal', asleep: false, ...extra });
+/** A command running in #1's activity (#973), as GET /command-runs lists it. */
+export const commandRun = (over: Partial<CommandRun> = {}): CommandRun =>
+  ({ name: 'hive test', activityId: 'a-I1', ptyId: 'R1', channelId: 'command:hive:hive test', state: 'running', startedAt: '2026-12-31T10:00:00.000Z', ...over }) as CommandRun;
 
 export const taskOf = (itemId: string, over: Partial<TaskActivity> = {}): TaskActivity => ({
   kind: 'task', ...taskPairOf(itemId),
@@ -86,14 +91,15 @@ export const SLOT: Omit<MonitorSlotProps, 'isShown' | 'activities' | 'sideTab'> 
   openActivity: nothing, openRun: nothing, ops: { holdRun: nothing, replaceRun: nothing, releaseRun: nothing },
 };
 export const noActions: PanelActions = { open: nothing, toggleExpand: nothing, isWaking: false, dialog: null };
+export const NO_RUNS: CommandRuns = { runs: [], seen: new Set() };
 export const panel = (activity: Activity, props: Partial<MonitorPanelProps> = {}) =>
-  <MonitorPanel key={activity.activity.id} activity={activity} position={1} isPinned isExpanded={false} size="1x1" {...SLOT} {...props} />;
+  <MonitorPanel key={activity.activity.id} activity={activity} position={1} isPinned isExpanded={false} size="1x1" commandRuns={NO_RUNS} {...SLOT} {...props} />;
 
-/** The server: every GET an empty list, every other request what `answerOf` says of its url. */
-export function serve(answerOf: (url: string) => { status?: number; body: unknown } = () => ({ body: { ok: true } }), agents: string[] = []): void {
+/** The server: every GET what `reads` says of its url, else an empty list; every other request what `answerOf` says of its url. */
+export function serve(answerOf: (url: string) => { status?: number; body: unknown } = () => ({ body: { ok: true } }), agents: string[] = [], reads: Record<string, unknown> = {}): void {
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
-    const read = { body: url.endsWith('/agents') ? { agents } : [] };
+    const read = { body: url.endsWith('/agents') ? { agents } : reads[url] ?? [] };
     const { status = 200, body }: { status?: number; body: unknown } = init?.method === 'POST' || init?.method === 'DELETE' ? answerOf(url) : read;
     return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   }));
@@ -101,6 +107,12 @@ export function serve(answerOf: (url: string) => { status?: number; body: unknow
 /** What was posted to an activity, a pty or a terminal, in order; the view state's own saves are left out. */
 export const posts = (): string[] =>
   vi.mocked(fetch).mock.calls.filter(([url, init]) => init?.method === 'POST' && /^\/(activities|ptys|terminals)\//.test(String(url))).map(([url]) => String(url));
+/** What an activity was asked to run (#973), without the grid each start carries. */
+export const asks = (activityId = 'a-I1'): { command?: string; line?: string }[] =>
+  vi.mocked(fetch).mock.calls.filter(([url]) => String(url) === `/activities/${activityId}/run`).map(([, init]) => {
+    const { command, line } = JSON.parse(String(init?.body)) as { command?: string; line?: string };
+    return { command, line };
+  });
 /** Radix hands the focus back in a timer. */
 export const afterRadix = (): Promise<void> => act(() => new Promise<void>((resolve) => { setTimeout(resolve, 5); }));
 

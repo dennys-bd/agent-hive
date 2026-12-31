@@ -1007,3 +1007,29 @@ test('the external wait\'s and the open PR\'s copy reads as the spec writes it, 
   assert.deepEqual(keys.map((key) => MESSAGES.en[key]), ['waiting for {name}', 'waiting: {list}', 'PR open', '{stage} · awaits your approval']);
   assert.deepEqual(keys.map((key) => MESSAGES.pt[key]), ['aguardando {name}', 'aguardando: {list}', 'PR aberto', '{stage} · aguarda sua aprovação']);
 });
+
+test('the monitor\'s run copy reads as the spec writes it, in both languages (#973)', () => {
+  const copy: Record<string, [string, string]> = {
+    'monitor.run.menu': ['run', 'executar'],
+    'monitor.run.inWorktree': ['in {activity}\'s worktree', 'na worktree de {activity}'],
+    'monitor.run.inCheckout': ['in {workspace}\'s checkout', 'no checkout de {workspace}'],
+    'monitor.run.other': ['other command…', 'outro comando…'],
+    'monitor.run.another': ['run another…', 'executar outro…'],
+    'monitor.run.title': ['run {where}', 'executar {where}'],
+    'monitor.run.field': ['command', 'comando'],
+    'monitor.run.placeholder': ['name or command line', 'nome ou linha de comando'],
+    'monitor.run.commands': ['workspace commands', 'comandos do workspace'],
+    'monitor.run.recents': ['recent', 'recentes'],
+    'monitor.run.enterHint': ['↵ runs · the output goes to the console', '↵ executa · a saída vai para o console'],
+    'monitor.run.escHint': ['esc closes', 'esc fecha'],
+    'monitor.run.noWorktree': ['this activity has no worktree ready to run in', 'esta atividade não tem uma worktree pronta para executar'],
+    'monitor.run.many': ['{n} commands · {time}', '{n} comandos · {time}'],
+    'monitor.run.failed': ['{name} · failed · exit {code}', '{name} · falhou · exit {code}'],
+    'monitor.run.cancel': ['cancel', 'cancelar'],
+    'monitor.run.cancelName': ['cancel {name}', 'cancelar {name}'],
+    'monitor.run.seeConsole': ['see in console', 'ver no console'],
+  };
+  const listed = (messages: Readonly<Record<string, string>>) => Object.fromEntries(Object.entries(messages).filter(([key]) => key.startsWith('monitor.run.')));
+  assert.deepEqual(listed(MESSAGES.en), Object.fromEntries(Object.entries(copy).map(([key, [en]]) => [key, en])));
+  assert.deepEqual(listed(MESSAGES.pt), Object.fromEntries(Object.entries(copy).map(([key, [, pt]]) => [key, pt])));
+});

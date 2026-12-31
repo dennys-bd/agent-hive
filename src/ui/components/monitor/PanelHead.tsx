@@ -69,7 +69,7 @@ export function PanelHead({ activity, workers, position, isPinned, isExpanded, s
         <span className={`min-w-0 truncate ${word.dot === undefined ? '' : '@max-[270px]:sr-only'}`}>{word.text}</span>
       </span>
       {!isPinned && <PinButton activity={activityKey(activity)} name={title} />}
-      <PanelMenu activity={activityKey(activity)} name={title} isPinned={isPinned} isExpanded={isExpanded} size={size} actions={actions} />
+      <PanelMenu activity={activity} name={title} isPinned={isPinned} isExpanded={isExpanded} size={size} actions={actions} />
       {isExpanded && (
         <Button type="button" size="xs" variant="outline" className="shrink-0" onClick={actions.toggleExpand}>
           {t('monitor.panel.backToGrid')}<ButtonKeyHint id="monitorExpand" />

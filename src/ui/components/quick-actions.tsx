@@ -15,10 +15,11 @@ import type { AgentAvailability, EffectiveLimits, State, Task } from '../../type
 import type { Activity } from '@/lib/activities';
 import { onQuickKey, type QuickAction } from '@/lib/dock-layout';
 import { readFocusTarget } from '@/lib/focus-target';
+import { openPicker, readMonitorFocus } from '@/lib/monitor-focus';
 import type { FocusTarget, OperationContext, OperationDialog, SearchNav } from '@/lib/operations';
 import { commandsPage, commandTask } from '@/lib/operations-activity';
 import type { Scope } from '@/lib/search';
-import { isInDialog } from '@/lib/shortcut-bindings';
+import { isInDialog, isInMenu } from '@/lib/shortcut-bindings';
 
 /** What the search reads beyond the keys (#584): the State, the activities, and where its rows lead. shownRun: the run the shown activity's
  * focused group shows (#641). openShortcuts: Settings on the shortcuts, the map's link (#639); absent (a harness), no link. */
@@ -48,6 +49,7 @@ interface QuickArgs {
   workspaces: string[]; current?: Activity; openRun: OpenRun; // a workspace's terminal goes through it too, to its local activity (#590)
   newActivity(): void; // nova atividade: the Start dialog (redesign 11)
   hasKeys: boolean; // the window's own keys: off in the terminal's harness, as the section keys are
+  isMonitor: boolean; // the monitor is the shown view, where the run-command key is its focused panel's (#973)
   search?: SearchHost; // absent (the terminal's harness): the search keys open nothing
 }
 
@@ -81,6 +83,14 @@ const SETTINGS_PAGE = '[data-settings-page]';
 // Whether another modal holds the window (#639): the focus inside a dialog (Start, a confirm, a menu's), or the Settings page shown
 const isWindowHeld = (): boolean => isInDialog(document.activeElement) || document.querySelector(SETTINGS_PAGE) !== null;
 
+// The run-command key in the monitor (#973): the focused panel's picker, with any number of commands, since the typed line is always there. The
+// picker is a dialog itself, so a second press leaves it as it is
+function openFocusedPicker(): void {
+  const { focused } = readMonitorFocus();
+  if (focused === undefined || isWindowHeld() || isInMenu(document.activeElement)) return;
+  openPicker(focused);
+}
+
 // The shortcut map's key (#639): it closes the map while it shows. Otherwise it opens the map, unless one of this hook's dialogs is open (the
 // search, the picker), which stays as it is, or another modal holds the window: one modal at a time, and none of them loses its state
 function toggleMap(prev: Open | undefined, isHeld: boolean): Open | undefined {
@@ -100,7 +110,7 @@ const withWorkspace = (workspaces: readonly string[], run: () => void) => (): vo
 
 /** nova atividade opens the Start dialog; buscar opens the search (#584); a new terminal opens in the picked activity, else in a workspace's
  * local activity (#590): at once with one workspace, through the picker with several, and with none, the toast "add a workspace first" (#657). ⌘/ toggles the map (#639). */
-export function useQuickActions({ workspaces, current, openRun, newActivity, hasKeys, search }: QuickArgs): QuickActions {
+export function useQuickActions({ workspaces, current, openRun, newActivity, hasKeys, isMonitor, search }: QuickArgs): QuickActions {
   const [open, setOpen] = useState<Open>();
   const operation = useOperationDialog(search);
   const agents = useContext(AgentsContext);
@@ -128,7 +138,8 @@ export function useQuickActions({ workspaces, current, openRun, newActivity, has
     searchOperations: () => openSearch('commands'),
     newTerminal: () => (current === undefined ? localTerminal() : openNew(current, 'terminal', openRun)),
     runCommand: () => {
-      if (search) runCommandKey(search, (task, focus) => setOpen({ kind: 'search', scope: 'commands', focus, returnTo: document.activeElement, commands: task }));
+      if (isMonitor) openFocusedPicker();
+      else if (search) runCommandKey(search, (task, focus) => setOpen({ kind: 'search', scope: 'commands', focus, returnTo: document.activeElement, commands: task }));
     },
     // ⌘/ (#639), the DOM read as the key found it. The search's pick closes the search, then runs this (#584): its field still has the
     // focus, but the window is free. A key pressed while the search is open finds `prev` still the search, which stays

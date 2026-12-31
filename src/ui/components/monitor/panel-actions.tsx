@@ -13,7 +13,7 @@ import { isSettingsClosed, onShortcutKey, swallowRepeats } from '@/lib/dock-layo
 import { focusPanel, followFocus, isDomFocusOnNothing, readMonitorFocus, setExpanded } from '@/lib/monitor-focus';
 import type { PanelChip } from '@/lib/monitor-panel';
 import { type ShownSession, updateMonitorView, withShown } from '@/lib/monitor-view';
-import { isInDialog } from '@/lib/shortcut-bindings';
+import { isInDialog, isInMenu } from '@/lib/shortcut-bindings';
 
 /** section: the panel's own element, which tells a focus inside it from one the user took elsewhere. */
 export interface PanelActionArgs extends Pick<MonitorSlotProps, 'openActivity' | 'openRun' | 'ops'> {
@@ -28,7 +28,6 @@ export interface PanelActions {
   dialog: ReactNode;
 }
 
-const isInMenu = (target: EventTarget | null): boolean => target instanceof Element && target.closest('[role="menu"]') !== null;
 /** Whether a monitor's key acts: not behind the Settings page, under which the dock stays mounted, nor from inside a dialog or an open menu, whose
  * keys are their own. */
 export const acceptsMonitorKey = (event: KeyboardEvent): boolean => isSettingsClosed() && !isInDialog(event.target) && !isInMenu(event.target);
