@@ -58,13 +58,13 @@ test('macOS: a program whose path assigns does not turn its environment into arg
   assert.equal((await readDarwinProcesses(io, new Set()))[0]?.script, undefined);
 });
 
-// Field 22, the start, is 360000 ticks: an hour after the boot, and the machine is up for two
+// A name may hold `)`, and a title's words past the first may be arguments. Field 22, the start, is 360000 ticks: an hour after the boot, and the machine is up for two
 const stat = (pid: number, comm: string, ppid: number): string => `${pid} (${comm}) S ${ppid} 1 1 0 -1 4194560 1 0 0 0 150 50 0 0 20 0 1 0 360000 1000 200 1844674407`;
 const PROC: Record<string, string> = {
   '/proc/uptime': '7200.00 9000.00\n',
   '/proc/10/stat': stat(10, 'a) (b', 1), '/proc/10/status': 'Name:\ta\nVmRSS:\t    2048 kB\n', '/proc/10/environ': 'PROBE_TOKEN=probe-secret\0HIVE_PTY_ID=P1\0X=1\0',
   '/proc/11/stat': stat(11, 'MainThread', 10), '/proc/11/status': 'VmRSS:\t 10 kB\n', '/proc/11/cmdline': '/usr/bin/node\0/w/app.js\0--token\0probe-secret\0',
-  '/proc/12/stat': stat(12, 'kthread', 2), '/proc/12/status': 'Name:\tkthread\n', '/proc/12/environ': '',
+  '/proc/12/stat': stat(12, 'npm run x/SECRET', 2), '/proc/12/status': 'Name:\tkthread\n', '/proc/12/environ': '',
   '/proc/14/stat': stat(14, 'sh', 1), '/proc/14/status': 'VmRSS:\t 1 kB\n', '/proc/14/environ': 'HIVE_PTY_ID=\0',
 };
 
@@ -73,12 +73,21 @@ test('Linux: /proc gives the same, an unreadable environ is no tag and a process
   const rows = await readLinuxProcesses(io, new Set(['P1']));
   const at = { startKey: '360000', startedAt: PROCESS_NOW - 3_600_000, cpuMs: 2000 };
   assert.deepEqual(rows, [
-    { pid: 10, ppid: 1, ...at, name: 'a) (b', script: undefined, ram: 2048 * KB, tag: 'P1' },
+    { pid: 10, ppid: 1, ...at, name: 'a)', script: undefined, ram: 2048 * KB, tag: 'P1' },
     { pid: 11, ppid: 10, ...at, name: 'node', script: 'app', ram: 10 * KB, tag: undefined },
-    { pid: 12, ppid: 2, ...at, name: 'kthread', script: undefined, ram: 0, tag: undefined },
+    { pid: 12, ppid: 2, ...at, name: 'npm', script: undefined, ram: 0, tag: undefined },
     { pid: 14, ppid: 1, ...at, name: 'sh', script: undefined, ram: KB, tag: undefined },
   ]);
   assert.ok(!JSON.stringify(rows).includes('probe-secret'));
+});
+
+test('macOS: an interpreter under a path with a space still gives its script (#978)', async () => {
+  const node = '/Library/Application Support/Hive/node';
+  const io = fakeProcessIo({
+    exec: async (_file, args) => ({ stdout: args.includes('-axEww') ? `502 ${node} /w/app.js HOME=/h\n` : `502 1 Fri Jan  1 13:06:42 2027 10 0:00.00 ${node}\n` }),
+  });
+  const [row] = await readDarwinProcesses(io, new Set());
+  assert.deepEqual([row?.name, row?.script], ['node', 'app']);
 });
 
 test('a system that does not read rejects (#978)', async () => {

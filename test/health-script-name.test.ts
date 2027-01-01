@@ -13,11 +13,13 @@ test('a script inside node_modules goes by its package, one in .bin or outside b
 
 test('flags before the script are passed over, with the value of the ones that take one (#978)', () => {
   assert.equal(scriptName('node', ['--enable-source-maps', '--require', './hook/register.js', '/w/app.js']), 'app');
+  assert.equal(scriptName('node', ['--max-old-space-size', '4096', '/w/app.js']), 'app');
   assert.equal(scriptName('python3', ['-m', 'pytest', 'tests/a.py']), 'pytest');
 });
 
 test('code, a program that is no interpreter, and words after the script\'s place give no name (#978)', () => {
-  for (const argv of [['-e', 'fetch("https://x/secret.js")'], ['-pe', 'a/b.js'], ['--eval=go', 'a/b.js'], ['eval', 'a/b.js'], ['server', '--token', 'AB/CD']]) {
+  for (const argv of [['-e', 'fetch("https://x/secret.js")'], ['-pe', 'a/b.js'], ['--eval=go', 'a/b.js'], ['eval', 'a/b.js'], ['server', '--token', 'AB/CD'],
+    ['--inspect', 'server', '--token', 'AB/CDsecret'], ['-u', 'serve', '--key', 'ab/SECRET+x']]) {
     assert.equal(scriptName('node', argv), undefined, argv.join(' '));
   }
   assert.equal(scriptName('psql', ['postgres://user:pass@host/db']), undefined);

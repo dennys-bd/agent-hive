@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { Worker } from 'node:worker_threads';
+import { createProcessTables } from '../src/health/processes.js';
 import type { HealthAnswer, HealthQuestion, MachineReading, ProcessRow, ProcessTable, PtyRef } from '../src/health/types.js';
 import { posixShell } from '../src/posix-shell.js';
 import type { Exec } from '../src/types.js';
@@ -111,17 +112,21 @@ test('a detached child whose parent died is still its pty\'s (#978)', { skip: NO
   assert.notEqual(row.ppid, parent.pid);
 });
 
-test('on the Windows lane a node that a script execs is found under its pty, past the parent sh.exe lost (#978)', { skip: ONLY_WIN32, timeout: 60_000 }, async (t) => {
+test('on the Windows lane a node that a script execs is its pty\'s own process, past the parents sh.exe lost (#978)', { skip: ONLY_WIN32, timeout: 60_000 }, async (t) => {
   const worker = await startWorker(t);
   const dir = await tempDir(t, 'health-');
   const node = process.execPath.replaceAll('\\', '/'); // sh.exe reads a doubled backslash as one
   await writeFile(join(dir, 'child.cjs'), `require('node:fs').writeFileSync(process.argv[2], process.pid + ';'); ${IDLE}`);
   await writeFile(join(dir, 'shim'), `#!/bin/sh\nexec "${node}" child.cjs child.pid\n`);
-  const shell = spawn(posixShell().shell, ['-c', './shim; exit 0'], { cwd: dir, stdio: 'ignore', windowsHide: true, env: { ...process.env, HIVE_PTY_ID: 'health-shim' } });
+  const shell = spawn(posixShell().shell, ['-c', 'sh -c ./shim; exit 0'], { cwd: dir, stdio: 'ignore', windowsHide: true, env: { ...process.env, HIVE_PTY_ID: 'health-shim' } });
   t.after(() => { shell.kill(); });
   const child = await pidIn(t, join(dir, 'child.pid'));
   const row = await rowFor(worker, { id: 'health-shim', root: shell.pid }, ({ pid }) => pid === child);
   assert.deepEqual([row.name, row.script], ['node', 'child']);
+  const owner = { id: 'health-shim', root: shell.pid, activityId: 'a', role: 'command', isLive: true } as const;
+  const tables = createProcessTables({ ask: (ptys) => tableOf(worker, ptys), owners: () => ({ ptys: [owner], running: new Set() }), platform: 'win32', now: Date.now });
+  const { activities } = await tables.read();
+  assert.deepEqual(activities[0]?.processes.map(({ pid, isChild }) => [pid, isChild]), [[child, false]], JSON.stringify(activities));
   process.kill(child); // win32 keeps a running process's cwd from being removed
   assert.equal(await gone(child), true);
 });

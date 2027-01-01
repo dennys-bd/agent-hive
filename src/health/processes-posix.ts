@@ -18,47 +18,47 @@ const programOf = (text: string): string =>
 
 const secondsOf = (time: string): number => time.split(':').reduce((sum, part) => sum * 60 + Number(part), 0);
 
-interface Seen { argv: string[]; tag?: string }
-
 // ps -E prints the arguments and then the environment, all split by spaces; a line break inside a value comes as \012. The arguments end at
-// the first word past the program that assigns, which an environment always starts with; a program's own path may assign too. An argument may name a tag too, so the last one asked about counts
-function parseSeen(stdout: string, ids: ReadonlySet<string>): ReadonlyMap<number, Seen> {
-  return new Map(stdout.split('\n').flatMap((line): [number, Seen][] => {
-    const match = /^\s*(\d+) (.*)$/.exec(line);
-    if (match === null) return [];
-    const words = match[2].split(' ');
-    const env = words.findIndex((word, i) => i > 0 && word.includes('=') && !word.startsWith('-'));
-    const tag = words.filter((word) => word.startsWith(TAG)).map((word) => word.slice(TAG.length)).filter((id) => ids.has(id)).at(-1);
-    return [[Number(match[1]), { argv: words.slice(1, env < 0 ? undefined : env), tag }]];
-  }));
+// the first word that assigns, which an environment always starts with. The program is cut first: its own path may hold a space or a `=`. An
+// argument may name a tag too, so the last one asked about counts
+function seenIn(line: string, comm: string, ids: ReadonlySet<string>): { argv: string[]; tag?: string } {
+  const words = (line.startsWith(`${comm} `) ? line.slice(comm.length + 1) : line.split(' ').slice(1).join(' ')).split(' ');
+  const env = words.findIndex((word) => word.includes('=') && !word.startsWith('-'));
+  const tag = words.filter((word) => word.startsWith(TAG)).map((word) => word.slice(TAG.length)).filter((id) => ids.has(id)).at(-1);
+  return { argv: words.slice(0, env < 0 ? undefined : env), tag };
 }
+
+const linesByPid = (stdout: string): ReadonlyMap<number, string> => new Map(stdout.split('\n').flatMap((line): [number, string][] => {
+  const match = /^\s*(\d+) (.*)$/.exec(line);
+  return match === null ? [] : [[Number(match[1]), match[2]]];
+}));
 
 export async function readDarwinProcesses(io: ProcessIo, ids: ReadonlySet<string>): Promise<RawProcess[]> {
   const [table, environments] = await Promise.all([
     io.exec(PS, ['-axo', 'pid=,ppid=,lstart=,rss=,time=,comm='], PS_OPTIONS),
     io.exec(PS, ['-axEww', '-o', 'pid=,command='], PS_OPTIONS),
   ]);
-  const seen = parseSeen(environments.stdout, ids);
+  const lines = linesByPid(environments.stdout);
   return table.stdout.split('\n').flatMap((line): RawProcess[] => {
     const match = PS_ROW.exec(line);
     if (match === null) return [];
     const [, pid, ppid, startKey, rss, time, comm] = match;
     const name = programOf(comm);
-    const own = seen.get(Number(pid));
+    const { argv, tag } = seenIn(lines.get(Number(pid)) ?? '', comm, ids);
     return [{
-      pid: Number(pid), ppid: Number(ppid), startKey, startedAt: Date.parse(`${startKey} UTC`), name, script: scriptName(name, own?.argv ?? []),
-      cpuMs: Math.round(secondsOf(time) * MS), ram: Number(rss) * KB, tag: own?.tag,
+      pid: Number(pid), ppid: Number(ppid), startKey, startedAt: Date.parse(`${startKey} UTC`), name, script: scriptName(name, argv),
+      cpuMs: Math.round(secondsOf(time) * MS), ram: Number(rss) * KB, tag,
     }];
   });
 }
 
 // Node names its main thread MainThread, and the kernel shows that as the process's name: the program is then in its arguments. cmdline is read for
-// those and for an interpreter, and for no other process
+// those and for an interpreter, and for no other process. A title a program set is its name here too, so only its first word is kept
 const READS_ARGV = /^(?:MainThread$|node|bun|deno|python|ruby|perl)/i;
 function linuxProgram(io: ProcessIo, pid: string, comm: string): Pick<RawProcess, 'name' | 'script'> {
-  if (!READS_ARGV.test(comm)) return { name: comm, script: undefined };
+  if (!READS_ARGV.test(comm)) return { name: programOf(comm), script: undefined };
   const [program, ...argv] = (io.readProc(`/proc/${pid}/cmdline`) ?? '').split('\0');
-  const name = comm === 'MainThread' && program !== '' ? programOf(program) : comm;
+  const name = comm === 'MainThread' && program !== '' ? programOf(program) : programOf(comm);
   return { name, script: scriptName(name, argv) };
 }
 

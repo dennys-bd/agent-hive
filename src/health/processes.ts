@@ -25,14 +25,17 @@ function leadOf(rows: readonly ProcessRow[], { root, isLive }: PtyOwner, platfor
   const inner = rows.filter(({ pid }) => pid !== root);
   if (!isLive) return { rows: inner };
   const pids = new Set(inner.map(({ pid }) => pid));
+  const tops = inner.filter(({ ppid }) => !pids.has(ppid));
   const wrappers = new Set<number>();
-  let lead = earliest(inner.filter(({ ppid }) => !pids.has(ppid)));
+  let lead = earliest(tops);
   while (platform === 'win32' && lead?.name === 'sh') {
     const shell = lead.pid;
-    const child = earliest(inner.filter(({ pid, ppid }) => ppid === shell && !wrappers.has(pid)));
-    if (child === undefined) break;
+    const isNext = ({ pid }: ProcessRow): boolean => pid !== shell && !wrappers.has(pid);
+    // what sh.exe execs names a parent that is gone (#971), so with no child the next of the rows without a parent is it
+    const next = earliest(inner.filter((row) => row.ppid === shell && isNext(row))) ?? earliest(tops.filter(isNext));
+    if (next === undefined) break;
     wrappers.add(shell);
-    lead = child;
+    lead = next;
   }
   return { lead, rows: inner.filter(({ pid }) => !wrappers.has(pid)) };
 }

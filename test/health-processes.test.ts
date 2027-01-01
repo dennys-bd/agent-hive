@@ -54,6 +54,14 @@ test('on Windows the lead is past every sh.exe; elsewhere a shell named sh is a 
   assert.deepEqual(shape(await rig(ptys, rows).tables.read()), [['a', [[11, 'terminal', false], [12, 'terminal', true]]]]);
 });
 
+test('on Windows a shell that sh.exe execed has lost its parent, and the lead is still past it (#978)', async () => {
+  const ptys = [owner('C', { root: 10, role: 'command' })];
+  const broken = [row(10, 1, 'C', { name: 'sh' }), row(11, 10, 'C', { name: 'sh' }), row(13, 12, 'C', { name: 'sh' }), row(15, 14, 'C')];
+  assert.deepEqual(shape(await rig(ptys, broken, 'win32').tables.read()), [['a', [[15, 'command', false]]]]);
+  const alone = broken.slice(0, 2);
+  assert.deepEqual(shape(await rig(ptys, alone, 'win32').tables.read()), [['a', [[11, 'command', false]]]]);
+});
+
 test('cpu is the time used between two tables over the machine\'s, by pid and start (#978)', async () => {
   const { tables, next, clock } = rig([owner('S')], [row(1, 0, 'S', { cpuMs: 1000 }), row(2, 1, 'S', { cpuMs: 500 }), row(3, 1, 'S', { cpuMs: 900 })]);
   await tables.read();
