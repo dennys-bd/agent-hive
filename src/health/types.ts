@@ -103,6 +103,7 @@ export interface ProcessEntry {
   isChild: boolean; // false: the session's agent, the terminal's shell or the command itself
   cpu?: number; // 0 to 100 of the whole machine; absent in a first table
   ram: number; // resident bytes
+  ports?: number[]; // #980: the TCP ports it listens on, on any address, ascending; absent: none, or not read
 }
 
 export interface ActivityProcesses {
