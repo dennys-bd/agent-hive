@@ -1033,3 +1033,51 @@ test('the monitor\'s run copy reads as the spec writes it, in both languages (#9
   assert.deepEqual(listed(MESSAGES.en), Object.fromEntries(Object.entries(copy).map(([key, [en]]) => [key, en])));
   assert.deepEqual(listed(MESSAGES.pt), Object.fromEntries(Object.entries(copy).map(([key, [, pt]]) => [key, pt])));
 });
+
+test('the copy of the sidebar\'s máquina and daemon reads as the spec writes it, in both languages (#984)', () => {
+  const copy: Record<string, [string, string]> = {
+    'monitor.machine.title': ['machine', 'máquina'],
+    'monitor.machine.cores': ['{n} cores', '{n} núcleos'],
+    'monitor.machine.high': ['high pressure', 'pressão alta'],
+    'monitor.machine.normal': ['normal', 'normal'],
+    'monitor.machine.alert': ['memory pressure is high', 'memória em pressão alta'],
+    'monitor.machine.swapRising': ['swap rising', 'swap subindo'],
+    'monitor.machine.idle.one': ['is not running and holds {size}.', 'não está executando e segura {size}.'],
+    'monitor.machine.idle.other': ['are not running and hold {size}.', 'não estão executando e seguram {size}.'],
+    'monitor.machine.cpu': ['cpu', 'cpu'],
+    'monitor.machine.average': ['{n} min average {percent}%', 'média de {n} min {percent}%'],
+    'monitor.machine.memory': ['memory', 'memória'],
+    'monitor.machine.hive': ['Hive', 'Hive'],
+    'monitor.machine.rest': ['rest of the machine', 'resto da máquina'],
+    'monitor.machine.steady': ['steady', 'estável'],
+    'monitor.machine.rising': ['rising', 'subindo'],
+    'monitor.machine.grew': ['+{size} in {n} min', '+{size} em {n} min'],
+    'monitor.machine.swap': ['swap', 'swap'],
+    'monitor.machine.disk': ['disk', 'disco'],
+    'monitor.machine.free': ['{size} free', '{size} livres'],
+    'monitor.machine.worktrees': ['worktrees {size}', 'worktrees {size}'],
+    'monitor.machine.worktreesPartial': ['not counted: {names}', 'fora da conta: {names}'],
+    'monitor.machine.wsl': ['WSL', 'WSL'],
+    'monitor.machine.chart.cpu': ['cpu over the last 30 minutes', 'cpu nos últimos 30 minutos'],
+    'monitor.machine.chart.memory': ['memory over the last 30 minutes', 'memória nos últimos 30 minutos'],
+    'monitor.machine.local': ['local · {workspace}', 'local · {workspace}'],
+    'monitor.daemon.title': ['daemon', 'daemon'],
+    'monitor.daemon.pid': ['pid', 'pid'],
+    'monitor.daemon.eventLoop': ['event loop', 'event loop'],
+    'monitor.daemon.ms': ['{n} ms', '{n} ms'],
+    'monitor.daemon.p99': ['p99 {n} ms', 'p99 {n} ms'],
+    'monitor.daemon.rss': ['rss', 'rss'],
+    'monitor.daemon.up': ['up {time}', 'ligado há {time}'],
+    'monitor.daemon.sync': ['sync', 'sync'],
+    'monitor.daemon.seconds': ['{n} s ago', 'há {n} s'],
+    'monitor.daemon.late': ['late', 'atrasado'],
+    'monitor.daemon.syncLate': ['sync late', 'sync atrasado'],
+    'monitor.daemon.type.github': ['github', 'github'],
+    'monitor.daemon.type.jira': ['jira', 'jira'],
+    'monitor.daemon.type.clickup': ['clickup', 'clickup'],
+    'monitor.daemon.type.local': ['local', 'local'],
+  };
+  const listed = (messages: Readonly<Record<string, string>>) => Object.fromEntries(Object.entries(messages).filter(([key]) => /^monitor\.(?:machine|daemon)\./.test(key)));
+  assert.deepEqual(listed(MESSAGES.en), Object.fromEntries(Object.entries(copy).map(([key, [en]]) => [key, en])));
+  assert.deepEqual(listed(MESSAGES.pt), Object.fromEntries(Object.entries(copy).map(([key, [, pt]]) => [key, pt])));
+});
