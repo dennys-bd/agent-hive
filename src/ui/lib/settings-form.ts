@@ -5,7 +5,7 @@ import { createInProblem } from '../../create-in.js';
 import { branchProblem, COMB_PREFIX, HIVE_SOURCE, DEFAULT_PREFIX, WORKSPACE_NAME, workspaceNameFor, isReservedSource } from '../../tasks.js';
 import { shortcutDef } from '../../shortcut-registry.js';
 import { collisions } from '../../shortcuts.js';
-import { type AgentId, type BenchmarkPrIn, BENCHMARK_PR_IN_NEW, LOCAL_MACHINE, type MachineId, MEMORY_CAP_DEFAULT, APPROVAL_HOLD_MAX_MIN, APPROVAL_MINUTES_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, CLOSE_TAB_DEFAULTS, CONSOLE_LINES_DEFAULT, CONSOLE_LINES_MAX, CONSOLE_LINES_MIN, LINUX_STALL_LIMIT_DEFAULT, LINUX_STALL_LIMIT_MAX, LINUX_STALL_LIMIT_MIN, DEFAULT_AGENT, FILE_ICONS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, RATE_LIMIT_WAIT_MAX, SHUTDOWN_IDLE_DEFAULT, SHUTDOWN_IDLE_MAX, SIDEBARS_PER_VIEW_DEFAULTS, SIGNALS_DEFAULTS, SLEEP_NOTICE_DEFAULTS, VIEWER_DEFAULTS, type SourceConfig, type DeleteActivityScope, type CleanExperimentScope, type CloseTabAction, type EpicFollows, type EpicsMode, type FlowEnd, NEW_SOURCE_EPICS, type FileIcons, type FilterRule, type GithubAuth, type Language, type LogLevel, type NotificationSettings, type OnClose, type Workspace, type WorkspaceFork, type SettingsBody, type SettingsInfo, type SettingsWorkspace, type OperationId, type Shortcuts, type SidebarsPerView, type SignalSettings, type Theme } from '../../types.js';
+import { type AgentId, type BenchmarkPrIn, BENCHMARK_PR_IN_NEW, LOCAL_MACHINE, type MachineId, MEMORY_CAP_DEFAULT, APPROVAL_HOLD_MAX_MIN, APPROVAL_MINUTES_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, CLOSE_TAB_DEFAULTS, CONSOLE_LINES_DEFAULT, LINUX_STALL_LIMIT_DEFAULT, DEFAULT_AGENT, FILE_ICONS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, RATE_LIMIT_WAIT_MAX, SHUTDOWN_IDLE_DEFAULT, SHUTDOWN_IDLE_MAX, SIDEBARS_PER_VIEW_DEFAULTS, SIGNALS_DEFAULTS, SLEEP_NOTICE_DEFAULTS, VIEWER_DEFAULTS, type SourceConfig, type DeleteActivityScope, type CleanExperimentScope, type CloseTabAction, type EpicFollows, type EpicsMode, type FlowEnd, NEW_SOURCE_EPICS, type FileIcons, type FilterRule, type GithubAuth, type Language, type LogLevel, type NotificationSettings, type OnClose, type Workspace, type WorkspaceFork, type SettingsBody, type SettingsInfo, type SettingsWorkspace, type OperationId, type Shortcuts, type SidebarsPerView, type SignalSettings, type Theme } from '../../types.js';
 import { timeoutMs } from '../../timeout.js';
 import { type MessageKey, t } from '../i18n.js';
 import { type ClickupDraft, clickupDraft, clickupProblem, EMPTY_CLICKUP, nestedProblem } from './settings-clickup.js';
@@ -20,11 +20,12 @@ import { isMac } from './shortcut-bindings.js';
 import { type FlowScope, type SourceTaskPropsDraft, emptyTaskProps, sourceTaskPropsProblem, taskPropsDraft, taskPropsFrom } from './setup-source-task-props.js';
 import { type CommandDraft, commandDraft, commandFrom, commandsProblem, type EnvRowDraft, envFrom, envRows } from './settings-commands.js';
 import { agentArgsDraft, agentArgsFrom } from './settings-agent-args.js';
+import { appProblem } from './settings-app.js';
 import { agentEnabledDraft, agentModelsDraft, agentModelsFrom, agentsProblem, agentTiersDraft, agentTiersFrom, type TierDraft } from './settings-agents.js';
 import { type AccountsDraft, accountsDraft, accountsFrom } from './settings-accounts.js';
 import { type RuleDraft, renamedRuleDrafts, ruleDrafts, rulesFrom, rulesProblem } from './settings-rules.js';
 import { type SemaphoreDraft, semaphoreDrafts, semaphoresFrom, semaphoresProblem } from './settings-semaphores.js';
-import { isEmptyOrNonNegativeInt, limitFrom, numberField, optional, type StageDraft, stageDraft, stageMovesFrom, stageRenamesFrom } from './settings-stages.js';
+import { isEmptyOrNonNegativeInt, isNonNegativeInt, limitFrom, numberField, optional, type StageDraft, stageDraft, stageMovesFrom, stageRenamesFrom } from './settings-stages.js';
 import { type TransitionDraft, transitionDraft } from './settings-transitions.js';
 import { type FlowDraft, flowDrafts, flowsFrom, flowsProblem, stagesProblem, transitionsDraftProblem } from './settings-flows.js';
 import { waitsProblem } from './settings-wait.js';
@@ -106,7 +107,6 @@ export const withFolder = (draft: SettingsDraft, folder: SettingsView['folder'])
 // folder is one to place, not a switch turned off.
 const proposedRow = (path?: string): WorkspaceDraft => (path === undefined ? emptyWorkspace() : edited({ ...emptyWorkspace(), name: workspaceNameFor(path) }, path));
 
-const isNonNegativeInt = (text: string): boolean => /^\d+$/.test(text.trim());
 
 // A new row's default workspace is `workspace` (#293, #688): the Comb's first, which is what a source with one workspace meant before; auto on;
 // a new source's epics keys, switchAt on the default (#30).
@@ -277,20 +277,6 @@ function minutesProblem(draft: SettingsDraft): SettingsProblem | undefined {
   return isMinutes(draft.rateLimitWaitMinutes, RATE_LIMIT_WAIT_MAX) ? undefined : { section: 'execution', message: t('settings.error.rateLimitWait') };
 }
 
-// Whole lines from CONSOLE_LINES_MIN to CONSOLE_LINES_MAX, what the parser accepts (#353).
-function consoleLinesProblem(draft: SettingsDraft): SettingsProblem | undefined {
-  const lines = Number(draft.consoleLines.trim());
-  const valid = isNonNegativeInt(draft.consoleLines) && lines >= CONSOLE_LINES_MIN && lines <= CONSOLE_LINES_MAX;
-  return valid ? undefined : { section: 'app', message: t('settings.error.consoleLines') };
-}
-
-// A whole percentage from LINUX_STALL_LIMIT_MIN to LINUX_STALL_LIMIT_MAX, what the parser accepts (#976).
-function linuxStallLimitProblem(draft: SettingsDraft): SettingsProblem | undefined {
-  const limit = Number(draft.linuxStallLimit.trim());
-  const valid = isNonNegativeInt(draft.linuxStallLimit) && limit >= LINUX_STALL_LIMIT_MIN && limit <= LINUX_STALL_LIMIT_MAX;
-  return valid ? undefined : { section: 'app', message: t('settings.error.linuxStallLimit') };
-}
-
 // Two keys that meet, one on a key the Edit and app menus keep, or one on a fixed key (#449, #585): the parser refuses each, so the form names
 // them on their tab.
 function shortcutsProblem(draft: SettingsDraft): SettingsProblem | undefined {
@@ -314,7 +300,7 @@ function silentSourceProblem(draft: SettingsDraft): SettingsProblem | undefined 
  * window, approval window, run commands, shortcuts, silent sources) with the section to reveal (#510); undefined when the server may judge the
  * rest. A bad trusted-domain host is refused inline by its own chip field (#513), so it is not in this chain. */
 export function validateSettings(draft: SettingsDraft): SettingsProblem | undefined {
-  return prefixProblem(draft) ?? sourcesProblem(draft.sources) ?? createInDraftProblem(draft) ?? flowsProblem(draft) ?? stagesProblem(draft.stages, draft.defaultAgent) ?? agentsProblem(draft) ?? waitsProblem(draft) ?? transitionsDraftProblem(draft) ?? rulesProblem(renamedRuleDrafts(draft.rules, stageRenamesFrom(draft.stages)), draft.stages.map((s) => s.name.trim())) ?? semaphoresProblem(draft.commandSemaphores) ?? budgetProblem(draft) ?? consoleLinesProblem(draft) ?? linuxStallLimitProblem(draft) ?? workspacesProblem(draft.workspaces) ?? editorProblem(draft) ?? taskPropsProblem(draft) ?? branchDraftProblem(draft) ?? minutesProblem(draft) ?? commandsProblem(draft) ?? shortcutsProblem(draft) ?? silentSourceProblem(draft);
+  return prefixProblem(draft) ?? sourcesProblem(draft.sources) ?? createInDraftProblem(draft) ?? flowsProblem(draft) ?? stagesProblem(draft.stages, draft.defaultAgent) ?? agentsProblem(draft) ?? waitsProblem(draft) ?? transitionsDraftProblem(draft) ?? rulesProblem(renamedRuleDrafts(draft.rules, stageRenamesFrom(draft.stages)), draft.stages.map((s) => s.name.trim())) ?? semaphoresProblem(draft.commandSemaphores) ?? budgetProblem(draft) ?? appProblem(draft) ?? workspacesProblem(draft.workspaces) ?? editorProblem(draft) ?? taskPropsProblem(draft) ?? branchDraftProblem(draft) ?? minutesProblem(draft) ?? commandsProblem(draft) ?? shortcutsProblem(draft) ?? silentSourceProblem(draft);
 }
 
 /** A row as a comb.sources entry (#180): its key first, then its type's fields, its task properties (#688) and its epics keys, switchAt by the

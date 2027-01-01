@@ -59,7 +59,7 @@ export const emptyStage = (flow: string, defaultAgent: AgentId = DEFAULT_AGENT):
 
 /** A number field's text: 0 or absent = no limit = empty. */
 export const numberField = (n?: number): string => (n ? String(n) : '');
-const isNonNegativeInt = (text: string): boolean => /^\d+$/.test(text.trim());
+export const isNonNegativeInt = (text: string): boolean => /^\d+$/.test(text.trim());
 export const isEmptyOrNonNegativeInt = (text: string): boolean => text.trim() === '' || isNonNegativeInt(text);
 export const isEmptyOrDuration = (text: string): boolean => text.trim() === '' || DURATION.test(text.trim());
 /** A limit field as a number: empty or 0 = no limit = undefined. */
