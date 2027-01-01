@@ -62,6 +62,13 @@ jobs:
           TELEMETRY_KEY: ${{ secrets.telemetry_key }}
         shell: bash
         run: node -e 'if ((require(process.argv[1]).telemetryKey ?? "") !== process.env.TELEMETRY_KEY) { console.log("the packaged telemetry key is not the one this job was given"); process.exit(1); }' "$PWD/release/win-unpacked/resources/app/package.json"
+      # an optional dependency that does not install fails nothing, and release.yml runs no smoke: without this an installer could leave with
+      # no swap and no pressure (#977)
+      - name: The package carries the native library of the health reads
+        shell: bash
+        run: |
+          library="release/win-unpacked/resources/app/node_modules/@koromix/koffi-win32-x64/win32_x64/koffi.node"
+          [ -f "$library" ] || { echo "no native library at $library"; exit 1; }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-win
@@ -188,6 +195,16 @@ jobs:
 
             $page = Invoke-WebRequest -Uri "http://127.0.0.1:$port/" -Headers $headers -UseBasicParsing
             if ($page.StatusCode -ne 200) { throw "GET / answered $($page.StatusCode)" }
+
+            # swap and pressure come from the packaged native library, under Electron's Node and in the sampling thread (#977). The first
+            # answers may come before the first reading
+            $healthDeadline = (Get-Date).AddSeconds(30)
+            while ($true) {
+              $health = Invoke-RestMethod -Uri "http://127.0.0.1:$port/health" -Headers $headers
+              if (($health.machine.pressure -in @('normal', 'high')) -and ($null -ne $health.machine.swap)) { break }
+              if ((Get-Date) -gt $healthDeadline) { throw "no swap and pressure within 30 s: $($health | ConvertTo-Json -Depth 5 -Compress)" }
+              Start-Sleep -Milliseconds 500
+            }
 
             # the daemon closes every connection right after its answer: the exit code below is the verdict, not this call
             try {
