@@ -8,7 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { Worker } from 'node:worker_threads';
 import { createProcessTables } from '../src/health/processes.js';
-import type { HealthAnswer, HealthQuestion, MachineReading, ProcessRow, ProcessTable, PtyRef } from '../src/health/types.js';
+import type { Asked, EndedPty, HealthAnswer, HealthQuestion, MachineReading, ProcessRow, ProcessTable, PtyRef } from '../src/health/types.js';
 import { posixShell } from '../src/posix-shell.js';
 import type { Exec } from '../src/types.js';
 import { listProcesses } from '../src/win-procs.js';
@@ -39,8 +39,8 @@ async function readingOf(worker: Worker): Promise<MachineReading> {
   return answer.kind === 'machine' ? answer.reading : assert.fail('not a reading');
 }
 
-async function tableOf(worker: Worker, ptys: PtyRef[]): Promise<ProcessTable> {
-  const answer = await ask(worker, { kind: 'processes', ptys });
+async function tableOf(worker: Worker, ptys: PtyRef[], ended: EndedPty[] = []): Promise<ProcessTable> {
+  const answer = await ask(worker, { kind: 'processes', ptys, ended });
   return (answer.kind === 'processes' ? answer.table : undefined) ?? assert.fail('no table');
 }
 
@@ -128,7 +128,7 @@ for (const how of ['script', 'direct'] as const) {
     assert.equal(row.name, 'node');
     const owner = { id: 'health-shim', machine: 'local', root: shell.pid, activityId: 'a', role: 'command', isLive: true } as const;
     // A hidden spawn gets a console of its own, whose conhost.exe is the shell's child; a pty's console host is the daemon's
-    const withoutConsole = async (ptys: PtyRef[]): Promise<ProcessTable> => {
+    const withoutConsole = async ({ ptys }: Asked): Promise<ProcessTable> => {
       const table = await tableOf(worker, ptys);
       return { ...table, rows: table.rows.filter(({ name }) => name !== 'conhost') };
     };

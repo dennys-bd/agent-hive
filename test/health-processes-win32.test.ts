@@ -22,7 +22,7 @@ test('Windows: a row per process with its start in UTC, its cpu from 100 ns unit
   assert.deepEqual(rows, [
     { pid: 4, ppid: 0, ...at, name: 'System', tag: undefined },
     { pid: 20, ppid: 4, ...at, name: 'sh', tag: 'P1' },
-    { pid: 30, ppid: 20, ...at, name: 'node', tag: undefined },
+    { pid: 30, ppid: 20, ...at, name: 'node', tag: undefined, isForeign: true },
   ]);
   assert.ok(!tableScript(1).join().includes('CommandLine'), 'a command line may hold a secret: none is asked for');
 });

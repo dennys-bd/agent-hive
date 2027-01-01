@@ -6,6 +6,7 @@ import { asWorker, FakeHealthWorker } from './health-fake-worker.js';
 
 const TABLE: ProcessTable = { at: 1, cores: 4, ram: 9, rows: [] };
 const PTYS = [{ id: 'P1', root: 7 }];
+const ASKED = { ptys: PTYS, ended: [{ id: 'E1' }] };
 
 function rig(): { thread: HealthThread; workers: FakeHealthWorker[]; failures: string[]; readings: number[] } {
   const workers: FakeHealthWorker[] = [];
@@ -22,30 +23,30 @@ function rig(): { thread: HealthThread; workers: FakeHealthWorker[]; failures: s
 test('a table still out when the machine is asked again is no failure, and each answer reaches its own question (#978)', async () => {
   const { thread, workers, failures, readings } = rig();
   thread.ask();
-  const table = thread.askTable(PTYS);
+  const table = thread.askTable(ASKED);
   workers[0].answer({ rss: 5 });
   thread.ask();
   workers[0].answerTable(TABLE);
-  assert.deepEqual([await table, workers.length, failures, readings, workers[0].tables], [TABLE, 1, [], [5], [PTYS]]);
+  assert.deepEqual([await table, workers.length, failures, readings, workers[0].tables, workers[0].endedAsked], [TABLE, 1, [], [5], [PTYS], [[{ id: 'E1' }]]]);
 });
 
 test('a table answers nothing with no thread up, and never starts one (#978)', async () => {
   const { thread, workers } = rig();
-  assert.equal(await thread.askTable(PTYS), undefined);
+  assert.equal(await thread.askTable(ASKED), undefined);
   assert.equal(workers.length, 0);
 });
 
 test('a thread that fails, is replaced or is dropped settles the table it owed (#978)', async () => {
   const failed = rig();
   failed.thread.ask();
-  const first = failed.thread.askTable(PTYS);
+  const first = failed.thread.askTable(ASKED);
   failed.workers[0].fail('boom');
   assert.equal(await first, undefined);
   failed.thread.ask();
-  const second = failed.thread.askTable(PTYS);
+  const second = failed.thread.askTable(ASKED);
   failed.thread.ask(); // the machine's answer never came
   assert.equal(await second, undefined);
-  const third = failed.thread.askTable(PTYS);
+  const third = failed.thread.askTable(ASKED);
   failed.workers[1].answerTable(TABLE); // a late one of the replaced thread
   await failed.thread.drop();
   assert.equal(await third, undefined);

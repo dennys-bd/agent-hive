@@ -1,6 +1,6 @@
 // The process tables on the main thread (#978): the cache, the cpu between two tables, and the rows by activity.
 import type { HealthOwners, PtyOwner } from './pty-owners.js';
-import { type ActivityProcesses, type ProcessEntry, type ProcessesSnapshot, type ProcessRow, type ProcessTable, type PtyRef, TABLE_IDLE_MS, TABLE_TTL_MS } from './types.js';
+import { type ActivityProcesses, type Asked, type ProcessEntry, type ProcessesSnapshot, type ProcessRow, type ProcessTable, TABLE_IDLE_MS, TABLE_TTL_MS } from './types.js';
 
 const PERCENT = 100;
 type CpuOf = (row: ProcessRow) => number | undefined;
@@ -108,7 +108,7 @@ export function joined(host: ProcessesSnapshot, distros: readonly ProcessesSnaps
 }
 
 export interface TableDeps {
-  ask(ptys: PtyRef[]): Promise<ProcessTable | undefined>;
+  ask(asked: Asked): Promise<ProcessTable | undefined>;
   owners(): HealthOwners; // read again when the answer comes: a pty may have ended meanwhile
   platform: NodeJS.Platform;
   machine?: string; // #979: the distro whose tables these are; absent for the host's
@@ -125,7 +125,8 @@ export function createProcessTables({ ask, owners, platform, machine, now }: Tab
   let before: ProcessTable | undefined;
   let taking: Promise<boolean> | undefined;
   const take = async (): Promise<boolean> => {
-    const table = await ask(owners().ptys.map(({ id, root }) => (root === undefined ? { id } : { id, root })));
+    // Temporary, until Task 6 hands the records here: no ended pty is asked about yet
+    const table = await ask({ ptys: owners().ptys.map(({ id, root }) => (root === undefined ? { id } : { id, root })), ended: [] });
     if (table === undefined) return false;
     before = last;
     last = table;

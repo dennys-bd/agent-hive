@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createProcessTables, type ProcessTables } from '../src/health/processes.js';
 import type { HealthOwners, PtyOwner } from '../src/health/pty-owners.js';
-import type { ProcessesSnapshot, ProcessRow, ProcessTable, PtyRef } from '../src/health/types.js';
+import type { Asked, ProcessesSnapshot, ProcessRow, ProcessTable, PtyRef } from '../src/health/types.js';
 
 const NOW = 1_800_000_000_000;
 const row = (pid: number, ppid: number, ptyId: string, over: Partial<ProcessRow> = {}): ProcessRow =>
@@ -15,7 +15,7 @@ function rig(ptys: PtyOwner[], rows: ProcessRow[] | undefined, platform: NodeJS.
   const next = { rows };
   const clock = { now: NOW };
   const owners = { ptys };
-  const ask = async (refs: PtyRef[]): Promise<ProcessTable | undefined> => {
+  const ask = async ({ ptys: refs }: Asked): Promise<ProcessTable | undefined> => {
     asked.push(refs);
     return next.rows === undefined ? undefined : { at: clock.now, cores: 4, ram: 999, rows: next.rows };
   };

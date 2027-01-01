@@ -14,7 +14,8 @@ async function tableIn(io: ProcIo, ptyIds: readonly string[], helperPid: number)
   if (bootId === undefined || bootId === '') return undefined;
   try {
     const raw = await readLinuxProcesses(io, new Set(ptyIds));
-    return { ...tableOf(raw, ptyIds.map((id) => ({ id })), helperPid, io.now(), io.cores()), bootId };
+    const asked = { ptys: ptyIds.map((id) => ({ id })), ended: [] };
+    return { ...tableOf(raw, asked, { daemonPid: helperPid, at: io.now(), cores: io.cores(), platform: 'linux' }), bootId };
   } catch {
     return undefined;
   }

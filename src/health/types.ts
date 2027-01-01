@@ -128,6 +128,9 @@ export interface PtyRef { id: string; root?: number }
 /** A pty that ended (#981). span: Windows only, and only with a recorded exit: what its direct children are found by. */
 export interface EndedPty { id: string; span?: { pid: number; from: number; to: number } }
 
+/** What a table looks for (#981): the ptys an activity holds, then those that ended. */
+export interface Asked { ptys: PtyRef[]; ended: EndedPty[] }
+
 /** A row that crosses between the threads: a process of a pty asked about. */
 export interface ProcessRow {
   pid: number;
@@ -147,11 +150,11 @@ export interface ProcessTable { at: number; cores: number; ram: number; rows: Pr
 /** What a distro's helper answers (#979). stalled: PSI's some avg60, absent on WSL 1 and on a kernel without PSI. */
 export interface DistroReading { memory?: Usage; stalled?: number; table?: ProcessTable } // no table: not asked for, or not read
 
-export type HealthQuestion = { kind: 'machine' } | { kind: 'processes'; ptys: PtyRef[] };
+export type HealthQuestion = { kind: 'machine' } | ({ kind: 'processes' } & Asked);
 export type HealthAnswer = { kind: 'machine'; reading: MachineReading } | { kind: 'processes'; table?: ProcessTable }; // no table: the read failed
 
-/** One process as a reader sees it; never posted. tag: its HIVE_PTY_ID, when it is one asked about. */
-export interface RawProcess extends Omit<ProcessRow, 'ptyId'> { tag?: string }
+/** One process as a reader sees it; never posted. isForeign: it shows a HIVE_PTY_ID nobody asked about (#981), whose value stays in the reader. */
+export interface RawProcess extends Omit<ProcessRow, 'ptyId'> { isForeign?: true }
 
 /** What the process readers read through: the worker's real one, or a test's recorded text. */
 export interface ProcessIo {

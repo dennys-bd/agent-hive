@@ -28,7 +28,7 @@ const MEMORY = { used: 7000 * KB, total: 16_000 * KB };
 
 test('on WSL 2: memory, the PSI figure, and the rows of the ptys asked about with the boot id; no token leaves (#979)', async () => {
   const reading = await readDistro(distro(WSL2), ['P1'], HELPER);
-  const common = { startKey: '360000', startedAt: PROCESS_NOW - 3_600_000, cpuMs: 2000, ram: 10 * KB, ptyId: 'P1' };
+  const common = { startKey: '360000', startedAt: PROCESS_NOW - 3_600_000, cpuMs: 2000, ram: 10 * KB, ptyId: 'P1', tag: 'P1' };
   assert.deepEqual(reading, {
     memory: MEMORY, stalled: 12.34,
     // the ptys' processes, the helper and what it started; never another Hive's

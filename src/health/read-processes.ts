@@ -5,7 +5,7 @@ import { tableOf } from './attribution.js';
 import { procIo } from './proc-io.js';
 import { readDarwinProcesses, readLinuxProcesses } from './processes-posix.js';
 import { readWin32Processes, residentTable, startTablePowerShell, TAGS_SCRIPT } from './processes-win32.js';
-import type { ProcessIo, ProcessTable, PtyRef, RawProcess } from './types.js';
+import type { ProcessIo, Asked, ProcessTable, RawProcess } from './types.js';
 
 const execFileAsync = promisify(execFile);
 const TAGS_TIMEOUT_MS = 5000;
@@ -28,12 +28,12 @@ export const processIo = (tableIdleMs: number): ProcessIo => ({
   msysTags,
 });
 
-/** One table of the processes of `ptys` on `platform`. Never rejects, and never says why it failed: an execFile error carries the output, which
+/** One table of the processes of `asked` on `platform`. Never rejects, and never says why it failed: an execFile error carries the output, which
  *  here is every environment. */
-export async function readProcesses(platform: NodeJS.Platform, io: ProcessIo, ptys: readonly PtyRef[], daemonPid: number): Promise<ProcessTable | undefined> {
+export async function readProcesses(platform: NodeJS.Platform, io: ProcessIo, asked: Asked, daemonPid: number): Promise<ProcessTable | undefined> {
   try {
-    const raw = (await READERS[platform]?.(io, new Set(ptys.map(({ id }) => id)))) ?? [];
-    return raw.length === 0 ? undefined : tableOf(raw, ptys, daemonPid, io.now(), io.cores()); // a machine always runs something
+    const raw = (await READERS[platform]?.(io, new Set([...asked.ptys, ...asked.ended].map(({ id }) => id)))) ?? [];
+    return raw.length === 0 ? undefined : tableOf(raw, asked, { daemonPid, at: io.now(), cores: io.cores(), platform }); // a machine always runs something
   } catch {
     return undefined;
   }

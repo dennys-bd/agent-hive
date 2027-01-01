@@ -83,3 +83,18 @@ test('a system that does not read rejects (#978)', async () => {
   await assert.rejects(readDarwinProcesses(fakeProcessIo(), new Set()));
   await assert.rejects(readLinuxProcesses(fakeProcessIo(), new Set()));
 });
+
+test('macOS: the last HIVE_PTY_ID of the line decides, asked about or not: an argument that names a known one does not hide the environment\'s (#981)', async () => {
+  const lines = `  502 node run.js HIVE_PTY_ID=P1 HIVE_PTY_ID=another-hive\n  503 node run.js HIVE_PTY_ID=another-hive HIVE_PTY_ID=P1\n  504 node HIVE_PTY_ID=\n`;
+  const io = fakeProcessIo({ exec: async (_file, args) => ({ stdout: args.includes('-axEww') ? lines : PS }) });
+  const rows = await readDarwinProcesses(io, new Set(['P1']));
+  assert.deepEqual(rows.slice(2).map(({ tag, isForeign }) => [tag, isForeign]), [[undefined, true], ['P1', undefined], [undefined, undefined]]);
+  assert.ok(!JSON.stringify(rows).includes('another-hive'));
+});
+
+test('Linux: a tag nobody asked about is foreign, and its value stays in the reader (#981)', async () => {
+  const files: Record<string, string> = { ...PROC, '/proc/10/environ': 'HIVE_PTY_ID=another-hive\0' };
+  const rows = await readLinuxProcesses(fakeProcessIo({ listProc: () => ['10', '11'], readProc: (path) => files[path] }), new Set(['P1']));
+  assert.deepEqual(rows.map(({ tag, isForeign }) => [tag, isForeign]), [[undefined, true], [undefined, undefined]]);
+  assert.ok(!JSON.stringify(rows).includes('another-hive'));
+});

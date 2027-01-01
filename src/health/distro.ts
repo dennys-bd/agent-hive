@@ -78,7 +78,7 @@ function createDistro(machine: Machine, deps: DistrosDeps): Distro {
     return onHostClock(outcome.table, deps.now(), deps.cores());
   };
   const newTables = (): ProcessTables => createProcessTables({
-    ask: (ptys) => ask(ptys.map((pty) => pty.id)), owners: () => ownersOn(deps.owners(), id), platform: 'linux', machine: id, now: deps.now,
+    ask: ({ ptys }) => ask(ptys.map((pty) => pty.id)), owners: () => ownersOn(deps.owners(), id), platform: 'linux', machine: id, now: deps.now,
   });
   let tables = newTables();
   let health: DistroHealth | undefined; // undefined: not connected at the last sample

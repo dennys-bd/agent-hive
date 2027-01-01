@@ -1,6 +1,6 @@
 // The sampling thread as the sampler drives it (#975, #978): who starts it, what counts as its failure, and which answer is whose.
 import { Worker } from 'node:worker_threads';
-import type { HealthAnswer, MachineReading, ProcessTable, PtyRef } from './types.js';
+import type { HealthAnswer, MachineReading, Asked, ProcessTable } from './types.js';
 
 export const SAMPLE_MS = 10_000;
 const MS_PER_SECOND = 1000;
@@ -24,7 +24,7 @@ function attach(worker: HealthWorker, onAnswer: (answer: HealthAnswer) => void, 
 
 export interface HealthThread {
   ask(): void; // for the machine: an answer that did not come by the next ask is a failure
-  askTable(ptys: PtyRef[]): Promise<ProcessTable | undefined>; // undefined: no thread, a failed read, or a table already asked for
+  askTable(asked: Asked): Promise<ProcessTable | undefined>; // undefined: no thread, a failed read, or a table already asked for
   drop(): Promise<void>;
 }
 
@@ -83,9 +83,9 @@ export function createThread(start: () => HealthWorker | undefined, onReading: (
     isWaiting = true;
     worker.postMessage({ kind: 'machine' });
   };
-  const askTable = (ptys: PtyRef[]): Promise<Table> => {
+  const askTable = ({ ptys, ended }: Asked): Promise<Table> => {
     if (worker === undefined || table.isOut()) return Promise.resolve(undefined);
-    worker.postMessage({ kind: 'processes', ptys });
+    worker.postMessage({ kind: 'processes', ptys, ended });
     return table.wait();
   };
   return { ask, askTable, drop };

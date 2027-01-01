@@ -11,7 +11,7 @@ const processes = processIo(tableIdleMs);
 
 async function answerTo(question: HealthQuestion): Promise<HealthAnswer> {
   if (question.kind === 'machine') return { kind: 'machine', reading: await readMachine(process.platform, machine) };
-  return { kind: 'processes', table: await readProcesses(process.platform, processes, question.ptys, process.pid) };
+  return { kind: 'processes', table: await readProcesses(process.platform, processes, question, process.pid) };
 }
 
 parentPort?.on('message', (question: HealthQuestion) => {

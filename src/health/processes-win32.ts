@@ -4,6 +4,7 @@ import { type ChildProcessByStdio, spawn } from 'node:child_process';
 import type { Readable, Writable } from 'node:stream';
 import { residentPowerShell } from '../platform-commands.js';
 import { withoutPsModulePath } from '../win-procs.js';
+import { shownTag } from './attribution.js';
 import type { ProcessIo, RawProcess } from './types.js';
 
 export type TableChild = ChildProcessByStdio<Writable, Readable, null>;
@@ -96,7 +97,7 @@ export function residentTable(start: () => TableChild, timeoutMs = TABLE_TIMEOUT
  *  one's Windows pid, by its MSYS pid. -s: one that ended meanwhile is no error. */
 export const TAGS_SCRIPT = 'grep -Hazs "^HIVE_PTY_ID=" /proc/[0-9]*/environ; grep -Hs "" /proc/[0-9]*/winpid; exit 0';
 
-function parseTags(stdout: string, ids: ReadonlySet<string>): ReadonlyMap<number, string> {
+function parseTags(stdout: string): ReadonlyMap<number, string> {
   const entries = stdout.split(/[\0\r\n]+/);
   const found = (pattern: RegExp): [string, string][] => entries.flatMap((entry): [string, string][] => {
     const match = pattern.exec(entry);
@@ -105,7 +106,7 @@ function parseTags(stdout: string, ids: ReadonlySet<string>): ReadonlyMap<number
   const winpids = new Map(found(/^\/proc\/(\d+)\/winpid:(\d+)$/));
   return new Map(found(/^\/proc\/(\d+)\/environ:HIVE_PTY_ID=(\S+)$/).flatMap(([pid, id]): [number, string][] => {
     const winpid = winpids.get(pid);
-    return winpid === undefined || !ids.has(id) ? [] : [[Number(winpid), id]];
+    return winpid === undefined ? [] : [[Number(winpid), id]];
   }));
 }
 
@@ -119,7 +120,7 @@ function startOf(date: string): number | undefined {
 
 const decoded = (text: string): string => Buffer.from(text, 'base64').toString('utf8');
 
-function parseRow(line: string, tags: ReadonlyMap<number, string>): RawProcess[] {
+function parseRow(line: string, tags: ReadonlyMap<number, string>, ids: ReadonlySet<string>): RawProcess[] {
   const fields = line.split('|');
   if (fields.length !== 7) return [];
   const [pid, ppid, startKey, kernel, user, ram, name] = fields;
@@ -127,12 +128,12 @@ function parseRow(line: string, tags: ReadonlyMap<number, string>): RawProcess[]
   if (startedAt === undefined) return []; // the System Idle Process has no start
   return [{
     pid: Number(pid), ppid: Number(ppid), startKey, startedAt, name: decoded(name).replace(/\.exe$/i, ''),
-    cpuMs: (Number(kernel) + Number(user)) / UNITS_PER_MS, ram: Number(ram), tag: tags.get(Number(pid)),
+    cpuMs: (Number(kernel) + Number(user)) / UNITS_PER_MS, ram: Number(ram), ...shownTag(tags.get(Number(pid)), ids),
   }];
 }
 
 export async function readWin32Processes(io: ProcessIo, ids: ReadonlySet<string>): Promise<RawProcess[]> {
   const [table, tags] = await Promise.all([io.winTable(), io.msysTags().catch(() => '')]); // without Git the parent chain alone answers
-  const byPid = parseTags(tags, ids);
-  return table.split(/\r?\n/).flatMap((line) => parseRow(line, byPid));
+  const byPid = parseTags(tags);
+  return table.split(/\r?\n/).flatMap((line) => parseRow(line, byPid, ids));
 }
