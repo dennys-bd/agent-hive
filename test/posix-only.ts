@@ -49,3 +49,6 @@ export const NO_HANGUP: string | false = process.platform === 'win32' && 'win32 
 
 // #971: the distro's stop reads /proc and its test starts a setsid child; macOS has neither, and the wsl-* lanes run it in a real distro
 export const ONLY_LINUX: string | false = process.platform !== 'linux' && 'Linux only: the script reads /proc, and the test starts a setsid child';
+
+// #978: macOS and Linux show a process's environment, so a child whose parent died is still found by its HIVE_PTY_ID
+export const NO_ENVIRON: string | false = process.platform === 'win32' && 'win32 shows no process\'s environment: a native child whose parent died cannot be found';

@@ -1,21 +1,14 @@
-import { Worker } from 'node:worker_threads';
 import type { Logger } from '../log.js';
 import { createLoopStats, type LoopStats } from './daemon-stats.js';
 import { append } from './history.js';
 import { linuxPressure } from './machine-linux.js';
 import type { HealthOptions } from './options.js';
 import type { CpuTicks, EventLoopDelay, HealthPoint, HealthSnapshot, MachineHealth, MachineReading } from './types.js';
+import { createThread, SAMPLE_MS, type StartHealthWorker } from './thread.js';
 
-const SAMPLE_MS = 10_000;
-const MS_PER_SECOND = 1000;
+export { type HealthWorker, type StartHealthWorker, startHealthWorker } from './thread.js';
+
 const PERCENT = 100;
-
-/** The part of a thread the sampler uses; a test hands an emitter. */
-export type HealthWorker = Pick<Worker, 'postMessage' | 'on' | 'unref' | 'terminate'>;
-export type StartHealthWorker = (home: string) => HealthWorker;
-
-/** The real thread. run.ts injects it, so no test starts one by booting a Hive. */
-export const startHealthWorker: StartHealthWorker = (home) => new Worker(new URL('./worker.js', import.meta.url), { workerData: { home } });
 
 export interface SamplerDeps {
   home: string; // the free disk is its volume's
@@ -63,60 +56,6 @@ function withReading(before: Samples, reading: MachineReading, at: number, { lin
 
 // An old pressure must not stay on screen as the machine's now; what already happened stays true
 const withoutReading = ({ ticks, history }: Samples): Samples => ({ machine: {}, ticks, history });
-
-const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-
-// error is always listened to: a thread's error with no listener would end the daemon. unref last: a message listener refs the thread again
-function attach(worker: HealthWorker, onReading: (reading: MachineReading) => void, onEnd: (why: string) => void): void {
-  worker.on('message', onReading);
-  worker.on('error', (err: unknown) => onEnd(messageOf(err)));
-  worker.on('exit', (code: number) => onEnd(`it exited (${code})`));
-  worker.unref();
-}
-
-interface Thread {
-  ask(): void;
-  drop(): Promise<void>;
-}
-
-// One thread at a time. What a dropped one still sends, or the exit its own terminate causes, counts for nothing
-function createThread(start: () => HealthWorker | undefined, onReading: (reading: MachineReading) => void, onFailure: (why: string) => void): Thread {
-  let worker: HealthWorker | undefined;
-  let isWaiting = false; // for the answer to the last question
-  const drop = async (): Promise<void> => {
-    const dropped = worker;
-    worker = undefined;
-    isWaiting = false;
-    await dropped?.terminate();
-  };
-  const fail = (why: string): void => {
-    void drop();
-    onFailure(why);
-  };
-  const connect = (): HealthWorker | undefined => {
-    try {
-      const started = start();
-      if (started === undefined) return undefined;
-      attach(started, (reading) => {
-        if (worker !== started) return;
-        isWaiting = false;
-        onReading(reading);
-      }, (why) => { if (worker === started) fail(why); });
-      return started;
-    } catch (err) {
-      fail(messageOf(err));
-      return undefined;
-    }
-  };
-  const ask = (): void => {
-    if (isWaiting) fail(`no answer in ${SAMPLE_MS / MS_PER_SECOND} s`);
-    worker ??= connect();
-    if (worker === undefined) return; // the next tick tries again
-    isWaiting = true;
-    worker.postMessage('machine');
-  };
-  return { ask, drop };
-}
 
 /** The daemon's health (#975): asks the thread for a reading every 10 s and keeps what comes of it, in this process's memory only. */
 export function createSampler({ home, platform, startWorker, options, loopStats = createLoopStats, log, now }: SamplerDeps): Sampler {
