@@ -89,14 +89,24 @@ test('the summary counts what is left and applied, keeps asked, and lists a quie
   await store.save('app', propose(config, 'app', [SETUP, TEARDOWN, BAD_TIMEOUT]));
   await store.markApplied('app', 'p1', ['i1']);
   await store.ask('site', ASKED);
-  assert.deepEqual(await get('proposals'), [200, { workspaces: [{ workspace: 'app', proposal: { ...BY, left: 2, applied: 1 } }, { workspace: 'site', asked: ASKED }, { workspace: 'docs' }] }]);
+  assert.deepEqual(await get('proposals'), [200, { workspaces: [{ workspace: 'app', proposal: { ...BY, left: 2, applied: 1, kinds: ['teardown', 'setupTimeout'] } }, { workspace: 'site', asked: ASKED }, { workspace: 'docs' }] }]);
+});
+
+test('the summary names each kind left once, in the proposal\'s order, and no kind that only an applied item has (#1410)', async (t) => {
+  const { config, store, get } = await serve(t);
+  const nested = (value: string): object => ({ kind: 'nestedRepo', value });
+  await store.save('app', propose(config, 'app', [SETUP, nested('docs'), TEARDOWN, nested('site')]));
+  await store.markApplied('app', 'p1', ['i1']);
+  const [, body] = await get('proposals');
+  const [app] = body.workspaces as { proposal?: { kinds: string[] } }[];
+  assert.deepEqual(app?.proposal?.kinds, ['nestedRepo', 'teardown']);
 });
 
 test('a file that is not JSON reads as quiet in the summary, fails its own read, and logs the error\'s class alone (#1408)', async (t) => {
   const { home, config, store, lines, get } = await serve(t);
   await store.save('app', propose(config, 'app', [SETUP]));
   await writeFile(proposalPath(home, 'site'), 'not json');
-  assert.deepEqual(await get('proposals'), [200, { workspaces: [{ workspace: 'app', proposal: { ...BY, left: 1, applied: 0 } }, { workspace: 'site' }, { workspace: 'docs' }] }]);
+  assert.deepEqual(await get('proposals'), [200, { workspaces: [{ workspace: 'app', proposal: { ...BY, left: 1, applied: 0, kinds: ['setup'] } }, { workspace: 'site' }, { workspace: 'docs' }] }]);
   const [status, body] = await get('site/proposal');
   assert.deepEqual([status, body.code, typeof body.error], [500, 'proposal_failed', 'string']);
   assert.deepEqual(lines, ['ERROR proposal site: summary not read (SyntaxError)', 'ERROR proposal site: read failed (SyntaxError)']);
@@ -240,7 +250,7 @@ test('through the server: a setup and a variable are saved and the workspace\'s 
   const [workspace] = (await hive.saved()).comb.workspaces;
   assert.deepEqual([workspace?.setup, workspace?.variables, workspace?.teardown], ['RUN new', { testCommand: 'pnpm run-every-check' }, undefined]);
   assert.match(await readFile(skill, 'utf8'), /pnpm run-every-check/);
-  assert.deepEqual(await hive.summary(), { workspaces: [{ workspace: WORKSPACE, proposal: { ...BY, left: 1, applied: 2 } }] });
+  assert.deepEqual(await hive.summary(), { workspaces: [{ workspace: WORKSPACE, proposal: { ...BY, left: 1, applied: 2, kinds: ['teardown'] } }] });
 });
 
 test('through the server: a new command with a new semaphore has its shim, and the semaphore holds a second line (#1408)', { timeout: 60_000 }, async (t) => {
@@ -271,7 +281,7 @@ test('through the server: a config file that cannot be written applies nothing a
   assert.deepEqual(await hive.post(APPLY, { id: 'p1', items: ['i1'] }), [500, { error: SAVE_MESSAGE, code: 'not_written' }]);
   const { config } = (await (await hiveFetch(`${hive.base}/settings`)).json()) as { config: Config };
   assert.equal(config.comb.workspaces[0]?.setup, undefined);
-  assert.deepEqual(await hive.summary(), { workspaces: [{ workspace: WORKSPACE, proposal: { ...BY, left: 1, applied: 0 } }] });
+  assert.deepEqual(await hive.summary(), { workspaces: [{ workspace: WORKSPACE, proposal: { ...BY, left: 1, applied: 0, kinds: ['setup'] } }] });
 });
 
 test('through the server: an apply and a Settings save at once keep both changes (#1408)', { timeout: 60_000 }, async (t) => {

@@ -173,6 +173,8 @@ import { NO_OWNERS, ptyOwners } from './health/pty-owners.js';
 import { createSampler, type StartHealthWorker } from './health/sampler.js';
 import { registerHealthRoute } from './server-health.js';
 import { registerHealthProcessesRoute } from './server-health-processes.js';
+import { createWorktreesSize, type StartSizeWorker } from './health/worktrees-size.js';
+import { registerHealthWorktreesRoute } from './server-health-worktrees.js';
 import { registerUiErrorRoutes } from './server-ui-errors.js';
 import { NO_TELEMETRY, type Telemetry } from './telemetry.js';
 import { registerHoldingsRoute } from './server-holdings.js';
@@ -275,6 +277,7 @@ export interface ServerDeps {
   devTools?: DevTools; // #937: macOS's Developer Tools permission, built by bootHive for its home. Absent (tests, an embedded server): not supported
   telemetry?: Telemetry; // #761: opt-in telemetry, built by bootHive for its home; the fact log hands it every record, and close() closes it. Absent (tests, an embedded server): blocked
   healthWorker?: StartHealthWorker; // #975: starts the sampling thread; run.ts injects the real one. Absent (tests, an embedded server): nothing is sampled
+  sizeWorker?: StartSizeWorker; // #982: starts the thread that walks one worktrees folder; run.ts injects the real one. Absent (tests, an embedded server): nothing is measured
   headless?: HeadlessSeams; // #877: tests' fake agent CLI for an evaluation's runs
   benchmarkSeams?: { evaluateRun?: BenchEvaluatorDeps['evaluateRun']; io?: BenchRunnerDeps['io'] }; // #1201: tests hold a run's evaluation or an experiment's loop open
   exec?: Exec; // git for the spawn's worktree, the deleteActivity effect and the task routes, gh for the PR states (#207); tests inject a fake and see the calls
@@ -477,6 +480,8 @@ export function createServer(deps: ServerDeps): HiveServer {
   const registry = createMachines({ local: localMachine, platform: process.platform, wsl });
   const machines = ghMachines(deps.machines ?? registry, ghEnv);
   const machineFor: MachineFor = (activity) => machines.for(activity);
+  // #982: process state like the sampler's; the workspaces are read at each measure, so a Settings save counts at the next one
+  const worktreesSize = createWorktreesSize({ workspaces: () => live?.runtime.config.comb.workspaces ?? [], machineFor, startWorker: deps.sizeWorker, log, now: Date.now });
   // #1329: a distro's token, one holder per machine kept for the daemon's life, for a host whose gh has no login
   const distroTokens = new Map<MachineId, GhToken>();
   const distroToken = (machine: MachineId): GhToken => {
@@ -1689,6 +1694,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   registerTelemetryRoutes(app, { telemetry, log }); // #761: outside requireLive, as the tour asks in setup mode too
   registerHealthRoute(app, { sampler }); // #975: outside requireLive, as the machine's health needs no config
   registerHealthProcessesRoute(app, { sampler }); // #978
+  registerHealthWorktreesRoute(app, { requireLive, worktreesSize }); // #982
   // The plugins view's items (#315): the catalogue and the custom store under <home>/custom/. onChange is #316's per-workspace render, a no-op until it lands
   const customStore = createCustomStore({ home, pluginSource: shippedPlugin, workspaces: () => live?.runtime.config.comb.workspaces ?? [], onChange: (workspaces) => { if (live) void pluginRender.write(live.runtime.config, workspaces); }, log });
   registerPluginRoutes(app, { requireLive, store: customStore, home, pluginSource: shippedPlugin, hive: hiveVariables, log });
@@ -1996,6 +2002,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     treeWatch.close(); // #502: no watcher, poll or lease timer outlives the server
     keepAwake.stop(); // #226: no power assertion outlives the server
     await Promise.all([distroInstalls.close(), pool.killAll()]); // #1338: the installs' terminals are outside the pool; children of the Hive: none should outlive it; awaited so the sessions are gone before the process is
+    worktreesSize.stop(); // #982: before the links close, or each connected distro's folder would be logged as one that could not be read
     registry.close(); // #945: no distro's helper outlives the Hive; after the kills, as the decision orders
     semaphores?.stop(); // #798: no sweep outlives the server; after the kills, whose exits free permits and could re-arm it
     await shimsInstall; // #800: no install writes into a home that is going away

@@ -201,6 +201,23 @@ test('close() ends the helper, and a call after it rejects with closed and spawn
   assert.deepEqual([r.children.length, probes(r)], [spawned, 1]);
 });
 
+test('isConnected() is true only while a helper\'s link is open, and asking starts nothing (#982)', async (t) => {
+  const r = await rig(t);
+  assert.equal(r.machine.isConnected(), false);
+  assert.deepEqual([r.children.length, r.argv.length], [0, 0], 'no wsl.exe ran: one would wake the distro');
+  await r.machine.fs.stat(r.home);
+  assert.equal(r.machine.isConnected(), true);
+  const helper = spawnedWith(r, SPAWN_LINE)[0];
+  helper?.kill();
+  await exitOf(helper);
+  assert.equal(r.machine.isConnected(), false, 'the link ended with its helper');
+  assert.equal(spawnedWith(r, SPAWN_LINE).length, 1, 'and no other was started');
+  await r.machine.fs.stat(r.home);
+  assert.equal(r.machine.isConnected(), true, 'the next call started one');
+  r.machine.close();
+  assert.equal(r.machine.isConnected(), false);
+});
+
 test('info() after close() throws closed, both before the first hello and after one (#945)', async (t) => {
   const fresh = await rig(t);
   fresh.machine.close();

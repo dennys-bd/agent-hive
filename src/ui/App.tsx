@@ -3,6 +3,7 @@ import { toast } from '@/lib/toast';
 import { DecompositionHost } from '@/components/DecompositionDialog';
 import { CopyToastHost } from '@/components/CopyToastHost';
 import { MergeToastHost } from '@/components/MergeToastHost';
+import { ProposalToastHost } from '@/components/ProposalToast';
 import { NewWorkspaceHost } from '@/components/new-workspace/NewWorkspaceHost';
 import { ReportHost } from '@/components/ReportDialog';
 import { Toaster } from '@/components/ui/sonner';
@@ -28,7 +29,7 @@ import { languageView, type SettingsView } from '@/lib/settings-sections';
 import { listenFrameKeys, runShortcut } from '@/lib/dock-layout';
 import { isViewStateLoaded } from '@/lib/view-state';
 import { terminalFontStack } from '@/lib/xterm-setup';
-import { REVIEWER_DEFAULTS, type LanguageId, type MachineId } from '../types';
+import { REVIEWER_DEFAULTS, type LanguageId, type MachineId, type SettingsResult } from '../types';
 import { HIVE_SOURCE } from '../tasks';
 import { TOUR_STEPS, type TourStep } from '../view-state';
 
@@ -49,6 +50,7 @@ export function App() {
   // Settings is a full page over the dashboard once configured (#294, #510); the first-run form has no state of its own here.
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsView, setSettingsView] = useState<SettingsView>(); // the footer's editar regras opens Settings on rules, a source's configurar on its detail page
+  const [settingsRun, setSettingsRun] = useState(0); // #1410: a new one mounts Settings again
   const [selected, setSelected] = useState<Selection>();
   const openTask = useCallback((taskId: string) => setSelected({ taskId }), []);
   const [pending, setPending] = useState<Selection>(); // a menu bar request (#192) waiting for `state` to hold its task
@@ -122,9 +124,16 @@ export function App() {
   // A task reference clicked in a panel tab (#588) opens that task's panel, as the menu bar's window:select does (#192, #283)
   const taskRefs = taskRefsOf(info, openTask);
 
-  async function onSaved(): Promise<void> {
+  // #1410: a save that added a workspace shows the page again on its card, where the offer is. Mounted again and not resynced: a resync gives
+  // every row a new id, and the source pickers load by those once, on mount. The first run has no Settings to come back to
+  async function onSaved(_result: SettingsResult, [added]: readonly string[]): Promise<void> {
     const next = await reload();
     setup.applyLanguage(next.language);
+    if (info?.configured && added !== undefined) {
+      setSettingsView({ section: 'workspaces', workspace: added });
+      setSettingsRun((n) => n + 1);
+      return;
+    }
     setSettingsOpen(false);
     setSettingsView(undefined);
   }
@@ -163,7 +172,7 @@ export function App() {
         </SetupProviders>
       </div>
       </FullScreenContext.Provider>
-      {settingsOpen && <Settings info={info} state={state} view={settingsView} tours={{ devTools, telemetry, onReplay: replayTour }} onSaved={onSaved} onCancel={leaveSettings} />}
+      {settingsOpen && <Settings key={settingsRun} info={info} state={state} view={settingsView} tours={{ devTools, telemetry, onReplay: replayTour }} onSaved={onSaved} onCancel={leaveSettings} />}
       {/* #657: over the dashboard, never over Settings: the workspace step's own click opens Settings, and the card waits until it closes */}
       {!settingsOpen && isViewStateLoaded() && <Tour info={info} facts={factsOf(info, state, selected?.fromActivity === true)} agents={info.agents} tools={info.tools} onChecked={reload} devTools={devTools} telemetry={telemetry} replay={replay} onReplay={setReplay} flowPick={flowPick} onShown={turnTipOff}>{!isTipOff && devTools.known && <DevToolsTip devTools={devTools} onClose={turnTipOff} />}</Tour>}
       {/* #1342: a refused run's toast leads to Settings, so the toasts get the way there too */}
@@ -171,6 +180,7 @@ export function App() {
       <DecompositionHost state={state} />
       <MergeToastHost state={state} openTask={openTask} />
       <CopyToastHost state={state} />
+      <ProposalToastHost connected={connected} openSettings={openSettings} />
       <NewWorkspaceHost
         workspaces={info.config?.comb.workspaces ?? []} onOpen={openWorkspace} onAddFolder={(folder) => openSettings({ section: 'workspaces', folder })} onOpenAccounts={() => openSettings({ section: 'execution' })}
         onSaved={() => { if (!settingsOpen) reload().catch((err: Error) => { toast.error(err.message); }); }}

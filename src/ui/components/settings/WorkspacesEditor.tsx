@@ -3,6 +3,7 @@ import { toast } from '@/lib/toast';
 import { EnvEditor } from '@/components/settings/EnvEditor';
 import { GitForWindowsLine } from '@/components/settings/GitForWindowsLine';
 import { MemorySection } from '@/components/settings/MemorySection';
+import { ProposalRow } from '@/components/settings/ProposalRow';
 import { WorkspaceBenchmarkPr } from '@/components/settings/WorkspaceBenchmarkPr';
 import { WorkspaceColorPicker } from '@/components/settings/WorkspaceColorPicker';
 import { WorkspaceLines, WslSwitch } from '@/components/settings/WorkspaceMachine';
@@ -135,6 +136,8 @@ function WorkspaceCard({ row, n, rows, canRemove, saved, state, onCapSaved }: Wo
       </div>
       {/* #1401: how many of the Hive's workers its tasks may take at once */}
       <WorkspaceMaxWorkers row={row} onChange={onChange} />
+      {/* #1410: where its proposal stands; a workspace not saved yet has none to ask for */}
+      {row.savedName !== '' && <ProposalRow workspace={row.savedName} state={state} />}
       {/* #854: where the workers' worktrees start from and where their PRs go */}
       <CardGroup title={t('settings.fork.group')} hint={t('settings.fork.hint')} anchor={settingAnchor('settings.fork.group', row.id)}>
         <WorkspaceFork row={placedRow} saved={saved} state={state} onChange={onChange} />

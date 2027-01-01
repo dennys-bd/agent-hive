@@ -3,6 +3,7 @@ import { releaseLock, removeDaemonSecret } from './daemon-files.js';
 import { bootHive } from './hive.js';
 import { hiveHome } from './home.js';
 import { startHealthWorker } from './health/sampler.js';
+import { startSizeWorker } from './health/worktrees-size.js';
 import { homeLog } from './home-log.js';
 import { readSystemLang, SYSTEM_READS, takeDaemonEnv } from './locale-env.js';
 import { nodePtySpawn } from './pty-spawn.js';
@@ -49,7 +50,7 @@ process.on('SIGINT', onSignal);
 // hiveHome() inside the promise: a relative HIVE_HOME (#310) throws, and the catch below turns it into one line instead of a stack trace
 const booted = Promise.resolve().then(() => {
   const home = hiveHome();
-  return bootHive(home, { readPlanLimits: planLimitsReading, onStop: () => shutdown('stop'), spawnPty: nodePtySpawn, healthWorker: startHealthWorker, ...(locale ? { locale } : {}) }) // none or '': the Node locale
+  return bootHive(home, { readPlanLimits: planLimitsReading, onStop: () => shutdown('stop'), spawnPty: nodePtySpawn, healthWorker: startHealthWorker, sizeWorker: startSizeWorker, ...(locale ? { locale } : {}) }) // none or '': the Node locale
     .catch((err: Error) => {
       writeBootError(home, err); // #1321: before the exit the launcher waits for
       throw err;
