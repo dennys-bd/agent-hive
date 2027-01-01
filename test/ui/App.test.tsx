@@ -6,8 +6,10 @@ import { runRefusalToast } from '@/components/run-refusal-toast';
 import { setLanguage, t } from '@/i18n';
 import { loadViewState, resetViewState } from '@/lib/view-state';
 import { emitMachineInstall } from '@/lib/machine-events';
+import { emitProposalEvent, openOffers, resetProposals } from '@/lib/proposals';
 import { toast } from '@/lib/toast';
 import { answerOf, LOCAL } from './machines-fixtures';
+import { READY } from './proposal-kit';
 import type { DevToolsInfo, Stage, SettingsInfo, Worker, State } from '../../src/types';
 import { APPROVAL_MINUTES_DEFAULT, SIGNALS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, AGENT_TIERS_DEFAULT, EDITOR_DEFAULTS, REVIEWER_DEFAULTS, MCP_DEFAULTS, SHUTDOWN_IDLE_DEFAULT } from '../../src/types';
 import { activityIdOf, withPointedWork, type WithWork } from '../fixtures/work';
@@ -466,3 +468,68 @@ test('a refused terminal\'s toast opens Settings on workspaces, also over an ope
   await user.click(screen.getByRole('button', { name: t('settings.section.app') }));
   expect(screen.getByLabelText(t('settings.terminalFont'))).toHaveValue('x');
 });
+
+test('a proposal\'s toast opens Settings on its page, over an open page too, whose unsaved edit stays (#1410)', async () => {
+  const user = userEvent.setup();
+  const route = '/workspaces/proposals';
+  let workspaces: unknown[] = [{ workspace: 'hive' }];
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => new Response(String(input) === route ? JSON.stringify({ workspaces }) : '[]', { status: 200, headers: { 'content-type': 'application/json' } }));
+  vi.stubGlobal('fetch', fetchMock);
+  setupInfoBox.info = savableSetupInfo;
+  const select = stubBridge();
+  currentState = state([], worker());
+  render(<App />);
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(route));
+  select({ view: 'settings' });
+  await user.click(screen.getByRole('button', { name: t('settings.section.app') }));
+  await user.type(screen.getByLabelText(t('settings.terminalFont')), 'x');
+  workspaces = [{ workspace: 'hive', proposal: READY }];
+  await act(async () => { emitProposalEvent('hive'); });
+  const SLOW_FIND_MS = 4000; // as #1342's: a role lookup over the whole app is slow on a CI runner
+  fireEvent.click(await screen.findByRole('button', { name: 'revisar' }, { timeout: SLOW_FIND_MS }));
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('proposta para hive');
+  await user.click(screen.getByRole('button', { name: t('settings.section.app') }));
+  expect(screen.getByLabelText(t('settings.terminalFont'))).toHaveValue('x');
+  resetProposals();
+}, 15_000);
+
+test('a save that added a workspace leaves Settings open on its card with the offer; put away, it stays quiet after Settings opens again (#1410)', async () => {
+  const user = userEvent.setup();
+  const machines = answerOf([LOCAL], { wsl: false, defaultDistro: undefined });
+  const bodies: Record<string, unknown> = { '/settings': { ok: true }, '/machines': machines, '/workspaces/proposals': { workspaces: [{ workspace: 'hive' }] } };
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => new Response(JSON.stringify(bodies[String(input)] ?? []), { status: 200, headers: { 'content-type': 'application/json' } })));
+  setupInfoBox.info = savableSetupInfo;
+  const { config } = savableSetupInfo;
+  const [hive] = config?.comb.workspaces ?? [];
+  if (config === undefined || hive === undefined) throw new Error('the fixture has a workspace');
+  const withApi: SettingsInfo = { ...savableSetupInfo, config: { ...config, comb: { ...config.comb, workspaces: [hive, { ...hive, name: 'api', path: '/api' }] } } };
+  setupInfoBox.reload.mockImplementationOnce(async () => { setupInfoBox.info = withApi; return withApi; });
+  const select = stubBridge();
+  currentState = { ...state([], worker()), workspaces: ['hive', 'api'] };
+  render(<App />);
+  select({ view: 'settings' });
+  await user.click(screen.getByRole('button', { name: t('settings.workspaces.addFolder') }));
+  const name = screen.getByLabelText(`${t('settings.workspaces.name')} 2`);
+  await user.clear(name);
+  await user.type(name, 'api');
+  await user.type(screen.getByLabelText(`${t('settings.workspaces.path')} 2`), 'C:\\dev\\api'); // the machines fixture is a Windows one, which holds the save on a POSIX path
+  await user.click(screen.getByRole('button', { name: t('settings.save') }));
+  const offer = 'quer que o agente ajuste este workspace ao repositório?';
+  expect(await screen.findByText(offer)).toBeInTheDocument();
+  // the dashboard under the page has a section of the same name
+  const apiCard = (): HTMLElement | undefined => screen.getAllByRole('region', { name: 'api' }).find((region) => region.closest('[data-settings-page]') !== null);
+  const found = apiCard();
+  if (found === undefined) throw new Error('the page has the card of the workspace just added');
+  const card = within(found);
+  expect(card.getByText(offer)).toBeInTheDocument();
+  await waitFor(() => expect(apiCard()).toHaveClass('setting-highlight'));
+  expect(screen.getByRole('button', { name: t('settings.save') })).toBeDisabled(); // nothing is unsaved
+  await user.click(card.getByRole('button', { name: 'agora não' }));
+  expect(openOffers()).toEqual([]);
+  await user.click(screen.getByRole('button', { name: t('settings.back') }));
+  await waitFor(() => expect(screen.queryByText(t('settings.title'))).not.toBeInTheDocument());
+  select({ view: 'settings' });
+  expect(screen.queryByText(offer)).not.toBeInTheDocument();
+  expect(screen.getAllByText('ajustar ao repositório')).toHaveLength(2);
+  resetProposals();
+}, 15_000);

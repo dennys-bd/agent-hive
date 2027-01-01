@@ -5,7 +5,7 @@ import { useDock } from '@/hooks/use-dock';
 import type { Activity } from '@/lib/activities';
 import { DEFAULT_DOCK_LAYOUT, inEveryView } from '@/lib/dock-layout';
 import { openNewWorkspace, resetNewWorkspace, startCreation, useIsFresh } from '@/lib/new-workspace';
-import { askForWorkspace } from '@/lib/open-workspace';
+import { askForSession, askForWorkspace } from '@/lib/open-workspace';
 import { resetViewState } from '@/lib/view-state';
 import type { SidebarsPerView } from '../../src/types';
 import { localPairOf } from '../fixtures/work';
@@ -62,6 +62,19 @@ test("benchmark is a view as the others: its tab sets the center and the dock's 
   expect([result.current.selection.center, result.current.dock.view]).toEqual(['benchmark', 'benchmark']);
   expect(result.current.dock.layout.open.left).toBe(false);
   expect(result.current.dock.active).toEqual({ left: 'benchmark' });
+});
+
+test('a session asked for from Settings opens its run\'s tab on its activity (#1410)', () => {
+  const local: Activity = { kind: 'local', ...localPairOf('hive'), workspace: 'hive', runs: [{ ptyId: 'r1', label: 'Claude', kind: 'session' }], sessions: [], kept: [] };
+  const list = [local];
+  const { result } = renderHook(() => {
+    const dock = useDock(SHARED);
+    return { dock, selection: useActivity(list, vi.fn(), dock) };
+  });
+  act(() => { result.current.selection.activateTab('automation'); });
+  act(() => { askForSession({ activityId: local.activity.id, runId: 'r1' }); });
+  const { center, current, request } = result.current.selection;
+  expect([center, current?.activity.workspace, request]).toMatchObject(['activities', 'hive', { tab: { kind: 'run', ptyId: 'r1' } }]);
 });
 
 test('an asked workspace opens on its local activity once it is listed, and only once (#1400)', () => {

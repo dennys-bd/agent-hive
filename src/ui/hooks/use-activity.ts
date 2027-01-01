@@ -3,6 +3,7 @@ import type { DiffScope } from '../../types';
 import type { Selection } from '@/components/DetailPanel';
 import { type Activity, activityKey, localKey } from '@/lib/activities';
 import { type CenterTabRef, consoleRef } from '@/lib/center-layout';
+import { useAskedSession } from '@/hooks/use-asked-session';
 import type { Dock } from '@/hooks/use-dock';
 import { isView, type PanelId, type ViewId } from '@/lib/dock-layout';
 import { forgetFresh } from '@/lib/new-workspace';
@@ -105,6 +106,7 @@ export function useActivity(activities: Activity[], onSelect: (selection: Select
   }).join('\n');
   useEffect(() => { begun.split('\n').forEach(forgetFresh); }, [begun]);
   const openRun = useCallback((key: string, ptyId: string) => openWith(key, { tab: { kind: 'run', ptyId } }), [openWith]);
+  useAskedSession(activities, open, openRun); // #1410: a proposal's session, asked for from Settings
   const openDiff = useCallback((taskId: string, scope: DiffScope, checkpoint?: number) => openWith(taskId, { tab: { kind: 'diff', scope, ...(checkpoint === undefined ? {} : { checkpoint }) } }), [openWith]);
   const openFile = useCallback((key: string, path: string, kind: FileTabKind = 'file') => openWith(key, { tab: { kind, path } }), [openWith]);
   const openConsole = useCallback((key: string, channel?: string, locked?: boolean, run?: string) => openWith(key, { tab: consoleRef(channel, locked, run) }), [openWith]);

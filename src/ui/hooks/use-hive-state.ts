@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { emitConsoleChange } from '@/lib/console-events';
 import { emitEditorInstall } from '@/lib/editor-install-events';
 import { emitMachineInstall, emitMachines } from '@/lib/machine-events';
+import { emitProposalEvent } from '@/lib/proposals';
 import { emitPrReviewEvent, emitReadModelEvent, emitReviewEvent, localReview, taskReview } from '@/lib/review-events';
 import { emitTreeEvent } from '@/lib/tree-events';
 import type { EditorInstallEvent, EffectiveLimits, EventsPayload, MachineInstallEvent, MachinesEvent, NextPicks, State } from '../../types.js';
@@ -19,6 +20,14 @@ function hearMachines(source: EventSource): void {
   source.addEventListener('machines', (event) => {
     const parsed = JSON.parse((event as MessageEvent<string>).data) as Partial<MachinesEvent>;
     if (typeof parsed.machine === 'string' && Array.isArray(parsed.machines)) emitMachines(parsed as MachinesEvent);
+  });
+}
+
+// A workspace's proposal file changed (#1405, #1410). Only heard here: the host of the toast reads, so a detached window asks for nothing
+function hearProposals(source: EventSource): void {
+  source.addEventListener('proposal', (event) => {
+    const { workspace } = JSON.parse((event as MessageEvent<string>).data) as { workspace?: unknown };
+    if (typeof workspace === 'string') emitProposalEvent(workspace);
   });
 }
 
@@ -58,6 +67,7 @@ export function useHiveState(): { state: State | undefined; effective: Effective
       if (typeof parsed.kind === 'string' && typeof parsed.id === 'string' && typeof parsed.state === 'object' && typeof parsed.machine === 'string') emitEditorInstall(parsed as EditorInstallEvent);
     });
     hearMachines(source);
+    hearProposals(source);
     source.addEventListener('console', () => emitConsoleChange()); // a console channel or a run's status changed (#780): the channel list reads again
     source.addEventListener('tree', (event) => { // a leased tree changed (#502): its activity's sidebar decides what to read again
       const { activityId, paths } = JSON.parse((event as MessageEvent<string>).data) as { activityId?: unknown; paths?: unknown };

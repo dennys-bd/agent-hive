@@ -19,20 +19,21 @@ import { getJson, postJson } from '@/lib/api';
 import type { NewSource } from '@/lib/flow-sources';
 import { WorkspaceColorsContext } from '@/lib/workspace-color';
 import { withMemoryCap } from '@/lib/memory-cap';
+import { offerAfterSave, useProposalSummaries } from '@/lib/proposals';
 import { columnNames, isClickupChosen, isClickupColumns, nestedProblem } from '@/lib/settings-clickup';
 import { holdSettings } from '@/lib/open-workspace';
 import { landOn } from '@/lib/settings-jump';
 import { type SettingEntry, settingAnchor } from '@/lib/settings-search';
 import { isFormSection, SETTINGS_SECTIONS, type SettingsView, unsavedKeys } from '@/lib/settings-sections';
-import { type SourceDraft, sourceColumnsUrl, draftFrom, filterOptionsUrl, projectsUrl, toSettingsBody, validateSettings, type SettingsDraft, withFolder } from '@/lib/settings-form';
+import { type SourceDraft, sourceColumnsUrl, draftFrom, filterOptionsUrl, projectsUrl, toSettingsBody, validateSettings, type SettingsDraft, type WorkspaceDraft, withFolder } from '@/lib/settings-form';
 import { isPlaceHeld } from '@/lib/workspace-row';
 import { deletionMessage, deletionMoves, flowTaskCount, type StageMove } from '@/lib/settings-stages';
-import { OpenSettingsContext } from '@/lib/open-settings';
+import { LeaveSettingsContext, OpenSettingsContext } from '@/lib/open-settings';
 import { isRecording } from '@/lib/shortcut-bindings';
 import { SETTINGS_CHROME } from '@/lib/window-chrome';
 import type { FilterOptions, GithubAuthStatus, ProjectSummary, SettingsInfo, SettingsResult, State } from '../../../types';
 
-interface SettingsProps { info: SettingsInfo; state?: State; newSource?: NewSource; view?: SettingsView; tours?: ToursProps; onSaved(result: SettingsResult): Promise<void>; onCancel?(): void }
+interface SettingsProps { info: SettingsInfo; state?: State; newSource?: NewSource; view?: SettingsView; tours?: ToursProps; onSaved(result: SettingsResult, added: readonly string[]): Promise<void>; onCancel?(): void }
 
 const without = <T,>(record: Record<string, T>, key: string): Record<string, T> => Object.fromEntries(Object.entries(record).filter(([k]) => k !== key));
 
@@ -41,12 +42,15 @@ const AUTH_POLL_MS = 2000; // the login runs on the server; the page asks while 
 // opening names a source by its saved name (a source's configurar, redesign 09); the view holds its row id
 function viewOf(opening: SettingsView | undefined, sources: readonly SourceDraft[]): SettingsView {
   const source = opening?.source === undefined ? undefined : sources.find((b) => b.savedName === opening.source)?.id;
-  return { section: opening?.section ?? 'workspaces', source, ...(opening?.language ? { language: opening.language } : {}), ...(opening?.machine ? { machine: opening.machine } : {}), ...(opening?.newFlow ? { newFlow: true as const } : {}), ...(source !== undefined && opening?.keptOut ? { keptOut: true as const } : {}) };
+  return { section: opening?.section ?? 'workspaces', source, ...(opening?.language ? { language: opening.language } : {}), ...(opening?.machine ? { machine: opening.machine } : {}), ...(opening?.newFlow ? { newFlow: true as const } : {}), ...(source !== undefined && opening?.keptOut ? { keptOut: true as const } : {}), ...(opening?.proposal === undefined ? {} : { proposal: opening.proposal }), ...(opening?.workspace === undefined ? {} : { workspace: opening.workspace }) };
 }
 
-// #1392: the card a view asks for, by the row id viewOf put in it; undefined for any other view
-const keptOutAnchor = ({ source, keptOut }: SettingsView): string | undefined =>
-  (keptOut && source !== undefined ? settingAnchor('settings.source.keptOut', source) : undefined);
+// The card a view asks for: a source's tasks kept out (#1392), by the row id viewOf put in it, or a saved workspace's (#1410); undefined for any other view
+function cardAnchor({ source, keptOut, workspace }: SettingsView, rows: readonly WorkspaceDraft[]): string | undefined {
+  if (keptOut && source !== undefined) return settingAnchor('settings.source.keptOut', source);
+  const row = workspace === undefined ? undefined : rows.find((w) => w.savedName === workspace);
+  return row && settingAnchor('settings.workspaces', row.id);
+}
 
 export function Settings({ info, state, newSource, view: opening, tours: givenTours, onSaved, onCancel }: SettingsProps) {
   // saved vs draft (#510): saved is what a Cancel reverts to and a Save compares against; a later `info` prop resyncs both.
@@ -69,7 +73,7 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
   const source = view.section === 'flow' ? draft.sources.find((b) => b.id === view.source) : undefined; // a removed or reverted row reads as the list
   const pageRef = useRef<HTMLDivElement>(null);
   const [jump, setJump] = useState<{ anchor: string; n: number } | undefined>(() => { // #689: the setting a pick lands on; n lands again on the same one
-    const anchor = keptOutAnchor(view); // #1392: Settings opened on a card
+    const anchor = cardAnchor(view, draft.workspaces); // #1392: Settings opened on a card
     return anchor === undefined ? undefined : { anchor, n: 0 };
   });
   const scroller = useRef<HTMLDivElement>(null);
@@ -107,9 +111,15 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
   const openWithin = (next: SettingsView): void => {
     setView(next);
     if (next.variable !== undefined) forms.show(next.variable);
-    const anchor = keptOutAnchor(next);
+    const anchor = cardAnchor(next, draft.workspaces);
     if (anchor !== undefined) land(anchor); // #1392
   };
+  // #1410: a proposal that closed takes its page out of the view, or the workspace's next one would replace the list under the user
+  const summaries = useProposalSummaries();
+  const isProposalClosed = view.proposal !== undefined && summaries !== undefined && summaries.find((s) => s.workspace === view.proposal)?.proposal === undefined;
+  useEffect(() => {
+    if (isProposalClosed) setView(({ proposal: _closed, ...rest }) => rest);
+  }, [isProposalClosed]);
   // #1342: a toast's or a notice's link pressed with the page already open asks for another view, by a new object; the draft stays
   const opened = useRef(opening);
   // biome-ignore lint/correctness/useExhaustiveDependencies: only another view moves the page, never a render or an edit
@@ -130,15 +140,22 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
   const tours = givenTours && { ...givenTours, hasUnsaved: changed.length > 0 || isWriting, onReplay: () => (changed.length > 0 || isWriting ? setConfirm('replay') : givenTours.onReplay()) };
   const entries = settingsEntries(draft, offered, info.agents, tours, variables.read?.definitions.map((v) => v.name));
 
-  // Esc, ← back and Cancel all route here: no change leaves (or reverts) at once, a change asks first.
-  function requestLeave(): void {
+  // Esc, ← back and Cancel all route here: no change leaves (or reverts) at once, a change asks first. then (#1410): what follows once the page
+  // is left; the next request replaces it, so a question backed out of leaves nothing behind
+  const afterLeave = useRef<(() => void) | undefined>(undefined);
+  function leave(): void {
+    onCancel?.();
+    afterLeave.current?.();
+  }
+  function requestLeave(then?: () => void): void {
     if (!onCancel) return;
+    afterLeave.current = then;
     if (changed.length > 0 || isWriting) { setConfirm('leave'); return; }
-    onCancel();
+    leave();
   }
 
   function discard(): void {
-    if (confirm === 'leave') onCancel?.();
+    if (confirm === 'leave') leave();
     else if (confirm === 'replay') givenTours?.onReplay();
     else if (confirm === 'save') void save(false, true);
     else {
@@ -301,7 +318,8 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
       const result = await postJson<SettingsResult>('/settings', body);
       // the viewer re-reads the menu bar settings now (#198); the save already went through, so a failure here is only a toast
       void window.hive?.settingsChanged().catch((err: Error) => toast.error(err.message));
-      await onSaved(result);
+      offerAfterSave(draft.workspaces); // #1410: before onSaved, which may show the page again on the offer
+      await onSaved(result, draft.workspaces.flatMap((w) => (w.savedName === '' ? [w.name.trim()] : [])));
     }
     catch (err) { setSaveError((err as Error).message); }
     finally { setSaving(false); }
@@ -332,7 +350,7 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
     <ClickupScopesContext.Provider value={clickup}>
     <div ref={pageRef} data-settings-page="" className="fixed inset-0 z-40 flex flex-col bg-background text-foreground">
       <header className={`flex shrink-0 items-center gap-3 border-b pr-6 ${SETTINGS_CHROME}`}>
-        {onCancel && <Button type="button" variant="ghost" size="sm" className="[-webkit-app-region:no-drag]" disabled={saving} onClick={requestLeave}><ArrowLeftIcon />{opening?.from?.template ?? t('settings.back')}</Button>}
+        {onCancel && <Button type="button" variant="ghost" size="sm" className="[-webkit-app-region:no-drag]" disabled={saving} onClick={() => requestLeave()}><ArrowLeftIcon />{opening?.from?.template ?? t('settings.back')}</Button>}
         <span className="font-semibold text-lg leading-none">{t('settings.title')}</span>
       </header>
       <div className="flex min-h-0 flex-1">
@@ -340,8 +358,9 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
         <main className="flex min-w-0 flex-1 flex-col">
           <div ref={scroller} className="flex-1 overflow-y-auto px-12 py-8">
             <OpenSettingsContext.Provider value={openWithin}>
+            <LeaveSettingsContext.Provider value={requestLeave}>
             <SectionContent
-              key={revision} onOpenWorkspaces={() => setView({ section: 'workspaces' })} onOpenRules={() => setView({ section: 'rules' })} section={view.section} protocol={protocol} variables={variables} forms={forms} onSection={(section) => setView({ section })} language={view.language} machine={view.machine} onLanguage={(language) => setView({ section: 'editor', language })} draft={draft} info={info} state={state} tours={tours} error={error} source={source} onChange={applyEdit} onCapSaved={capSaved}
+              key={revision} proposal={view.proposal} onOpenWorkspaces={() => setView({ section: 'workspaces' })} onOpenRules={() => setView({ section: 'rules' })} section={view.section} protocol={protocol} variables={variables} forms={forms} onSection={(section) => setView({ section })} language={view.language} machine={view.machine} onLanguage={(language) => setView({ section: 'editor', language })} draft={draft} info={info} state={state} tours={tours} error={error} source={source} onChange={applyEdit} onCapSaved={capSaved}
               flow={{
                 newFlow: view.newFlow === true,
                 // #565: by the saved draft's id, so a flow renamed in the draft still counts its saved tasks; a new one counts none
@@ -354,6 +373,7 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
                 onOpenSource: (id) => setView({ section: 'flow', source: id }), onAddSource: addSource, onOpenRules: () => setView({ section: 'rules' }),
               }}
             />
+            </LeaveSettingsContext.Provider>
             </OpenSettingsContext.Provider>
           </div>
           {isFormSection(view.section) && <SettingsFooter changed={changed} saving={saving} savableUnchanged={!info.configured} saveError={saveError} isHeld={nestedProblem(draft.sources) !== undefined || isPlaceHeld(draft.workspaces) || isJoining} onRevert={() => setConfirm('revert')} onSave={() => void save()} />}
