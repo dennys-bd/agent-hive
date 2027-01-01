@@ -1,11 +1,13 @@
 import type { Logger } from '../log.js';
+import type { Machine } from '../machine.js';
+import { LOCAL_MACHINE } from '../types.js';
 import { createLoopStats, type LoopStats } from './daemon-stats.js';
+import { createDistros, type Distros } from './distro.js';
 import { append } from './history.js';
 import { linuxPressure } from './machine-linux.js';
 import type { HealthOptions } from './options.js';
-import { createProcessTables } from './processes.js';
+import { createProcessTables, joined, type ProcessTables } from './processes.js';
 import { type HealthOwners, ownersOn } from './pty-owners.js';
-import { LOCAL_MACHINE } from '../types.js';
 import { type CpuTicks, type EventLoopDelay, type HealthPoint, type HealthSnapshot, type MachineHealth, type MachineReading, type ProcessesSnapshot, TABLE_TTL_MS } from './types.js';
 import { createThread, SAMPLE_MS, type StartHealthWorker } from './thread.js';
 
@@ -19,6 +21,7 @@ export interface SamplerDeps {
   startWorker: StartHealthWorker | undefined; // absent: nothing is sampled
   options(): HealthOptions;
   owners(): HealthOwners; // #978: whose each pty is, read at each table: the sampler never sees the state
+  distros(): readonly Machine[]; // #979: the WSL distros of the saved workspaces, each once; health starts none of them
   loopStats?: () => LoopStats; // a test's; absent: the real monitor of this thread's loop
   log: Pick<Logger, 'info' | 'warn'>;
   now(): number;
@@ -31,14 +34,15 @@ export interface Sampler {
   processes(): Promise<ProcessesSnapshot>; // #978: a request reads a table, or gets the last one while it is fresh
 }
 
-/** What the samples so far leave: the last one's figures, its ticks for the next difference, and the history. */
+/** What the samples so far leave: the last one's figures, its ticks for the next difference, the history, and the cores last counted. */
 interface Samples {
   machine: Omit<MachineHealth, 'platform'>;
   rss?: number;
   ticks?: CpuTicks;
   history: { cpu: HealthPoint[]; memory: HealthPoint[] };
+  cores: number; // kept through a failed reading, for a distro's cpu (#979); 0 before the first
 }
-const NO_SAMPLES: Samples = { machine: {}, history: { cpu: [], memory: [] } };
+const NO_SAMPLES: Samples = { machine: {}, history: { cpu: [], memory: [] }, cores: 0 };
 
 // The first reading has nothing to differ from: the average since boot would be a wrong number for "now"
 function cpuBetween(before: CpuTicks | undefined, after: CpuTicks | undefined): number | undefined {
@@ -54,13 +58,13 @@ function withReading(before: Samples, reading: MachineReading, at: number, { lin
   const cpu = cpuBetween(before.ticks, cpuTicks);
   return {
     machine: { cores, cpu, memory, swap, diskFree, pressure: reading.pressure ?? linuxPressure(reading.stalled, linuxStallLimit) },
-    rss, ticks: cpuTicks ?? before.ticks,
+    rss, ticks: cpuTicks ?? before.ticks, cores: cores ?? before.cores,
     history: { cpu: withPoint(before.history.cpu, at, cpu), memory: withPoint(before.history.memory, at, memory?.used) },
   };
 }
 
 // An old pressure must not stay on screen as the machine's now; what already happened stays true
-const withoutReading = ({ ticks, history }: Samples): Samples => ({ machine: {}, ticks, history });
+const withoutReading = ({ ticks, history, cores }: Samples): Samples => ({ machine: {}, ticks, history, cores });
 
 // The table the alert reads: one taken since pressure turned high, or so little before that the cache still served it
 const tableSince = (table: ProcessesSnapshot | undefined, since: number | undefined): ProcessesSnapshot | undefined =>
@@ -74,8 +78,27 @@ function notRunningIn(table: ProcessesSnapshot | undefined, owners: () => Health
   return { at: table.at, activities: activities.sort((a, b) => b.ram - a.ram) };
 }
 
+interface AllTables {
+  read(): Promise<ProcessesSnapshot>;
+  since(high: number | undefined): ProcessesSnapshot | undefined; // the tables that count since pressure turned high; undefined without the host's
+}
+
+// The host's table and the distros' (#979). Each must be recent by itself: a distro that failed is left out, and the host's alone decides a retry
+function allTables(host: ProcessTables, distros: Distros): AllTables {
+  return {
+    read: async () => {
+      const [own, others] = await Promise.all([host.read(), distros.read()]);
+      return joined(own, others);
+    },
+    since: (high) => {
+      const own = tableSince(host.latest(), high);
+      return own === undefined ? undefined : joined(own, distros.latest().flatMap((table) => tableSince(table, high) ?? []));
+    },
+  };
+}
+
 /** The daemon's health (#975): asks the thread for a reading every 10 s and keeps what comes of it, in this process's memory only. */
-export function createSampler({ home, platform, startWorker, options, owners, loopStats = createLoopStats, log, now }: SamplerDeps): Sampler {
+export function createSampler({ home, platform, startWorker, options, owners, distros: machines, loopStats = createLoopStats, log, now }: SamplerDeps): Sampler {
   let samples = NO_SAMPLES;
   let eventLoop: EventLoopDelay | undefined;
   let loop: LoopStats | undefined;
@@ -85,7 +108,7 @@ export function createSampler({ home, platform, startWorker, options, owners, lo
   const thread = createThread(() => startWorker?.(home), (reading) => {
     samples = withReading(samples, reading, now(), options());
     highSince = samples.machine.pressure === 'high' ? highSince ?? now() : undefined;
-    if (highSince !== undefined && pressureTable() === undefined) void tables.read(); // the page is not asking: the alert needs one table
+    if (highSince !== undefined && tables.since(highSince) === undefined) void tables.read(); // the page is not asking: the alert needs one table
     if (isFailing) log.info('health: the sampling thread answers again');
     isFailing = false;
   }, (why) => {
@@ -94,16 +117,17 @@ export function createSampler({ home, platform, startWorker, options, owners, lo
     if (!isFailing) log.warn(`health: the sampling thread failed: ${why}`);
     isFailing = true;
   });
-  const tables = createProcessTables({ ask: thread.askTable, owners: () => ownersOn(owners(), LOCAL_MACHINE), platform, now });
-  const pressureTable = (): ProcessesSnapshot | undefined => tableSince(tables.latest(), highSince);
+  const distros = createDistros({ machines: startWorker === undefined ? () => [] : machines, options, owners, cores: () => samples.cores, log, now });
+  const tables = allTables(createProcessTables({ ask: thread.askTable, owners: () => ownersOn(owners(), LOCAL_MACHINE), platform, now }), distros);
+  const sample = (): void => { thread.ask(); void distros.sample(); }; // it never rejects
   return {
     start: () => {
       if (startWorker === undefined || timer !== undefined) return;
       loop = loopStats();
-      thread.ask();
+      sample();
       timer = setInterval(() => {
         eventLoop = loop?.take();
-        thread.ask();
+        sample();
       }, SAMPLE_MS);
       timer.unref(); // health never keeps the daemon alive
     },
@@ -117,7 +141,7 @@ export function createSampler({ home, platform, startWorker, options, owners, lo
       machine: { platform, ...samples.machine },
       daemon: { pid: process.pid, uptime: process.uptime(), rss: samples.rss, eventLoop },
       history: samples.history,
-      notRunning: notRunningIn(pressureTable(), owners),
+      notRunning: notRunningIn(tables.since(highSince), owners), distros: distros.health(),
     }),
     processes: () => tables.read(),
   };
