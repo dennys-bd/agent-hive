@@ -10,6 +10,7 @@ import type { ToursProps } from '@/components/settings/ToursGroup';
 import { Button } from '@/components/ui/button';
 import { ClickupScopesContext, useClickupScopesStore } from '@/hooks/use-clickup-scopes';
 import { type JiraLoad, useJiraSourceOptions } from '@/hooks/use-jira-source-options';
+import { useAppliedSettings } from '@/hooks/use-applied-settings';
 import { useCreatedWorkspaces } from '@/hooks/use-created-workspaces';
 import { useProtocol } from '@/hooks/use-protocol';
 import { useVariableForms } from '@/hooks/use-variable-forms';
@@ -107,6 +108,7 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
   const protocol = useProtocol(view.section === 'mcp'); // #1262: here, so a passage being written survives another section
   const variables = useVariables(view.section === 'variables'); // #1262: here for the same reason
   const forms = useVariableForms(variables, opening?.variable, opening?.from);
+  const applied = useAppliedSettings({ saved, draft }, (next) => { setSaved(next.saved); setDraft(next.draft); }, variables.reload); // #1411
   // #1262: a passage's variable, from inside the page: the section changes, and each section's own unsaved text stays
   const openWithin = (next: SettingsView): void => {
     setView(next);
@@ -296,7 +298,7 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
   }, []);
 
   async function save(confirmed = false, isDropping = false): Promise<void> {
-    if (isJoining) return; // #1400: a confirm opened before the creation gets past the footer's hold
+    if (isJoining || applied.isWaiting) return; // #1400, #1411: a confirm opened before the wait gets past the footer's hold
     const problem = validateSettings(draft);
     if (problem) {
       setSaveError(problem.message);
@@ -376,7 +378,7 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
             </LeaveSettingsContext.Provider>
             </OpenSettingsContext.Provider>
           </div>
-          {isFormSection(view.section) && <SettingsFooter changed={changed} saving={saving} savableUnchanged={!info.configured} saveError={saveError} isHeld={nestedProblem(draft.sources) !== undefined || isPlaceHeld(draft.workspaces) || isJoining} onRevert={() => setConfirm('revert')} onSave={() => void save()} />}
+          {isFormSection(view.section) && <SettingsFooter changed={changed} saving={saving} savableUnchanged={!info.configured} saveError={saveError} isHeld={nestedProblem(draft.sources) !== undefined || isPlaceHeld(draft.workspaces) || isJoining || applied.isWaiting} onRevert={() => setConfirm('revert')} onSave={() => void save()} />}
         </main>
       </div>
       <Confirm open={confirm !== undefined} onOpenChange={(open) => { if (!open) setConfirm(undefined); }} title={t('confirm.title.discardSettings')} message={t(isWriting && confirm !== 'revert' ? 'settings.discard.writing' : 'settings.discard.message')} confirmLabel={t('settings.discard.confirm')} onConfirm={discard} />
