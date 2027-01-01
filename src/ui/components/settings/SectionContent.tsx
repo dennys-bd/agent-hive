@@ -4,6 +4,7 @@ import { EditorSection, searchEntries as editorSectionEntries } from '@/componen
 import { ExecutionSection, searchEntries as executionEntries } from '@/components/settings/ExecutionSection';
 import { FlowSection, type FlowProps, searchEntries as flowEntries } from '@/components/settings/FlowSection';
 import { McpSection, searchEntries as mcpEntries } from '@/components/settings/McpSection';
+import { ProposalPage } from '@/components/settings/ProposalPage';
 import { RulesTab, searchEntries as rulesEntries } from '@/components/settings/RulesTab';
 import type { ToursProps } from '@/components/settings/ToursGroup';
 import { ShortcutsTab, searchEntries as shortcutsEntries } from '@/components/settings/ShortcutsTab';
@@ -16,6 +17,7 @@ import type { VariableForms } from '@/hooks/use-variable-forms';
 import type { Variables } from '@/hooks/use-variables';
 import { LOCALE, t } from '@/i18n';
 import { openNewWorkspace } from '@/lib/new-workspace';
+import { useProposalSummaries } from '@/lib/proposals';
 import { AgentModelsContext, offeredAgents } from '@/lib/agent-settings';
 import { agentModelsFrom } from '@/lib/settings-agents';
 import type { SettingEntry } from '@/lib/settings-search';
@@ -29,6 +31,7 @@ interface SectionContentProps {
   onOpenWorkspaces(): void; // #803: the semaphores card's link to workspaces › commands
   onOpenRules(): void; // #804: the commands card's link to rules › Command Semaphores
   tours?: ToursProps; // #937: app's tour and tips card
+  proposal?: string; // #1410: the saved workspace whose proposal page shows
 }
 
 // The breadcrumb over a source's detail page (#514), or today's heading + description on any list page, with the section's action on its right.
@@ -59,7 +62,13 @@ function SectionHeading({ section, source, action, onBack }: { section: Settings
   );
 }
 
-export function SectionContent({ section, error, source, ...props }: SectionContentProps) {
+export function SectionContent({ section, error, source, proposal, ...props }: SectionContentProps) {
+  const summaries = useProposalSummaries();
+  if (proposal !== undefined && props.info.config?.comb.workspaces.some((w) => w.name === proposal)) {
+    if (summaries === undefined) return null; // the list would show for the moment before the first read
+    const pending = summaries.find((s) => s.workspace === proposal)?.proposal;
+    if (pending !== undefined) return <ProposalPage workspace={proposal} proposal={pending} state={props.state} />;
+  }
   return (
     <div className="flex max-w-5xl flex-col gap-6">
       <SectionHeading section={section} source={source} action={headingAction(section, props)} onBack={() => props.flow.onOpenSource(undefined)} />
