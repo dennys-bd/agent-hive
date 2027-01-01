@@ -84,6 +84,7 @@ test('asking posts once, holds its button meanwhile and closes the offer (#1410)
   await act(async () => { send({ body: { ok: true, ptyId: 'r1' } }); });
   await waitFor(() => expect(openOffers()).toEqual([]));
   expect(asked.filter((route) => route === ASK)).toHaveLength(1);
+  expect(asked.at(-1)).toBe('GET /workspaces/proposals'); // read before the button is back, event or not
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 

@@ -6,7 +6,7 @@ import type { ProposalAsked, ProposalSession, ProposalSummary, Session, State, W
 
 export type SessionsOf = Pick<State, 'workers' | 'activities' | 'activityRecords'>;
 /** What opens a session: its live run, else its kept session. */
-export interface SessionTarget { activityId: string; runId: string; sessionId?: string }
+export interface AskedTarget { activityId: string; runId: string; sessionId?: string }
 /** Where the session of an ask is. sessionId: absent when nothing was kept, so there is nothing to resume. */
 export type AskedSession = { status: 'reading' | 'waiting'; worker: Worker } | { status: 'ended'; sessionId?: string };
 /** What a workspace's row shows. */
@@ -32,7 +32,7 @@ export function askedSession(state: SessionsOf, { at, session }: ProposalAsked):
 }
 
 /** What opens the session, a task's included: any session may save a proposal. None once its activity is gone or nothing of it was kept. */
-export function proposalSession(state: SessionsOf, session: ProposalSession, at?: string): SessionTarget | undefined {
+export function proposalSession(state: SessionsOf, session: ProposalSession, at?: string): AskedTarget | undefined {
   const { activityId } = session;
   if (!state.activities.some((a) => a.id === activityId)) return undefined;
   const { worker, kept } = find(state, session, at);

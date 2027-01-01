@@ -19,7 +19,7 @@ import { getJson, postJson } from '@/lib/api';
 import type { NewSource } from '@/lib/flow-sources';
 import { WorkspaceColorsContext } from '@/lib/workspace-color';
 import { withMemoryCap } from '@/lib/memory-cap';
-import { offerAfterSave } from '@/lib/proposals';
+import { offerAfterSave, useProposalSummaries } from '@/lib/proposals';
 import { columnNames, isClickupChosen, isClickupColumns, nestedProblem } from '@/lib/settings-clickup';
 import { holdSettings } from '@/lib/open-workspace';
 import { landOn } from '@/lib/settings-jump';
@@ -114,6 +114,12 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
     const anchor = cardAnchor(next, draft.workspaces);
     if (anchor !== undefined) land(anchor); // #1392
   };
+  // #1410: a proposal that closed takes its page out of the view, or the workspace's next one would replace the list under the user
+  const summaries = useProposalSummaries();
+  const isProposalClosed = view.proposal !== undefined && summaries !== undefined && summaries.find((s) => s.workspace === view.proposal)?.proposal === undefined;
+  useEffect(() => {
+    if (isProposalClosed) setView(({ proposal: _closed, ...rest }) => rest);
+  }, [isProposalClosed]);
   // #1342: a toast's or a notice's link pressed with the page already open asks for another view, by a new object; the draft stays
   const opened = useRef(opening);
   // biome-ignore lint/correctness/useExhaustiveDependencies: only another view moves the page, never a render or an edit

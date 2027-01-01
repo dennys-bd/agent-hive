@@ -3,11 +3,11 @@ import { act, focusOrOpen } from '@/components/actions';
 import { type Activity, activityKey } from '@/lib/activities';
 import { sessionPath } from '@/lib/copy-targets';
 import { clearAskedSession, useAskedTarget } from '@/lib/open-workspace';
-import type { SessionTarget } from '@/lib/proposal-session';
+import type { AskedTarget } from '@/lib/proposal-session';
 import { shownSize } from '@/lib/xterm-setup';
 import type { OpenResult } from '../../types';
 
-const runOf = (activity: Activity, { runId, sessionId }: SessionTarget) =>
+const runOf = (activity: Activity, { runId, sessionId }: AskedTarget) =>
   activity.runs.find((run) => run.ptyId === runId) ?? (sessionId === undefined ? undefined : activity.runs.find((run) => run.identity?.id === sessionId));
 
 /** Opens the session asked for from outside the dashboard (#1410): its live run's tab, a captured one's terminal (#696), else the session

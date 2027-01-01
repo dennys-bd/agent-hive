@@ -809,6 +809,10 @@ const en = {
   'closeTabNotice.title.keepTerminal': 'tab closed, terminal still running', // #696: closeTerminalTab = keep
   'closeTabNotice.body.keepTerminal': '{who} keeps running in {where}, in the sidebar. closing a tab does not end the terminal.',
   'closeTabNotice.stage': '{who} of the {stage} stage',
+  'closeTabNotice.reopen': 'reopen',
+  'closeTabNotice.sleep': 'sleep',
+  'closeTabNotice.settings': 'change in settings › sessions',
+  'closeTabNotice.dismiss': "don't warn again",
   // #1410: a workspace's proposal: its card's row, the offer, the page's header and the toast
   'proposal.quiet': 'adjust to the repository',
   'proposal.quiet.hint': 'the agent reads the repository and proposes setup, commands and variables · nothing changes until you apply it',
@@ -846,10 +850,6 @@ const en = {
   'proposal.refused.unknown_workspace': 'this workspace is no longer in the Hive',
   'proposal.refused.unexpected': 'Unexpected error',
   'proposal.notOpened': 'the session did not open · the reason is in the error bar, outside Settings',
-  'closeTabNotice.reopen': 'reopen',
-  'closeTabNotice.sleep': 'sleep',
-  'closeTabNotice.settings': 'change in settings › sessions',
-  'closeTabNotice.dismiss': "don't warn again",
   'sleepNotice.title': 'session sleeping', // #672: the notice every time a session sleeps
   'sleepNotice.titleMany': 'sessions sleeping · {n}',
   'sleepNotice.body.tab': '{who} fell asleep in {where}. the tab and the transcript stay open, and clicking the tab continues the session.',
@@ -5588,6 +5588,10 @@ const pt: Record<MessageKey, string> = {
   'closeTabNotice.title.keepTerminal': 'tab fechada, terminal executando', // #696
   'closeTabNotice.body.keepTerminal': '{who} continua executando em {where}, na lateral. fechar uma tab não encerra o terminal.',
   'closeTabNotice.stage': '{who} da etapa {stage}',
+  'closeTabNotice.reopen': 'reabrir',
+  'closeTabNotice.sleep': 'dormir',
+  'closeTabNotice.settings': 'mudar em configurações › sessões',
+  'closeTabNotice.dismiss': 'não avisar de novo',
   // #1410
   'proposal.quiet': 'ajustar ao repositório',
   'proposal.quiet.hint': 'o agente lê o repositório e propõe preparo, comandos e variáveis · nada muda até você aplicar',
@@ -5625,10 +5629,6 @@ const pt: Record<MessageKey, string> = {
   'proposal.refused.unknown_workspace': 'este workspace não está mais no Hive',
   'proposal.refused.unexpected': 'Erro inesperado',
   'proposal.notOpened': 'a sessão não abriu · o motivo está na barra de erro, fora das configurações',
-  'closeTabNotice.reopen': 'reabrir',
-  'closeTabNotice.sleep': 'dormir',
-  'closeTabNotice.settings': 'mudar em configurações › sessões',
-  'closeTabNotice.dismiss': 'não avisar de novo',
   'sleepNotice.title': 'sessão dormindo', // #672
   'sleepNotice.titleMany': 'sessões dormindo · {n}',
   'sleepNotice.body.tab': '{who} dormiu em {where}. a tab e o transcript continuam abertos, e clicar na tab continua a sessão.',

@@ -42,7 +42,6 @@ export async function refreshProposals(): Promise<void> {
 
 export const summariesNow = (): readonly ProposalSummary[] | undefined => summaries;
 export const useProposalSummaries = (): readonly ProposalSummary[] | undefined => useSyncExternalStore(subscribe, summariesNow);
-export const useProposalSummary = (workspace: string): ProposalSummary | undefined => useProposalSummaries()?.find((s) => s.workspace === workspace);
 
 /** Opens the session that reads the repository. postJson and not act: a refusal shows on the row, never as a toast. */
 export const askProposal = (workspace: string, size: TerminalSize | undefined): Promise<OpenResult> =>

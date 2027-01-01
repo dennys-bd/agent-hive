@@ -7,6 +7,7 @@ import { clearAskedSession, useAskedTarget } from '@/lib/open-workspace';
 import { refreshProposals, resetProposals } from '@/lib/proposals';
 import type { SettingsView } from '@/lib/settings-sections';
 import type { ProposalSummary, State } from '../../src/types';
+import { taskPairOf } from '../fixtures/work';
 import { serve } from './machines-fixtures';
 import { hiveState, KEPT, READY } from './proposal-kit';
 import { infoWith, ws } from './settings-info-fixture';
@@ -88,6 +89,25 @@ test('discarding the edit on the way opens the session (#1410)', async () => {
   await user.click(await screen.findByRole('button', { name: t('settings.discard.confirm') }));
   expect(onCancel).toHaveBeenCalledTimes(1);
   expect(screen.getByText(KEPT.id)).toBeInTheDocument();
+});
+
+test('a proposal that closes leaves the page for good: the workspace\'s next one does not replace the list (#1410)', async () => {
+  await withSummaries({ workspace: 'hive', proposal: READY });
+  render(page(PAGE));
+  expect(title()).toHaveTextContent('proposal for hive');
+  await withSummaries({ workspace: 'hive' });
+  expect(title()).toHaveTextContent(t('settings.section.workspaces'));
+  await withSummaries({ workspace: 'hive', proposal: { ...READY, id: 'p2' } });
+  expect(title()).toHaveTextContent(t('settings.section.workspaces'));
+});
+
+test('a task\'s session the dashboard no longer lists has no button to open it, though the state keeps it (#1410)', async () => {
+  const { activity, record } = taskPairOf('I1', { worktreeGone: true }, { sessions: [KEPT] });
+  await withSummaries({ workspace: 'hive', proposal: { ...READY, session: { ...READY.session, activityId: activity.id } } });
+  const state = hiveState();
+  render(page(PAGE, { ...state, activities: [...state.activities, activity], activityRecords: [...state.activityRecords, record] }));
+  expect(title()).toHaveTextContent('proposal for hive');
+  expect(screen.queryByRole('button', { name: 'open the session' })).not.toBeInTheDocument();
 });
 
 test('a proposal whose session is gone has no button to open it (#1410)', async () => {

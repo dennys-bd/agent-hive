@@ -6,7 +6,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { t, tPlural } from '@/i18n';
 import { OpenSettingsContext } from '@/lib/open-settings';
 import { askedSession, rowState, sessionWho } from '@/lib/proposal-session';
-import { askProblem, askProposal, closeOffer, sinceText, useIsOffered, useProposalSummaries } from '@/lib/proposals';
+import { askProblem, askProposal, closeOffer, refreshProposals, sinceText, useIsOffered, useProposalSummaries } from '@/lib/proposals';
 import { shownSize } from '@/lib/xterm-setup';
 import type { ProposalAsked, ProposalSummary, State } from '../../../types';
 
@@ -21,8 +21,13 @@ function useAsk(workspace: string): Ask {
     setProblem(undefined);
     try {
       const { ptyId } = await askProposal(workspace, shownSize());
-      if (ptyId === undefined) setProblem(t('proposal.notOpened'));
-      else closeOffer(workspace);
+      if (ptyId === undefined) {
+        setProblem(t('proposal.notOpened'));
+        return;
+      }
+      // Read before the button is back, and not only on the event: a second click in between would open a second session
+      await refreshProposals().catch((err: unknown) => console.error('proposals: not read', err));
+      closeOffer(workspace);
     } catch (err) {
       setProblem(askProblem(err));
     } finally {
@@ -71,7 +76,7 @@ function AskedLine({ asked, state, ask }: { asked: ProposalAsked; state: State; 
     return <Line mark={<span className="text-working"><Spinner /></span>} title={t('proposal.reading')} hint={t('proposal.reading.hint', { who, time: sinceText(at) })}><OpenSessionButton {...open} variant="outline" /></Line>;
   }
   if (found.status === 'waiting') {
-    return <Line mark={<span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-waiting" />} title={t('proposal.waiting')} hint={t('proposal.waiting.hint', { who })}><OpenSessionButton {...open} variant="default" /></Line>;
+    return <Line mark={<span aria-hidden="true" className="mx-1 size-2 shrink-0 rounded-full bg-waiting" />} title={t('proposal.waiting')} hint={t('proposal.waiting.hint', { who })}><OpenSessionButton {...open} variant="default" /></Line>;
   }
   return (
     <Line mark={<CircleAlertIcon aria-hidden="true" className="size-4 shrink-0" />} title={t('proposal.ended')} hint={t(found.status === 'ended' && found.sessionId === undefined ? 'proposal.ended.hint.gone' : 'proposal.ended.hint', { who })}>
