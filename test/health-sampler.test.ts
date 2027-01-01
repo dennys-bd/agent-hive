@@ -220,7 +220,7 @@ test('the sampler gets its first figures from the real thread (#975)', async (t)
 
 const HIGH: MachineReading = { ...READING, stalled: 50 };
 const owner = (id: string, activityId: string, machine = 'local'): PtyOwner => ({ id, machine, activityId, role: 'session', isLive: true });
-const OWNERS: HealthOwners = { ptys: [owner('P1', 'busy'), owner('P2', 'small'), owner('P3', 'large')], running: new Set(['busy']) };
+const OWNERS: HealthOwners = { ptys: [owner('P1', 'busy'), owner('P2', 'small'), owner('P3', 'large')], running: new Set(['busy']), worktrees: new Set() };
 const table = (at: number): ProcessTable => ({
   at, cores: 4, ram: 500, rows: [['P1', 300], ['P2', 20], ['P3', 80]].map(([ptyId, ram], i) => ({ pid: i + 1, ppid: 0, startKey: 's', startedAt: 1, name: 'claude', cpuMs: 0, ram: Number(ram), ptyId: String(ptyId) })),
 });

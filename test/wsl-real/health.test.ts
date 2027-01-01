@@ -19,7 +19,7 @@ const TABLE_IDLE_MS = 10_000;
 
 const distrosOf = (t: TestContext, machine: Machine, ptyId = 'wsl979none'): Distros => createDistros({
   machines: () => [machine], options: () => ({ linuxStallLimit: 10 }), cores: () => cpus().length, log: { warn: (line) => t.diagnostic(line) }, now: Date.now,
-  owners: () => ({ ptys: [{ id: ptyId, machine: machine.id, activityId: 'a', role: 'command', isLive: true }], running: new Set() }),
+  owners: () => ({ ptys: [{ id: ptyId, machine: machine.id, activityId: 'a', role: 'command', isLive: true }], running: new Set(), worktrees: new Set() }),
 });
 const command = (ptyId: string, cwd: string, line: string): RunSpec => ({ ...shellSpec(ptyId, cwd, ''), run: { command: line, env: {}, endTree: true } });
 

@@ -19,7 +19,7 @@ function rig(ptys: PtyOwner[], rows: ProcessRow[] | undefined, platform: NodeJS.
     asked.push(refs);
     return next.rows === undefined ? undefined : { at: clock.now, cores: 4, ram: 999, rows: next.rows };
   };
-  const tables = createProcessTables({ ask, owners: (): HealthOwners => ({ ptys: owners.ptys, running: new Set() }), platform, now: () => clock.now });
+  const tables = createProcessTables({ ask, owners: (): HealthOwners => ({ ptys: owners.ptys, running: new Set(), worktrees: new Set() }), platform, now: () => clock.now });
   return { tables, asked, next, clock, owners };
 }
 const shape = ({ activities }: ProcessesSnapshot) => activities.map(({ activityId, processes }) => [activityId, processes.map(({ pid, role, isChild }) => [pid, role, isChild])]);

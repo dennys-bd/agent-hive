@@ -108,7 +108,7 @@ async function ownOf(run: Lane, role: PtyRole): Promise<ProcessEntry> {
   const owner = { id: run.ptyId, machine: 'local', root: run.host.pid(run.ptyId), activityId: 'a', role, isLive: true };
   const io = processIo(WAIT_MS / 4); // its PowerShell ends this long after the one table
   const { activities } = await createProcessTables({
-    ask: (asked) => readProcesses('win32', io, asked, process.pid), owners: () => ({ ptys: [owner], running: new Set() }), platform: 'win32', now: Date.now,
+    ask: (asked) => readProcesses('win32', io, asked, process.pid), owners: () => ({ ptys: [owner], running: new Set(), worktrees: new Set() }), platform: 'win32', now: Date.now,
   }).read();
   const own = activities[0]?.processes.filter(({ isChild }) => !isChild) ?? [];
   assert.equal(own.length, 1, JSON.stringify(activities));

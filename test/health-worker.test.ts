@@ -132,7 +132,7 @@ for (const how of ['script', 'direct'] as const) {
       const table = await tableOf(worker, ptys);
       return { ...table, rows: table.rows.filter(({ name }) => name !== 'conhost') };
     };
-    const tables = createProcessTables({ ask: withoutConsole, owners: () => ({ ptys: [owner], running: new Set() }), platform: 'win32', now: Date.now });
+    const tables = createProcessTables({ ask: withoutConsole, owners: () => ({ ptys: [owner], running: new Set(), worktrees: new Set() }), platform: 'win32', now: Date.now });
     const { activities } = await tables.read();
     assert.deepEqual(activities[0]?.processes.map(({ pid, isChild }) => [pid, isChild]), [[child, false]], JSON.stringify(activities));
     process.kill(child); // win32 keeps a running process's cwd from being removed

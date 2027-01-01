@@ -15,7 +15,7 @@ const MEMORY = { used: 600, total: 1000 };
 const READING: MachineReading = { cores: 4, memory: MEMORY, stalled: 1 };
 const HIGH: MachineReading = { ...READING, stalled: 50 };
 const owner = (id: string, machine: string, activityId: string): PtyOwner => ({ id, machine, activityId, role: 'session', isLive: true });
-const OWNERS: HealthOwners = { ptys: [owner('P1', 'local', 'here'), owner('D1', 'wsl:X', 'far')], running: new Set() };
+const OWNERS: HealthOwners = { ptys: [owner('P1', 'local', 'here'), owner('D1', 'wsl:X', 'far')], running: new Set(), worktrees: new Set() };
 const table = (ptyId: string, ram: number, bootId?: string): ProcessTable =>
   ({ at: NOW, cores: 4, ram: ram * 2, rows: [{ pid: 11, ppid: 1, startKey: 's', startedAt: 1, name: 'claude', cpuMs: 0, ram, ptyId }], ...(bootId === undefined ? {} : { bootId }) });
 const settled = (): Promise<void> => new Promise((resolve) => { setImmediate(resolve); });

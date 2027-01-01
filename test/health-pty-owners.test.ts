@@ -47,7 +47,7 @@ test('a pty on a distro says its machine and has no root: the pid the daemon cou
   const onDistro = { id: 'run', machine: 'wsl:Debian', activityId: 'a', role: 'session', isLive: true };
   const here = { id: 'term', machine: 'local', activityId: 'b', role: 'terminal', isLive: true, root: 2 };
   assert.deepEqual(owners.ptys, [onDistro, here]);
-  assert.deepEqual(ownersOn(owners, 'wsl:Debian'), { ptys: [onDistro], running: owners.running });
+  assert.deepEqual(ownersOn(owners, 'wsl:Debian'), { ptys: [onDistro], running: owners.running, worktrees: owners.worktrees });
   assert.deepEqual(ownersOn(owners, 'local').ptys, [here]);
   assert.deepEqual(ownersOn(NO_OWNERS, 'local'), NO_OWNERS);
 });
@@ -62,4 +62,11 @@ test('running is a working agent, a live command, a commands stage or an evaluat
     terminals: [terminal('term', 'shell'), terminal('cmd', 'command', { command: 'dev' })],
   });
   assert.deepEqual([...running], ['working', 'command', 'commands', 'evaluate']);
+});
+
+test('worktrees has the activities whose own worktree is there: not one marked gone, nor one in the checkout (#981)', () => {
+  const { worktrees } = ownersOf({
+    activities: [activity('there', { worktree: '/w/1' }), activity('gone', { worktree: '/w/2', worktreeGone: true }), activity('checkout', { local: true }), activity('local:w', { kind: 'local' })],
+  });
+  assert.deepEqual([...worktrees], ['there']);
 });

@@ -114,6 +114,26 @@ export interface ActivityProcesses {
 /** A distro whose table is in the answer (#979). */
 export interface DistroTable { machine: string; at: number; bootId: string } // machine: 'wsl:<distro>'
 
+/** A process left by a pty that ended, which no activity holds any more (#981). */
+export interface OrphanEntry {
+  machine: string; // 'local' or 'wsl:<distro>'
+  bootId?: string; // a distro's, sent back to end it
+  pid: number;
+  startKey: string; // sent back to end it: with the pid, the identity
+  startedAt: number;
+  name: string;
+  ptyId: string;
+  role?: PtyRole; // of the pty that left it; absent when no activity held it
+  cpu?: number;
+  ram: number;
+  isProven: boolean; // false: the route refuses to end it
+  why: 'ended' | 'worktreeGone';
+  endedAt?: number; // epoch ms of its pty's exit; absent after a crash of the Hive
+  branch?: string; // with worktreeGone
+}
+/** isPartial: on Windows only a pty's direct children can be found, and none after a crash (#981). */
+export interface Orphans { processes: OrphanEntry[]; isPartial: boolean } // largest ram first
+
 /** GET /health/processes. */
 export interface ProcessesSnapshot {
   at?: number; // epoch ms of the host's table; absent: it could not be read

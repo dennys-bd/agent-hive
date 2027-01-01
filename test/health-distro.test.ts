@@ -23,7 +23,7 @@ function rig(machines: Machine[], over: Partial<DistrosDeps> = {}): Rig {
   const clock = { now: NOW };
   const limit = { value: 10 };
   const distros = createDistros({
-    machines: () => machines, options: () => ({ linuxStallLimit: limit.value }), owners: () => ({ ptys: [owner('P1', 'wsl:X'), owner('P2', 'wsl:Y'), owner('P3', 'local')], running: new Set() }),
+    machines: () => machines, options: () => ({ linuxStallLimit: limit.value }), owners: () => ({ ptys: [owner('P1', 'wsl:X'), owner('P2', 'wsl:Y'), owner('P3', 'local')], running: new Set(), worktrees: new Set() }),
     cores: () => 16, log, now: () => clock.now, ...over,
   });
   return { distros, lines, clock, limit };

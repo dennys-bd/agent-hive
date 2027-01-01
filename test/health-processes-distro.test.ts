@@ -15,7 +15,7 @@ function rig(ptys: PtyOwner[], first: Partial<ProcessTable>): { tables: ProcessT
   const next = { table: first };
   const clock = { now: NOW };
   const ask = async (): Promise<ProcessTable> => ({ at: clock.now, cores: 4, ram: 999, bootId: 'boot-1', rows: [], ...next.table });
-  return { tables: createProcessTables({ ask, owners: () => ({ ptys, running: new Set() }), platform: 'linux', machine: X, now: () => clock.now }), next, clock };
+  return { tables: createProcessTables({ ask, owners: () => ({ ptys, running: new Set(), worktrees: new Set() }), platform: 'linux', machine: X, now: () => clock.now }), next, clock };
 }
 const shape = ({ activities }: ProcessesSnapshot) => activities.map(({ activityId, processes }) => [activityId, processes.map(({ pid, role, isChild }) => [pid, role, isChild])]);
 

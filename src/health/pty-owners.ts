@@ -4,11 +4,12 @@ import { type Activity, LOCAL_MACHINE, type MachineId, type SleptRun, type State
 import type { PtyRef, PtyRole } from './types.js';
 
 export interface PtyOwner extends PtyRef { machine: MachineId; activityId: string; role: PtyRole; isLive: boolean }
-/** What health knows of the state. running: the ids of the activities where an agent works or a command runs. */
-export interface HealthOwners { ptys: PtyOwner[]; running: ReadonlySet<string> }
-export const NO_OWNERS: HealthOwners = { ptys: [], running: new Set() };
+/** What health knows of the state. running: the ids of the activities where an agent works or a command runs. worktrees (#981): of those whose own
+ *  worktree is there. */
+export interface HealthOwners { ptys: PtyOwner[]; running: ReadonlySet<string>; worktrees: ReadonlySet<string> }
+export const NO_OWNERS: HealthOwners = { ptys: [], running: new Set(), worktrees: new Set() };
 /** The same, with only the ptys of one machine (#979): pids belong to the machine whose table holds them. */
-export const ownersOn = ({ ptys, running }: HealthOwners, machine: MachineId): HealthOwners => ({ ptys: ptys.filter((pty) => pty.machine === machine), running });
+export const ownersOn = (owners: HealthOwners, machine: MachineId): HealthOwners => ({ ...owners, ptys: owners.ptys.filter((pty) => pty.machine === machine) });
 
 export type OwnerState = Pick<State, 'activities' | 'activityRecords' | 'workers' | 'terminals' | 'slept'>;
 type RootOf = (activity: Activity, ptyId: string) => number | undefined;
@@ -45,5 +46,6 @@ export function ptyOwners(state: OwnerState, rootOf: RootOf): HealthOwners {
   return {
     ptys: state.activities.flatMap((activity) => ptysOf(state, activity, rootOf)),
     running: new Set(state.activities.filter((activity) => isRunning(state, activity)).map(({ id }) => id)),
+    worktrees: new Set(state.activities.filter(({ worktree, worktreeGone }) => worktree !== undefined && !worktreeGone).map(({ id }) => id)),
   };
 }
