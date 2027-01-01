@@ -53,9 +53,11 @@ export interface WslMachineDeps {
 /** A distro's machine (decision 14): close() is the quit's, after which every call rejects with closed. wslVersion() (#946): the last
  *  hello's, null before the first; GET /machines reads it after a call that waited for the helper. hiveNode() (#1314): the version of the
  *  Hive's own Node when the last helper runs on it. readTools() (#1324): what the distro has now, read without the helper and starting none;
- *  undefined when it could not be read. */
+ *  undefined when it could not be read. isConnected() (#982): whether a helper's link is open now; it starts nothing, so a read that must
+ *  not wake the distro asks it right before each call. */
 export type WslMachine = Machine & {
   close(): void; wslVersion(): WslVersion; whenReady(): Promise<void>; hiveNode(): string | undefined; readTools(): Promise<DistroTools | undefined>;
+  isConnected(): boolean;
 };
 
 type WslVersion = 1 | 2 | null;
@@ -243,6 +245,7 @@ export function createWslMachine(distro: string, deps: WslMachineDeps): WslMachi
       throw unavailable(id, STARTING);
     },
     wslVersion: () => lastVersion, // never starts the helper: a caller that needs it fresh makes a call first (#946 decision 6)
+    isConnected: () => current !== undefined && !current.link.isEnded(),
     whenReady: () => node.whenReady(ready),
     hiveNode: () => (lastProbe?.isHiveNode ? lastProbe.nodeVersion : undefined),
     readTools: async () => {

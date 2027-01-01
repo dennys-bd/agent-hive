@@ -22,8 +22,10 @@ export const AGENT_LOGGED_OUT = 'agent_logged_out';
 const ROOT = '/'; // a distro's disk always has it: the stat only waits for the helper (decision 6)
 
 /** A distro's machine as the registry builds it (#945): the last hello's WSL version, the version of the Hive's Node it runs on (#1314), and
- *  what it has now (#1324). Any other machine has none of them. */
-export type VersionedMachine = Machine & { wslVersion?(): 1 | 2 | null; hiveNode?(): string | undefined; readTools?(): Promise<DistroTools | undefined> };
+ *  what it has now (#1324) and whether its helper's link is open (#982). Any other machine has none of them. */
+export type VersionedMachine = Machine & {
+  wslVersion?(): 1 | 2 | null; hiveNode?(): string | undefined; readTools?(): Promise<DistroTools | undefined>; isConnected?(): boolean;
+};
 /** A chosen account skips its own agent's login check only: Claude's says nothing of Codex's (#1331), nor of the gh login Copilot runs on (#1332). */
 export interface AgentCheck { language: Language; skipClaudeLogin: boolean; skipCopilotLogin: boolean }
 export interface AgentRefusal { message: string; code: typeof AGENT_UNAVAILABLE | typeof AGENT_LOGGED_OUT; agent: AgentId; machine: MachineId }
