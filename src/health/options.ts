@@ -1,9 +1,6 @@
-import type { Config } from '../types.js';
-
-/** The percent of the last 60 s stalled on memory that makes Linux's pressure high (#975): a first guess, to tune with real use. */
-export const LINUX_STALL_LIMIT = 10;
+import { type Config, LINUX_STALL_LIMIT_DEFAULT } from '../types.js';
 
 export interface HealthOptions { linuxStallLimit: number }
 
-/** What the sampler takes from the config, asked at every sample. #976 reads the limit from it; until then it is the constant. */
-export const healthOptions = (_config: Config | undefined): HealthOptions => ({ linuxStallLimit: LINUX_STALL_LIMIT });
+/** What the sampler takes from the config, asked at every sample, so a save counts at the next one (#976). No config: the Hive is in its settings form. */
+export const healthOptions = (config: Config | undefined): HealthOptions => ({ linuxStallLimit: config?.linuxStallLimit ?? LINUX_STALL_LIMIT_DEFAULT });

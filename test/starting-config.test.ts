@@ -13,6 +13,7 @@ test('startingConfig passes the parser as it is: no workspace, no source, no aut
   assert.deepEqual([config.comb.workspaces, config.comb.sources, config.comb.commands, 'auth' in config], [[], [], [], false]);
   assert.deepEqual([config.comb.hiveSource, config.comb.createIn, config.comb.prefix], [true, 'hive', 'HIVE']);
   assert.deepEqual(config.comb.flows.map((f) => f.name), [STARTING_FLOW]);
+  assert.equal(config.linuxStallLimit, 10, 'a new home reads Linux\'s pressure against 10 % (#976)');
 });
 
 test('delivery runs Spec, Plan, Dev, CI, In Review and Done, each as the spec table says, every stage on the default agent (#657)', () => {

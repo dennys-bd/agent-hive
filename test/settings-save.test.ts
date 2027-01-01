@@ -227,6 +227,15 @@ test('configFrom saves the keepDeletedOut a body sends, keeps the saved one when
   assert.equal((await configFrom(home, { prefix: 'HIVE' })).keepDeletedOut, true);
 });
 
+test('configFrom saves the linuxStallLimit a body sends, keeps the saved one when it sends none, and a file without it saves 10 (#976)', async (t) => {
+  const home = await tempDir(t, 'home-');
+  await writeFile(join(home, CONFIG_FILE), JSON.stringify(combConfig({ flows: TWO, linuxStallLimit: 25 })));
+  assert.equal((await configFrom(home, { prefix: 'HIVE' })).linuxStallLimit, 25, 'an API caller that omits it');
+  assert.equal((await configFrom(home, { prefix: 'HIVE', linuxStallLimit: 40 })).linuxStallLimit, 40);
+  await writeFile(join(home, CONFIG_FILE), JSON.stringify(combConfig({ flows: TWO, linuxStallLimit: undefined })));
+  assert.equal((await configFrom(home, { prefix: 'HIVE' })).linuxStallLimit, 10);
+});
+
 test('a save keeps each workspace\'s copyDocuments whatever the body says, and a new workspace starts off (#1262)', async (t) => {
   const home = await tempDir(t, 'copy-');
   const file = combConfig({ sources: [GITHUB_ENTRY] }) as { comb: { workspaces: Record<string, unknown>[] } };

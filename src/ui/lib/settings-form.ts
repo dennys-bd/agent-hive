@@ -5,7 +5,7 @@ import { createInProblem } from '../../create-in.js';
 import { branchProblem, COMB_PREFIX, HIVE_SOURCE, DEFAULT_PREFIX, WORKSPACE_NAME, workspaceNameFor, isReservedSource } from '../../tasks.js';
 import { shortcutDef } from '../../shortcut-registry.js';
 import { collisions } from '../../shortcuts.js';
-import { type AgentId, type BenchmarkPrIn, BENCHMARK_PR_IN_NEW, LOCAL_MACHINE, type MachineId, MEMORY_CAP_DEFAULT, APPROVAL_HOLD_MAX_MIN, APPROVAL_MINUTES_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, CLOSE_TAB_DEFAULTS, CONSOLE_LINES_DEFAULT, CONSOLE_LINES_MAX, CONSOLE_LINES_MIN, DEFAULT_AGENT, FILE_ICONS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, RATE_LIMIT_WAIT_MAX, SHUTDOWN_IDLE_DEFAULT, SHUTDOWN_IDLE_MAX, SIDEBARS_PER_VIEW_DEFAULTS, SIGNALS_DEFAULTS, SLEEP_NOTICE_DEFAULTS, VIEWER_DEFAULTS, type SourceConfig, type DeleteActivityScope, type CleanExperimentScope, type CloseTabAction, type EpicFollows, type EpicsMode, type FlowEnd, NEW_SOURCE_EPICS, type FileIcons, type FilterRule, type GithubAuth, type Language, type LogLevel, type NotificationSettings, type OnClose, type Workspace, type WorkspaceFork, type SettingsBody, type SettingsInfo, type SettingsWorkspace, type OperationId, type Shortcuts, type SidebarsPerView, type SignalSettings, type Theme } from '../../types.js';
+import { type AgentId, type BenchmarkPrIn, BENCHMARK_PR_IN_NEW, LOCAL_MACHINE, type MachineId, MEMORY_CAP_DEFAULT, APPROVAL_HOLD_MAX_MIN, APPROVAL_MINUTES_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, CLOSE_TAB_DEFAULTS, CONSOLE_LINES_DEFAULT, LINUX_STALL_LIMIT_DEFAULT, DEFAULT_AGENT, FILE_ICONS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, RATE_LIMIT_WAIT_MAX, SHUTDOWN_IDLE_DEFAULT, SHUTDOWN_IDLE_MAX, SIDEBARS_PER_VIEW_DEFAULTS, SIGNALS_DEFAULTS, SLEEP_NOTICE_DEFAULTS, VIEWER_DEFAULTS, type SourceConfig, type DeleteActivityScope, type CleanExperimentScope, type CloseTabAction, type EpicFollows, type EpicsMode, type FlowEnd, NEW_SOURCE_EPICS, type FileIcons, type FilterRule, type GithubAuth, type Language, type LogLevel, type NotificationSettings, type OnClose, type Workspace, type WorkspaceFork, type SettingsBody, type SettingsInfo, type SettingsWorkspace, type OperationId, type Shortcuts, type SidebarsPerView, type SignalSettings, type Theme } from '../../types.js';
 import { timeoutMs } from '../../timeout.js';
 import { type MessageKey, t } from '../i18n.js';
 import { type ClickupDraft, clickupDraft, clickupProblem, EMPTY_CLICKUP, nestedProblem } from './settings-clickup.js';
@@ -20,11 +20,12 @@ import { isMac } from './shortcut-bindings.js';
 import { type FlowScope, type SourceTaskPropsDraft, emptyTaskProps, sourceTaskPropsProblem, taskPropsDraft, taskPropsFrom } from './setup-source-task-props.js';
 import { type CommandDraft, commandDraft, commandFrom, commandsProblem, type EnvRowDraft, envFrom, envRows } from './settings-commands.js';
 import { agentArgsDraft, agentArgsFrom } from './settings-agent-args.js';
+import { appProblem } from './settings-app.js';
 import { agentEnabledDraft, agentModelsDraft, agentModelsFrom, agentsProblem, agentTiersDraft, agentTiersFrom, type TierDraft } from './settings-agents.js';
 import { type AccountsDraft, accountsDraft, accountsFrom } from './settings-accounts.js';
 import { type RuleDraft, renamedRuleDrafts, ruleDrafts, rulesFrom, rulesProblem } from './settings-rules.js';
 import { type SemaphoreDraft, semaphoreDrafts, semaphoresFrom, semaphoresProblem } from './settings-semaphores.js';
-import { isEmptyOrNonNegativeInt, limitFrom, numberField, optional, type StageDraft, stageDraft, stageMovesFrom, stageRenamesFrom } from './settings-stages.js';
+import { isEmptyOrNonNegativeInt, isNonNegativeInt, limitFrom, numberField, optional, type StageDraft, stageDraft, stageMovesFrom, stageRenamesFrom } from './settings-stages.js';
 import { type TransitionDraft, transitionDraft } from './settings-transitions.js';
 import { type FlowDraft, flowDrafts, flowsFrom, flowsProblem, stagesProblem, transitionsDraftProblem } from './settings-flows.js';
 import { waitsProblem } from './settings-wait.js';
@@ -84,6 +85,7 @@ export interface SettingsDraft {
   trustedDomains: string[]; // the chips (#404, #513), normalized as added
   gitlabHosts: string[]; // the GitLab host chips (#1044), normalized as added; gitlab.com never among them
   consoleLines: string; // the Limits tab's field as typed (#353)
+  linuxStallLimit: string; // the health card's field as typed (#976)
   logLevel: LogLevel; // the log card's choice, edited on app
   shortcuts: Shortcuts; // only the user's changes, as the config holds them (#449): the atalhos tab edits the map itself
   accounts: AccountsDraft; // #964: one name per provider, '' = the machine's login, edited on execution
@@ -104,8 +106,6 @@ export const withFolder = (draft: SettingsDraft, folder: SettingsView['folder'])
 // A first setup's one row: the folder the Hive started in, named after it (#202, #179), else empty. As if typed (#1327): a proposed WSL UNC
 // folder is one to place, not a switch turned off.
 const proposedRow = (path?: string): WorkspaceDraft => (path === undefined ? emptyWorkspace() : edited({ ...emptyWorkspace(), name: workspaceNameFor(path) }, path));
-
-const isNonNegativeInt = (text: string): boolean => /^\d+$/.test(text.trim());
 
 // A new row's default workspace is `workspace` (#293, #688): the Comb's first, which is what a source with one workspace meant before; auto on;
 // a new source's epics keys, switchAt on the default (#30).
@@ -168,6 +168,7 @@ export function draftFrom(info?: SettingsInfo): SettingsDraft {
     approvalMinutes: String(config?.approvalMinutes ?? APPROVAL_MINUTES_DEFAULT), // 10 on a new form (#268); the parser still requires the key
     rateLimitWaitMinutes: String(config?.rateLimitWaitMinutes ?? RATE_LIMIT_WAIT_DEFAULT), // 300 on a new form (#805); the parser still requires the key
     consoleLines: String(config?.consoleLines ?? CONSOLE_LINES_DEFAULT), // 5000 on a new form (#353); the parser still requires the key
+    linuxStallLimit: String(config?.linuxStallLimit ?? LINUX_STALL_LIMIT_DEFAULT), // 10 on a new form (#976)
     logLevel: config?.logLevel ?? 'info', // the parser's default (DEFAULT_CONFIG), which lives beside node imports the bundle cannot load
     showGithubQuota: config?.showGithubQuota ?? false, // off on a new form; the parser still requires the key
     closeSessionTab: config?.closeSessionTab ?? CLOSE_TAB_DEFAULTS.closeSessionTab, // keep on a new form (#614); the parser still requires the key
@@ -275,13 +276,6 @@ function minutesProblem(draft: SettingsDraft): SettingsProblem | undefined {
   return isMinutes(draft.rateLimitWaitMinutes, RATE_LIMIT_WAIT_MAX) ? undefined : { section: 'execution', message: t('settings.error.rateLimitWait') };
 }
 
-// Whole lines from CONSOLE_LINES_MIN to CONSOLE_LINES_MAX, what the parser accepts (#353).
-function consoleLinesProblem(draft: SettingsDraft): SettingsProblem | undefined {
-  const lines = Number(draft.consoleLines.trim());
-  const valid = isNonNegativeInt(draft.consoleLines) && lines >= CONSOLE_LINES_MIN && lines <= CONSOLE_LINES_MAX;
-  return valid ? undefined : { section: 'app', message: t('settings.error.consoleLines') };
-}
-
 // Two keys that meet, one on a key the Edit and app menus keep, or one on a fixed key (#449, #585): the parser refuses each, so the form names
 // them on their tab.
 function shortcutsProblem(draft: SettingsDraft): SettingsProblem | undefined {
@@ -301,11 +295,11 @@ function silentSourceProblem(draft: SettingsDraft): SettingsProblem | undefined 
   return silent === undefined ? undefined : { section: 'flow', message: t('settings.error.sourceSilent', { source: silent.name.trim() }) };
 }
 
-/** The first problem in today's order (prefix, sources, create in, flows, stages, waits, transitions, rules, semaphores, budget, console lines, workspaces, editor, task properties, branch, shutdown
+/** The first problem in today's order (prefix, sources, create in, flows, stages, waits, transitions, rules, semaphores, budget, console lines, Linux pressure limit, workspaces, editor, task properties, branch, shutdown
  * window, approval window, run commands, shortcuts, silent sources) with the section to reveal (#510); undefined when the server may judge the
  * rest. A bad trusted-domain host is refused inline by its own chip field (#513), so it is not in this chain. */
 export function validateSettings(draft: SettingsDraft): SettingsProblem | undefined {
-  return prefixProblem(draft) ?? sourcesProblem(draft.sources) ?? createInDraftProblem(draft) ?? flowsProblem(draft) ?? stagesProblem(draft.stages, draft.defaultAgent) ?? agentsProblem(draft) ?? waitsProblem(draft) ?? transitionsDraftProblem(draft) ?? rulesProblem(renamedRuleDrafts(draft.rules, stageRenamesFrom(draft.stages)), draft.stages.map((s) => s.name.trim())) ?? semaphoresProblem(draft.commandSemaphores) ?? budgetProblem(draft) ?? consoleLinesProblem(draft) ?? workspacesProblem(draft.workspaces) ?? editorProblem(draft) ?? taskPropsProblem(draft) ?? branchDraftProblem(draft) ?? minutesProblem(draft) ?? commandsProblem(draft) ?? shortcutsProblem(draft) ?? silentSourceProblem(draft);
+  return prefixProblem(draft) ?? sourcesProblem(draft.sources) ?? createInDraftProblem(draft) ?? flowsProblem(draft) ?? stagesProblem(draft.stages, draft.defaultAgent) ?? agentsProblem(draft) ?? waitsProblem(draft) ?? transitionsDraftProblem(draft) ?? rulesProblem(renamedRuleDrafts(draft.rules, stageRenamesFrom(draft.stages)), draft.stages.map((s) => s.name.trim())) ?? semaphoresProblem(draft.commandSemaphores) ?? budgetProblem(draft) ?? appProblem(draft) ?? workspacesProblem(draft.workspaces) ?? editorProblem(draft) ?? taskPropsProblem(draft) ?? branchDraftProblem(draft) ?? minutesProblem(draft) ?? commandsProblem(draft) ?? shortcutsProblem(draft) ?? silentSourceProblem(draft);
 }
 
 /** A row as a comb.sources entry (#180): its key first, then its type's fields, its task properties (#688) and its epics keys, switchAt by the
@@ -392,6 +386,7 @@ export function toSettingsBody(draft: SettingsDraft): SettingsBody {
     trustedDomains: draft.trustedDomains, // always sent (#404), [] included: an emptied field un-trusts everything
     gitlabHosts: draft.gitlabHosts, // always sent (#1044), [] included: an emptied field leaves gitlab.com alone
     consoleLines: Number(draft.consoleLines.trim()), // always sent (#353); validateSettings ran first
+    linuxStallLimit: Number(draft.linuxStallLimit.trim()), // always sent (#976); validateSettings ran first
     logLevel: draft.logLevel, // always sent
     shortcuts: draft.shortcuts, // always sent (#449), {} included: Restaurar todos must reach the file
     accounts: accountsFrom(draft.accounts), // always sent (#964), {} included: choosing the machine's login drops the member

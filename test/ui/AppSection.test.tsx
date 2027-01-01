@@ -165,7 +165,7 @@ test('the log card is there with and without the tours card, after it, and a cho
   rerender(<AppSection draft={{ ...draft, logLevel: 'warn' }} onChange={onChange} tours={tours} />);
   expect(screen.getByRole('radio', { name: 'warn' })).toHaveAttribute('aria-checked', 'true');
   const cards = screen.getAllByRole('region').map((card) => card.id);
-  expect(cards.slice(-2)).toEqual([settingAnchor('settings.tours'), settingAnchor('settings.group.log')]);
+  expect(cards.slice(-3)).toEqual([settingAnchor('settings.tours'), settingAnchor('settings.group.health'), settingAnchor('settings.group.log')]);
 });
 
 test('the Settings search lands on the log level by its name and by "debug"', () => {
@@ -175,4 +175,35 @@ test('the Settings search lands on the log level by its name and by "debug"', ()
     expect(hit?.entry.anchor, query).toBe(settingAnchor('settings.logLevel'));
   }
   expect(document.getElementById(settingAnchor('settings.logLevel'))).toContainElement(screen.getByRole('radio', { name: 'debug' }));
+});
+
+test('the health card sets the Linux pressure limit: 10 in a new form, its hint says where it counts, in both languages (#976)', async () => {
+  const user = userEvent.setup();
+  const onChange = vi.fn();
+  const copy = {
+    pt: ['saúde', 'limite da pressão de memória no Linux (%)', '1 a 100 · quanto do último minuto ficou parado à espera de memória; a partir daqui a pressão é alta · só vale no Linux e em distros WSL 2'],
+    en: ['health', 'Linux memory pressure limit (%)', '1 to 100 · how much of the last minute was stalled waiting for memory; from here on the pressure is high · only counts on Linux and in WSL 2 distros'],
+  } as const;
+  for (const language of ['pt', 'en'] as const) {
+    setLanguage(language);
+    const [title, label, hint] = copy[language];
+    const { unmount } = render(<AppSection draft={draftFrom(undefined)} onChange={onChange} />);
+    const card = screen.getByRole('region', { name: title });
+    const input = within(card).getByRole('spinbutton', { name: label });
+    expect(input).toHaveValue(10);
+    expect(input).toHaveAccessibleDescription(hint);
+    await user.clear(input);
+    await user.type(input, '25');
+    expect(onChange).toHaveBeenLastCalledWith({ linuxStallLimit: '25' });
+    unmount();
+  }
+});
+
+test('the Settings search lands on the Linux pressure limit by its name in both languages (#976)', () => {
+  render(<AppSection draft={draftFrom(undefined)} onChange={vi.fn()} />);
+  for (const query of ['pressão de memória', 'memory pressure']) {
+    const [hit] = searchSettings(query, searchEntries(), 'pt');
+    expect(hit?.entry.anchor, query).toBe(settingAnchor('settings.linuxStallLimit'));
+  }
+  expect(document.getElementById(settingAnchor('settings.linuxStallLimit'))).toContainElement(screen.getByRole('spinbutton', { name: t('settings.linuxStallLimit') }));
 });
