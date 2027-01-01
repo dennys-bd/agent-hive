@@ -1,13 +1,13 @@
 // The WSL distros' part of health on the main thread (#979): what each one's helper answers over the link it already has. Pids, clocks and boot
 // ids belong to one machine, so each distro has a table of its own, and one that is slow or stopped costs only its own rows.
 import type { Logger } from '../log.js';
-import type { Machine } from '../machine.js';
+import type { AskedPtys, Machine } from '../machine.js';
 import { codeOf } from './folder-size.js';
 import { linuxPressure } from './machine-linux.js';
 import type { HealthOptions } from './options.js';
 import { createProcessTables, type ProcessTables } from './processes.js';
 import { type HealthOwners, ownersOn } from './pty-owners.js';
-import type { DistroHealth, DistroReading, ProcessesSnapshot, ProcessTable } from './types.js';
+import type { Asked, DistroHealth, DistroReading, ProcessesSnapshot, ProcessTable } from './types.js';
 
 export const DISTRO_TIMEOUT_MS = 3_000; // the round trip was measured at about 1 ms: a route must not wait on a dead link
 const TIMEOUT = 'timeout';
@@ -32,7 +32,7 @@ export interface Distros {
 }
 
 type Outcome = DistroReading | typeof FAILED | typeof NOT_CONNECTED;
-type Call = (ptyIds?: readonly string[]) => Promise<Outcome>;
+type Call = (asked?: AskedPtys) => Promise<Outcome>;
 interface Distro { sample(): Promise<void>; health(): DistroHealth | undefined; tables(): ProcessTables }
 
 // Logged once until the question that failed is answered: a table that keeps failing between samples that answer is one failure. The memory's is
@@ -40,11 +40,11 @@ interface Distro { sample(): Promise<void>; health(): DistroHealth | undefined; 
 // hold what the distro wrote
 function callTo(machine: Machine, { log, limitMs = DISTRO_TIMEOUT_MS }: DistrosDeps): Call {
   const failing = new Set<'memory' | 'table'>();
-  return async (ptyIds) => {
-    const question = ptyIds === undefined ? 'memory' : 'table';
+  return async (asked) => {
+    const question = asked === undefined ? 'memory' : 'table';
     const signal = AbortSignal.timeout(limitMs);
     try {
-      const reading = await machine.health?.(ptyIds, { signal });
+      const reading = await machine.health?.(asked, { signal });
       if (reading === undefined) failing.clear(); // its helper ended: what the next one fails is new
       failing.delete(question);
       return reading ?? NOT_CONNECTED;
@@ -69,16 +69,19 @@ function healthOf(machine: string, { memory, stalled }: DistroReading, { linuxSt
   return { machine, ...(memory === undefined ? {} : { memory }), ...(pressure === undefined ? {} : { pressure }) };
 }
 
+// A terminal that woke has a record per start: its id crosses once
+const idsOf = ({ ptys, ended }: Asked): AskedPtys => ({ ptyIds: ptys.map(({ id }) => id), endedIds: [...new Set(ended.map(({ id }) => id))] });
+
 function createDistro(machine: Machine, deps: DistrosDeps): Distro {
   const { id } = machine;
   const call = callTo(machine, deps);
-  const ask = async (ptyIds: readonly string[]): Promise<ProcessTable | undefined> => {
-    const outcome = await call(ptyIds);
+  const ask = async (asked: Asked): Promise<ProcessTable | undefined> => {
+    const outcome = await call(idsOf(asked));
     if (outcome === FAILED || outcome === NOT_CONNECTED || outcome.table === undefined) return undefined;
     return onHostClock(outcome.table, deps.now(), deps.cores());
   };
   const newTables = (): ProcessTables => createProcessTables({
-    ask: ({ ptys }) => ask(ptys.map((pty) => pty.id)), owners: () => ownersOn(deps.owners(), id), platform: 'linux', machine: id, now: deps.now,
+    ask, owners: () => ownersOn(deps.owners(), id), platform: 'linux', machine: id, now: deps.now,
   });
   let tables = newTables();
   let health: DistroHealth | undefined; // undefined: not connected at the last sample

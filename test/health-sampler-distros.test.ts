@@ -29,9 +29,9 @@ function rig(t: TestContext, hasThread = true): Rig {
   const far: Far = { reading: { memory: MEMORY, stalled: 50, table: table('D1', 200, 'boot-1') }, tableFails: false, asked: [] };
   const machine: Machine = {
     ...fakeMachine({ id: 'wsl:X' }),
-    health: async (ids) => {
-      far.asked.push(ids);
-      if (ids !== undefined && far.tableFails) throw new Error('no');
+    health: async (asked) => {
+      far.asked.push(asked?.ptyIds);
+      if (asked !== undefined && far.tableFails) throw new Error('no');
       return far.reading;
     },
   };

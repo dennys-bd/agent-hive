@@ -167,8 +167,9 @@ export interface ProcessRow {
 /** ram: the Hive's total, the daemon and what it started included. bootId: a distro's always has it (#979); the host's has none. */
 export interface ProcessTable { at: number; cores: number; ram: number; rows: ProcessRow[]; bootId?: string }
 
-/** What a distro's helper answers (#979). stalled: PSI's some avg60, absent on WSL 1 and on a kernel without PSI. */
-export interface DistroReading { memory?: Usage; stalled?: number; table?: ProcessTable } // no table: not asked for, or not read
+/** What a distro's helper answers (#979). stalled: PSI's some avg60, absent on WSL 1 and on a kernel without PSI. bootId (#981): in every answer
+ *  that could read it, for the records of the ptys running there. */
+export interface DistroReading { memory?: Usage; stalled?: number; bootId?: string; table?: ProcessTable } // no table: not asked for, or not read
 
 export type HealthQuestion = { kind: 'machine' } | ({ kind: 'processes' } & Asked);
 export type HealthAnswer = { kind: 'machine'; reading: MachineReading } | { kind: 'processes'; table?: ProcessTable }; // no table: the read failed

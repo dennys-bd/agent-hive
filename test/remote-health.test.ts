@@ -12,7 +12,7 @@ import { pair, remote, settle } from './remote-pair.js';
 const INFO: MachineInfo = { platform: 'linux', arch: 'x64', homedir: '/home/u', tmpdir: '/tmp', path: '/usr/bin', shell: '/bin/sh', agents: [] };
 const ROW: ProcessRow = { pid: 10, ppid: 1, startKey: '360000', startedAt: 5, name: 'claude', cpuMs: 7, ram: 9, ptyId: 'P1' };
 const TABLE: ProcessTable = { at: 6, cores: 4, ram: 20, bootId: 'boot-1', rows: [ROW] };
-const READING: DistroReading = { memory: { used: 1, total: 2 }, stalled: 12.34, table: TABLE };
+const READING: DistroReading = { memory: { used: 1, total: 2 }, stalled: 12.34, bootId: 'boot-1', table: TABLE };
 
 function over(health: Machine['health']): { host: Mux; client: Machine } {
   const { host, machine: far } = pair();
@@ -21,7 +21,8 @@ function over(health: Machine['health']): { host: Mux; client: Machine } {
   return { host, client: createMuxMachine(host, { id: 'wsl:X', pty: served.pty, info: INFO }) };
 }
 const answering = (wire: unknown): Machine => over(async () => wire as DistroReading).client;
-const ask = async (machine: Machine, ids?: string[], signal = new AbortController().signal): Promise<DistroReading | undefined> => machine.health?.(ids, { signal });
+const ask = async (machine: Machine, ids?: string[], signal = new AbortController().signal, endedIds: string[] = []): Promise<DistroReading | undefined> =>
+  machine.health?.(ids && { ptyIds: ids, endedIds }, { signal });
 const refusedAs = (code: string) => (err: unknown): boolean => err instanceof MachineError && err.code === code;
 
 test('the ids reach the machine and its whole answer comes back; without ids none are sent (#979)', async () => {
@@ -32,7 +33,7 @@ test('the ids reach the machine and its whole answer comes back; without ids non
   });
   assert.deepEqual(await ask(client, ['P1', 'P2']), READING);
   assert.deepEqual(await ask(client), { memory: { used: 1, total: 2 } });
-  assert.deepEqual(asked, [['P1', 'P2'], undefined]);
+  assert.deepEqual(asked, [{ ptyIds: ['P1', 'P2'], endedIds: [] }, undefined]);
   assert.deepEqual(await ask(answering({})), {}, 'a distro that read nothing still answers');
 });
 
@@ -54,6 +55,8 @@ const WRONG: Record<string, unknown> = {
   'a pty nobody asked about': { table: { ...TABLE, rows: [{ ...ROW, ptyId: 'P9' }] } },
   'a table with no boot id': { table: TABLE_WITHOUT_BOOT },
   'rows that are no list': { table: { ...TABLE, rows: {} } },
+  'a boot id that is no text': { bootId: 4 },
+  'a tag nobody asked about': { table: { ...TABLE, rows: [{ ...ROW, tag: 'P9' }] } },
 };
 
 test('an answer not of its shape is refused whole, and so is a table nobody asked for (#979)', async () => {
@@ -80,4 +83,12 @@ test('an aborted call rejects at once, and the abort reaches the machine (#979)'
   await assert.rejects(asking, refusedAs('ABORT_ERR'));
   await settle();
   assert.equal(far?.aborted, true);
+});
+
+test('a row of an ended id and its tag cross; ids that are no record of two lists are bad_params (#981)', async () => {
+  const left: ProcessRow = { ...ROW, ptyId: 'E1', tag: 'E1' };
+  const wire = { ...READING, table: { ...TABLE, rows: [{ ...ROW, tag: 'P1' }, left] } };
+  assert.deepEqual(await ask(answering(wire), ['P1'], undefined, ['E1']), wire);
+  const { host } = over(async () => ({}));
+  for (const params of [[['P1']], [{ ptyIds: ['P1'] }], [{ ptyIds: ['P1'], endedIds: [1] }]]) await assert.rejects(host.request(1, 'health', params), remote('bad_params'));
 });

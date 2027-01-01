@@ -171,6 +171,9 @@ export function toMachineError(err: unknown): MachineError {
 /** A watch's handle (#935): close() is idempotent, and after it neither callback fires. */
 export interface MachineWatcher { close(): void }
 
+/** The ptys a distro's table looks for (#981): those an activity holds, and those that ended. */
+export interface AskedPtys { ptyIds: readonly string[]; endedIds: readonly string[] }
+
 export interface Machine {
   id: MachineId;
   fs: MachineFs;
@@ -186,9 +189,9 @@ export interface Machine {
   /** Waits until the machine can run something (#1314): a distro's waits for the Hive's Node on its way there, which every other call is
    *  refused for at once. Rejects as a call would. Absent on a machine with nothing to wait for. */
   whenReady?(): Promise<void>;
-  /** A distro's health (#979): with ptyIds, their processes too. Undefined when its helper is not connected; it never starts one. Absent on
+  /** A distro's health (#979): with ptys, their processes too. Undefined when its helper is not connected; it never starts one. Absent on
    *  every other machine. */
-  health?(ptyIds: readonly string[] | undefined, opts: { signal: AbortSignal }): Promise<DistroReading | undefined>;
+  health?(asked: AskedPtys | undefined, opts: { signal: AbortSignal }): Promise<DistroReading | undefined>;
 }
 
 /** The path flavour of a machine's platform (#927): a distro's disk needs / even when the Hive runs on Windows. */

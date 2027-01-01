@@ -93,7 +93,7 @@ export function helperMachine(info: MachineInfo, env: NodeJS.ProcessEnv = proces
     process: (command, args, { cwd, env: added, windowsVerbatimArguments }) =>
       spawn(command, args, { cwd, env: { ...env, ...added }, windowsVerbatimArguments, ...treeSpawnOptions(process.platform) }),
     info: () => info, pty: refusingPty(),
-    health: (ptyIds) => readDistro(procIo, ptyIds, process.pid), // #979: a synchronous walk of a few ms, so the signal has nothing to stop
+    health: (asked) => readDistro(procIo, asked, process.pid), // #979: a synchronous walk of a few ms, so the signal has nothing to stop
   };
 }
 

@@ -42,8 +42,8 @@ test('GET /health/processes asks each distro of the saved workspaces once, and n
   const asked: unknown[] = [];
   const X: Machine = {
     ...fakeWsl('X'),
-    health: async (ids) => {
-      asked.push(ids);
+    health: async (of) => {
+      asked.push(of?.ptyIds);
       return { memory: { used: 1, total: 2 }, table: { at: 5, cores: 2, ram: 200, bootId: 'boot-1', rows: [] } };
     },
   };

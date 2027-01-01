@@ -15,7 +15,7 @@ const table = (rows: ProcessRow[], at = NOW - HOURS): ProcessTable => ({ at, cor
 const owner = (id: string, machine: string): PtyOwner => ({ id, machine, activityId: `of-${id}`, role: 'session', isLive: true });
 
 type Answer = (ids: readonly string[] | undefined) => DistroReading | undefined | Promise<DistroReading | undefined>;
-const distro = (id: string, answer: Answer): Machine => ({ ...fakeMachine({ id }), health: async (ids) => answer(ids) });
+const distro = (id: string, answer: Answer): Machine => ({ ...fakeMachine({ id }), health: async (asked) => answer(asked?.ptyIds) });
 
 interface Rig { distros: Distros; lines: string[]; clock: { now: number }; limit: { value: number } }
 function rig(machines: Machine[], over: Partial<DistrosDeps> = {}): Rig {

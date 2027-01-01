@@ -145,6 +145,6 @@ export function createMuxMachine(mux: Mux, { id, pty, info }: MuxMachineOptions)
   return {
     id, pty, fs: muxFs(ask), exec: execOver(ask), run: runOver(ask), watch: watchOver(ask), info: () => info, paths: pathsOf(info.platform),
     process: (command, args, options) => muxChild(async () => mux, command, args, async () => options),
-    health: (ptyIds, { signal }) => ask('health', [ptyIds], (answer) => distroReadingOf(answer, ptyIds), { signal }), // #979
+    health: (asked, { signal }) => ask('health', [asked], (answer) => distroReadingOf(answer, asked), { signal }), // #979
   };
 }

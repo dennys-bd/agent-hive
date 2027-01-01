@@ -248,7 +248,7 @@ export function createWslMachine(distro: string, deps: WslMachineDeps): WslMachi
     },
     wslVersion: () => lastVersion, // never starts the helper: a caller that needs it fresh makes a call first (#946 decision 6)
     isConnected: () => open() !== undefined,
-    health: async (ptyIds, opts) => open()?.machine.health?.(ptyIds, opts), // #979: never ready(), which would start the distro for a sample
+    health: async (asked, opts) => open()?.machine.health?.(asked, opts), // #979: never ready(), which would start the distro for a sample
     whenReady: () => node.whenReady(ready),
     hiveNode: () => (lastProbe?.isHiveNode ? lastProbe.nodeVersion : undefined),
     readTools: async () => {

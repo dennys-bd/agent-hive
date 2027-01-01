@@ -187,7 +187,7 @@ test('the helper answers its system\'s memory and a pty\'s process over its link
   const child = spawn(process.execPath, ['-e', 'setInterval(() => undefined, 1000)'], { stdio: 'ignore', env: { ...process.env, HIVE_PTY_ID: 'health-979', PROBE_TOKEN: 'probe-secret' } });
   t.after(() => { child.kill(); });
   await once(child, 'spawn');
-  const reading = await machine.health?.(['health-979'], { signal: AbortSignal.timeout(10_000) });
+  const reading = await machine.health?.({ ptyIds: ['health-979'], endedIds: [] }, { signal: AbortSignal.timeout(10_000) });
   assert.ok((reading?.memory?.total ?? 0) > 0, JSON.stringify(reading));
   assert.deepEqual(reading?.table?.rows.map(({ pid, name, ptyId }) => [pid, name, ptyId]), [[child.pid, 'node', 'health-979']]);
   assert.doesNotMatch(JSON.stringify(reading), /probe-secret/);
