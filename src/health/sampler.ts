@@ -22,6 +22,7 @@ export interface SamplerDeps {
   platform: NodeJS.Platform;
   startWorker: StartHealthWorker | undefined; // absent: nothing is sampled
   options(): HealthOptions;
+  loopStats?: () => LoopStats; // a test's; absent: the real monitor of this thread's loop
   log: Pick<Logger, 'info' | 'warn'>;
   now(): number;
 }
@@ -118,7 +119,7 @@ function createThread(start: () => HealthWorker | undefined, onReading: (reading
 }
 
 /** The daemon's health (#975): asks the thread for a reading every 10 s and keeps what comes of it, in this process's memory only. */
-export function createSampler({ home, platform, startWorker, options, log, now }: SamplerDeps): Sampler {
+export function createSampler({ home, platform, startWorker, options, loopStats = createLoopStats, log, now }: SamplerDeps): Sampler {
   let samples = NO_SAMPLES;
   let eventLoop: EventLoopDelay | undefined;
   let loop: LoopStats | undefined;
@@ -136,7 +137,7 @@ export function createSampler({ home, platform, startWorker, options, log, now }
   return {
     start: () => {
       if (startWorker === undefined || timer !== undefined) return;
-      loop = createLoopStats();
+      loop = loopStats();
       thread.ask();
       timer = setInterval(() => {
         eventLoop = loop?.take();

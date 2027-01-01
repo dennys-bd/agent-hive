@@ -1911,7 +1911,6 @@ export function createServer(deps: ServerDeps): HiveServer {
     backoffs.close(); // #805: no retry outlives the server
     treeWatch.close(); // #502: no watcher, poll or lease timer outlives the server
     keepAwake.stop(); // #226: no power assertion outlives the server
-    await sampler.stop(); // #975: no sampling thread outlives the server
     await Promise.all([distroInstalls.close(), pool.killAll()]); // #1338: the installs' terminals are outside the pool; children of the Hive: none should outlive it; awaited so the sessions are gone before the process is
     registry.close(); // #945: no distro's helper outlives the Hive; after the kills, as the decision orders
     semaphores?.stop(); // #798: no sweep outlives the server; after the kills, whose exits free permits and could re-arm it
@@ -1922,6 +1921,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     usage?.close(); // #271: after the quit's records, the last it keeps
     usage = undefined; // a second close() closes nothing twice
     telemetry.close(); // #761: after the quit's records too; what it has not sent goes on the next start
+    await sampler.stop(); // #975: after the kills: a thread blocked on a home that stopped answering must not keep the workers alive
     const server = httpServer;
     httpServer = undefined; // a second close() (Electron will-quit after a test's after hook, or vice versa) is a no-op
     if (!server) return;

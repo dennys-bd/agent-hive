@@ -1,6 +1,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
+import type { LoopStats } from '../src/health/daemon-stats.js';
 import { healthOptions } from '../src/health/options.js';
 import { createSampler, type HealthWorker, type Sampler, startHealthWorker } from '../src/health/sampler.js';
 import type { MachineReading } from '../src/health/types.js';
@@ -148,6 +149,21 @@ test('stop ends the timer and the worker, and its exit is no failure; twice, or 
   await sampler.stop();
   tick();
   assert.deepEqual([worker.ended, worker.asked, workers.length, lines], [true, 1, 1, []]);
+});
+
+test('the event loop\'s figures are the last window\'s: none before the first tick, one take per tick, and stop ends the monitor (#975)', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const calls: string[] = [];
+  const loopStats = (): LoopStats => ({ take: () => { calls.push('take'); return { mean: calls.length, p99: 9 }; }, stop: () => { calls.push('stop'); } });
+  const sampler = createSampler({ home: 'home', platform: 'linux', startWorker: () => asWorker(new FakeHealthWorker()), options: () => healthOptions(undefined), loopStats, log: fakeLog().log, now: () => NOW });
+  sampler.start();
+  assert.equal(sampler.snapshot().daemon.eventLoop, undefined);
+  t.mock.timers.tick(EVERY);
+  assert.deepEqual(sampler.snapshot().daemon.eventLoop, { mean: 1, p99: 9 });
+  t.mock.timers.tick(EVERY);
+  assert.deepEqual(sampler.snapshot().daemon.eventLoop, { mean: 2, p99: 9 });
+  await sampler.stop();
+  assert.deepEqual(calls, ['take', 'take', 'stop']);
 });
 
 test('with no way to start a thread nothing starts, and the snapshot still answers (#975)', (t) => {
