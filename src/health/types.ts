@@ -90,6 +90,7 @@ export interface MachineIo {
 
 export const TABLE_TTL_MS = 3_000; // the page asks every 5 s: each of its requests gets a new table
 export const TABLE_IDLE_MS = 30_000; // with no request for this long the PowerShell ends, and an older table is no cpu baseline
+export const END_TIMEOUT_MS = 20_000; // #981: a whole end, on the host or in a distro: two tables of up to 5 s on macOS or one of 15 s on Windows, and the grace
 
 export type PtyRole = 'session' | 'terminal' | 'command';
 
@@ -152,6 +153,11 @@ export interface EndedPty { id: string; span?: { pid: number; from: number; to: 
 /** What a table looks for (#981): the ptys an activity holds, then those that ended. */
 export interface Asked { ptys: PtyRef[]; ended: EndedPty[] }
 
+/** A process to end (#981), as its entry in the list named it. bootId: a distro's. */
+export interface EndTarget { pid: number; startKey: string; ptyId: string; bootId?: string }
+export const END_OUTCOMES = ['ended', 'gone', 'unproven', 'failed'] as const;
+export type EndOutcome = (typeof END_OUTCOMES)[number];
+
 /** A row that crosses between the threads: a process of a pty asked about. */
 export interface ProcessRow {
   pid: number;
@@ -172,8 +178,8 @@ export interface ProcessTable { at: number; cores: number; ram: number; rows: Pr
  *  that could read it, for the records of the ptys running there. */
 export interface DistroReading { memory?: Usage; stalled?: number; bootId?: string; table?: ProcessTable } // no table: not asked for, or not read
 
-export type HealthQuestion = { kind: 'machine' } | ({ kind: 'processes' } & Asked);
-export type HealthAnswer = { kind: 'machine'; reading: MachineReading } | { kind: 'processes'; table?: ProcessTable }; // no table: the read failed
+export type HealthQuestion = { kind: 'machine' } | ({ kind: 'processes' } & Asked) | ({ kind: 'end'; target: EndTarget } & Asked);
+export type HealthAnswer = { kind: 'machine'; reading: MachineReading } | { kind: 'processes'; table?: ProcessTable } | { kind: 'end'; outcome: EndOutcome }; // no table: the read failed
 
 /** One process as a reader sees it; never posted. isForeign: it shows a HIVE_PTY_ID nobody asked about (#981), whose value stays in the reader. */
 export interface RawProcess extends Omit<ProcessRow, 'ptyId'> { isForeign?: true }

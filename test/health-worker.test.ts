@@ -8,7 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { Worker } from 'node:worker_threads';
 import { createProcessTables } from '../src/health/processes.js';
-import type { Asked, EndedPty, HealthAnswer, HealthQuestion, MachineReading, ProcessRow, ProcessTable, PtyRef } from '../src/health/types.js';
+import type { Asked, EndedPty, EndOutcome, EndTarget, HealthAnswer, HealthQuestion, MachineReading, ProcessRow, ProcessTable, PtyRef } from '../src/health/types.js';
 import { posixShell } from '../src/posix-shell.js';
 import type { Exec } from '../src/types.js';
 import { listProcesses } from '../src/win-procs.js';
@@ -159,4 +159,42 @@ test('on Windows the worker reads the pressure, and so does the one that replace
     assert.ok(swap !== undefined, `${which} worker's swap`);
     await worker.terminate();
   }
+});
+
+async function endOf(worker: Worker, target: EndTarget): Promise<EndOutcome> {
+  const answer = await ask(worker, { kind: 'end', target, ptys: [], ended: [{ id: target.ptyId }] });
+  return answer.kind === 'end' ? answer.outcome : assert.fail('not an end');
+}
+
+for (const [how, first] of [['leaves when asked', ''], ['ignores the SIGTERM', "process.on('SIGTERM', () => {}); "]] as const) {
+  test(`what an ended pty left is listed and ended by the real worker, one that ${how} (#981)`, { skip: NO_PROCESS_LIST || NO_ENVIRON, timeout: 60_000 }, async (t) => {
+    const worker = await startWorker(t);
+    const dir = await tempDir(t, 'health-');
+    await writeFile(join(dir, 'left.cjs'), `${first}require('node:fs').writeFileSync(process.argv[2], process.pid + ';'); ${IDLE}`);
+    const parent = spawn(process.execPath, ['-e', "require('node:child_process').spawn(process.execPath, ['left.cjs', 'left.pid'], { detached: true, stdio: 'ignore' }).unref()"], {
+      cwd: dir, stdio: 'ignore', env: { ...process.env, HIVE_PTY_ID: 'health-left' },
+    });
+    await once(parent, 'exit');
+    const pid = await pidIn(t, join(dir, 'left.pid'));
+    const row = (await tableOf(worker, [], [{ id: 'health-left' }])).rows.find((at) => at.pid === pid) ?? assert.fail('not listed');
+    assert.deepEqual([row.ptyId, row.tag], ['health-left', 'health-left']);
+    const target = { pid, startKey: row.startKey, ptyId: 'health-left' };
+    assert.equal(await endOf(worker, { ...target, startKey: 'another' }), 'gone');
+    assert.equal(isAlive(pid), true, 'another start is another process');
+    assert.equal(await endOf(worker, target), 'ended');
+    assert.equal(await gone(pid), true);
+    assert.equal(await endOf(worker, target), 'gone');
+  });
+}
+
+test('an end asked during a table waits for it, and both are answered (#981)', { skip: process.platform !== 'win32' && NO_PROCESS_LIST, timeout: 60_000 }, async (t) => {
+  const worker = await startWorker(t);
+  const answers: HealthAnswer[] = [];
+  const both = new Promise<void>((resolve) => { worker.on('message', (answer: HealthAnswer) => { if (answers.push(answer) === 2) resolve(); }); });
+  worker.postMessage({ kind: 'processes', ptys: [], ended: [] } satisfies HealthQuestion);
+  worker.postMessage({ kind: 'end', target: { pid: 2, startKey: 'none', ptyId: 'none' }, ptys: [], ended: [] } satisfies HealthQuestion);
+  await both;
+  const [table, end] = answers;
+  assert.ok(table.kind === 'processes' && table.table !== undefined, JSON.stringify(table));
+  assert.deepEqual(end, { kind: 'end', outcome: 'gone' });
 });
