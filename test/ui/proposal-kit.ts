@@ -17,7 +17,7 @@ export const worker = (status: Status = 'working'): Worker => ({ id: 'w1', runId
 
 /** A review as Settings holds it, for a component that takes one. */
 export const reviewOf = (rest: Partial<ProposalReview> = {}): ProposalReview =>
-  ({ isShown: false, hasFailedToRead: false, isBusy: false, ticked: new Set<string>(), toggle: vi.fn(), showNext: vi.fn(), retry: vi.fn(), ...rest });
+  ({ isShown: false, hasFailedToRead: false, isBusy: false, ticked: new Set<string>(), toggle: vi.fn(), showNext: vi.fn(), retry: vi.fn(), apply: vi.fn(), discard: vi.fn(async () => undefined), ...rest });
 
 const itemOf = (id: string, rest: object): ShownItem =>
   ({ id, reason: { text: `why ${id}`, source: 'session' }, applied: false, isOutOfDate: false, affects: [], ...rest }) as unknown as ShownItem;

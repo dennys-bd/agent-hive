@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AppliedSettings } from '@/hooks/use-applied-settings';
-import { readProposal, useProposalSummaries } from '@/lib/proposals';
-import { NEW_REVIEW, replacedAt, type Review, type ReviewProblem, tickedOf, withFailedRead, withNext, withRead, withToggle } from '@/lib/proposal-review';
+import { tPlural } from '@/i18n';
+import { WriteCancelled } from '@/lib/api';
+import { applyProposal, discardProposal, readProposal, refreshProposals, useProposalSummaries } from '@/lib/proposals';
+import {
+  answerOf, APPLIED, codeOf, isLastApply, NEW_REVIEW, problemText, replacedAt, type Review, type ReviewProblem, tickedOf, withAnswer, withFailedRead, withNext, withRead, withToggle,
+} from '@/lib/proposal-review';
+import { toast } from '@/lib/toast';
 import type { ShownProposal } from '../../types';
 
 export interface ProposalReview {
@@ -13,6 +18,8 @@ export interface ProposalReview {
   ticked: ReadonlySet<string>; // ids
   problem?: ReviewProblem;
   toggle(id: string): void; showNext(): void; retry(): void;
+  apply(): void; // the ticked items
+  discard(): Promise<void>; // rejects when it failed, for the dialog to stay
 }
 
 // What the page holds for one visit of a workspace: leaving the page drops it, and every read on its way
@@ -52,6 +59,43 @@ function useHeld(workspace: string | undefined) {
   return { review: held.workspace === workspace ? held.review : NEW_REVIEW, change, read, drop, stay };
 }
 
+type Held = ReturnType<typeof useHeld>;
+
+// The summaries, and through them the proposal. When they cannot be read, the page still needs the proposal to stop waiting
+function reread({ read }: Held, isHere: () => boolean): void {
+  refreshProposals().catch((err: unknown) => {
+    console.error('proposals: not read', err);
+    if (isHere()) void read();
+  });
+}
+
+async function sendApply(workspace: string, shown: ShownProposal, ids: readonly string[], held: Held, applied: AppliedSettings): Promise<void> {
+  const isHere = held.stay();
+  held.change((last) => ({ ...last, problem: undefined }));
+  const answer = await applyProposal(workspace, shown.id, ids).then(() => APPLIED, (err: unknown) => {
+    if (!(err instanceof WriteCancelled)) console.error('proposals: not applied', err);
+    return answerOf(err);
+  });
+  const isApplied = answer === APPLIED;
+  applied.settle(answer.isUnchanged);
+  if (answer.toast !== undefined) toast.error(answer.toast);
+  // Whether or not the page still shows: the event of the write may have closed it before this answer
+  if (isApplied && isLastApply(shown, ids)) toast.success(tPlural('proposal.closed', shown.items.length, { workspace, n: shown.items.length }));
+  if (isHere()) {
+    if (answer.isStale) held.drop(); // a read from before the answer
+    held.change((last) => withAnswer(last, answer, isApplied ? ids : []));
+  } else if (answer.problem !== undefined) toast.error(problemText(answer.problem, shown));
+  if (answer.isStale) reread(held, isHere);
+}
+
+async function sendDiscard(workspace: string, shown: ShownProposal, held: Held): Promise<void> {
+  const isHere = held.stay();
+  // stale: there is nothing left of it to discard, and the read shows what took its place
+  await discardProposal(workspace, shown.id).catch((err: unknown) => { if (codeOf(err) !== 'stale_proposal') throw err; });
+  if (isHere()) held.change((last) => ({ ...last, isRereading: true }));
+  reread(held, isHere);
+}
+
 /** The review of the pending proposal of `workspace` (#1411), held by Settings: the page and the bar in the footer's place both draw it. */
 export function useProposalReview(workspace: string | undefined, applied: AppliedSettings, onClosed: (workspace: string) => void): ProposalReview {
   const summaries = useProposalSummaries();
@@ -66,9 +110,12 @@ export function useProposalReview(workspace: string | undefined, applied: Applie
   const close = useRef(onClosed);
   close.current = onClosed;
   useEffect(() => { if (closed !== undefined) close.current(closed); }, [closed]);
+  const { shown } = review;
+  const ticked = tickedOf(review);
+  const replaced = replacedAt(review, summary);
   return {
-    isShown: isPending, shown: review.shown, hasFailedToRead: review.hasFailedToRead, replacedAt: replacedAt(review, summary),
-    isBusy: applied.isApplying || review.isRereading, ticked: tickedOf(review), problem: review.problem,
+    isShown: isPending, shown, hasFailedToRead: review.hasFailedToRead, replacedAt: replaced,
+    isBusy: applied.isApplying || review.isRereading, ticked, problem: review.problem,
     toggle: (id) => change((last) => withToggle(last, id)),
     showNext: () => {
       change(withNext);
@@ -78,5 +125,10 @@ export function useProposalReview(workspace: string | undefined, applied: Applie
       change((last) => ({ ...last, hasFailedToRead: false }));
       void read();
     },
+    apply: () => {
+      if (workspace === undefined || shown === undefined || ticked.size === 0 || replaced !== undefined || review.isRereading || !applied.begin()) return;
+      void sendApply(workspace, shown, [...ticked], held, applied);
+    },
+    discard: async () => { if (workspace !== undefined && shown !== undefined) await sendDiscard(workspace, shown, held); },
   };
 }

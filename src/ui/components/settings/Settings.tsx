@@ -4,6 +4,7 @@ import { toast } from '@/lib/toast';
 import { Confirm } from '@/components/Confirm';
 import { SectionContent, settingsEntries } from '@/components/settings/SectionContent';
 import type { TransitionFocus } from '@/components/settings/StageEditor';
+import { ProposalBar } from '@/components/settings/ProposalBar';
 import { SettingsFooter } from '@/components/settings/SettingsFooter';
 import { SettingsNav } from '@/components/settings/SettingsNav';
 import type { ToursProps } from '@/components/settings/ToursGroup';
@@ -376,7 +377,9 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
             </LeaveSettingsContext.Provider>
             </OpenSettingsContext.Provider>
           </div>
-          {isFormSection(view.section) && <SettingsFooter changed={changed} saving={saving} savableUnchanged={!info.configured} saveError={saveError} isHeld={nestedProblem(draft.sources) !== undefined || isPlaceHeld(draft.workspaces) || isJoining || applied.isWaiting} onRevert={() => setConfirm('revert')} onSave={() => void save()} />}
+          {isFormSection(view.section) && (review.isShown && changed.length === 0
+            ? <ProposalBar review={review} isUnsaved={forms.isUnsaved} />
+            : <SettingsFooter changed={changed} saving={saving} savableUnchanged={!info.configured} saveError={saveError} note={review.isShown ? t('proposal.bar.saveFirst') : undefined} isHeld={nestedProblem(draft.sources) !== undefined || isPlaceHeld(draft.workspaces) || isJoining || applied.isWaiting} onRevert={() => setConfirm('revert')} onSave={() => void save()} />)}
         </main>
       </div>
       <Confirm open={confirm !== undefined} onOpenChange={(open) => { if (!open) setConfirm(undefined); }} title={t('confirm.title.discardSettings')} message={t(isWriting && confirm !== 'revert' ? 'settings.discard.writing' : 'settings.discard.message')} confirmLabel={t('settings.discard.confirm')} onConfirm={discard} />
