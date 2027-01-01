@@ -3,7 +3,8 @@
 import type { ShownItem, ShownProposal } from '../../types.js';
 import { type MessageKey, t } from '../i18n.js';
 import { WriteCancelled } from './api.js';
-import { itemTitle } from './proposal-item.js';
+import { hidesText, itemTitle } from './proposal-item.js';
+import { visibleText } from './visible-text.js';
 
 export type ReviewProblem =
   | { kind: 'refused'; item: string; reason: string } // item: its id
@@ -26,7 +27,7 @@ const isTickable = ({ applied, refusal }: ShownItem): boolean => !applied && ref
 function isTicked(item: ShownItem, touches: Review['touches']): boolean {
   if (!isTickable(item)) return false;
   const touch: Touch | undefined = touches[item.id];
-  return touch !== undefined && touch.today === todayText(item) ? touch.isTicked : !item.isOutOfDate && item.affects.length === 0;
+  return touch !== undefined && touch.today === todayText(item) ? touch.isTicked : !item.isOutOfDate && item.affects.length === 0 && !hidesText(item);
 }
 export const tickedOf = ({ shown, touches }: Review): ReadonlySet<string> =>
   new Set((shown?.items ?? []).filter((item) => isTicked(item, touches)).map((item) => item.id));
@@ -87,7 +88,7 @@ function refusedItem(err: unknown): string | undefined {
 /** A failed apply in words. An answer that never came does not say that nothing was applied: it may have been. */
 export function answerOf(err: unknown): Answer {
   if (err instanceof WriteCancelled) return { isUnchanged: true, isStale: false };
-  const reason = err instanceof Error ? err.message : '';
+  const reason = err instanceof Error ? visibleText(err.message) : '';
   const item = refusedItem(err);
   switch (codeOf(err)) {
     case 'item_refused': return item === undefined ? said(false, true, 'proposal.bar.unconfirmed') : { isUnchanged: true, isStale: false, problem: { kind: 'refused', item, reason } };

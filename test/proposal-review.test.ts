@@ -21,7 +21,7 @@ const refused = (code: string | undefined, rest: object = {}): Error =>
   Object.assign(new Error('the server\'s words'), code === undefined ? {} : { code }, { body: { code, ...rest } });
 
 test('by default only a pending, valid, current item that changes no other workspace is ticked (#1411)', () => {
-  const review = reading(item('plain'), item('applied', { applied: true }), item('invalid', { refusal: 'no' }), item('old', { isOutOfDate: true }), item('wide', { affects: [OTHER] }));
+  const review = reading(item('plain'), item('applied', { applied: true }), item('invalid', { refusal: 'no' }), item('old', { isOutOfDate: true }), item('wide', { affects: [OTHER] }), item('hidden', { value: 'x\u202E' }));
   assert.deepEqual(ticks(review), ['plain']);
   assert.deepEqual(ticks(withToggle(withToggle(review, 'old'), 'plain')), ['old']);
   assert.deepEqual(ticks(withToggle(withToggle(review, 'invalid'), 'applied')), ['plain'], 'neither can be ticked');
@@ -91,4 +91,9 @@ test('each code has its words and what is read after it (#1411)', () => {
   const unconfirmed = { ...unknown, ...message('the apply could not be confirmed · the detail is in hive.log') };
   for (const err of [refused('proposal_failed'), refused(undefined), new TypeError('fetch failed'), refused('item_refused')]) assert.deepEqual(answerOf(err), unconfirmed);
   assert.deepEqual(answerOf(new WriteCancelled()), kept);
+});
+
+test('the server\'s words write out what does not show (#1411)', () => {
+  const sent = Object.assign(new Error('no \u202Esuch'), { code: 'item_refused' }, { body: { item: 'a' } });
+  assert.deepEqual(answerOf(sent).problem, { kind: 'refused', item: 'a', reason: 'no ⟨U+202E⟩such' });
 });

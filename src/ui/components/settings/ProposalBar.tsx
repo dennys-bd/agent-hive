@@ -8,6 +8,7 @@ import type { ProposalReview } from '@/hooks/use-proposal-review';
 import { t, tPlural } from '@/i18n';
 import { WriteCancelled } from '@/lib/api';
 import { itemName } from '@/lib/proposal-review';
+import { visibleText } from '@/lib/visible-text';
 
 interface ProposalBarProps { review: ProposalReview; isUnsaved(name: string): boolean /* a variable's text in Settings › variables */ }
 
@@ -39,7 +40,7 @@ function Count({ review: { shown, ticked }, unsaved }: { review: ProposalReview;
   const count = tPlural('proposal.bar.count', left, { n: ticked.size, left });
   return (
     <p role="status" className="text-muted-foreground text-xs">
-      {unsaved === undefined ? [...(applied === 0 ? [] : [tPlural('proposal.applied', applied, { n: applied })]), count].join(' · ') : t('proposal.bar.variable', { name: unsaved })}
+      {unsaved === undefined ? [...(applied === 0 ? [] : [tPlural('proposal.applied', applied, { n: applied })]), count].join(' · ') : t('proposal.bar.variable', { name: visibleText(unsaved) })}
     </p>
   );
 }

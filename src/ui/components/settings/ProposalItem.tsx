@@ -6,6 +6,7 @@ import { WorkspaceSquare } from '@/components/WorkspaceSquare';
 import { t } from '@/i18n';
 import { type ItemView, itemView } from '@/lib/proposal-item';
 import type { SideLine } from '@/lib/update-diff';
+import { visibleText } from '@/lib/visible-text';
 import type { ProposalReason, ProposalSession, ShownItem, State } from '../../../types';
 
 interface ProposalItemProps {
@@ -34,7 +35,8 @@ function Diff({ lines }: { lines: readonly SideLine[] }) {
 function Reason({ reason: { text, source } }: { reason: ProposalReason }) {
   return (
     <p className="max-w-[85ch] text-pretty text-muted-foreground text-xs [overflow-wrap:anywhere]">
-      {text}{' · '}{source === 'session' ? t('proposal.item.answered') : <span className="font-mono">{source.file}</span>}
+      {/* each on its own: a text in a right-to-left script would carry the file's name along */}
+      <bdi>{visibleText(text)}</bdi>{' · '}{source === 'session' ? t('proposal.item.answered') : <bdi className="font-mono">{visibleText(source.file)}</bdi>}
     </p>
   );
 }
@@ -55,8 +57,9 @@ function PendingLines({ item, view, session, state, refusal }: Pick<ProposalItem
     <>
       <Reason reason={item.reason} />
       {view.isAlreadySet && <p className="text-muted-foreground text-xs">{t('proposal.item.same')}</p>}
+      {view.hidesText && <Alert tone="text-waiting">{t('proposal.item.hidden')}</Alert>}
       {view.outOfDate !== undefined && <Alert tone="text-waiting">{view.outOfDate}</Alert>}
-      {item.refusal !== undefined && <Alert tone="text-destructive">{t('proposal.item.invalid', { reason: item.refusal })}{fix}</Alert>}
+      {item.refusal !== undefined && <Alert tone="text-destructive">{t('proposal.item.invalid', { reason: visibleText(item.refusal) })}{fix}</Alert>}
       {refusal !== undefined && <Alert tone="text-destructive">{t('proposal.item.refused', { reason: refusal })}{fix}</Alert>}
       {view.affects.map(({ workspace, text }) => (
         <p key={workspace} className="flex items-start gap-1.5 text-xs"><WorkspaceSquare name={workspace} className="mt-1 size-2 rounded-[2px]" /><span className="min-w-0 [overflow-wrap:anywhere]">{text}</span></p>

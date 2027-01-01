@@ -52,6 +52,16 @@ test('what needs a look starts unticked, and what cannot be applied is disabled 
   expect(rowOf('nested repo')).toHaveTextContent('cannot be applied: site is not a repository · ask for a fix in the session');
 });
 
+test('text that does not show is written out, and the item starts unticked and says so (#1411)', async () => {
+  const reason = { text: 'see\u202E this', source: { file: 'a\u200B.md' } };
+  await openPage(shownOf([{ ...TEST, value: 'pnpm test\u{E0041}', reason } as typeof TEST, { ...BAD, refusal: 'no \u2066site' }]));
+  expect(box('testCommand')).not.toBeChecked();
+  expect(rowOf('testCommand')).toHaveTextContent('pnpm test⟨U+E0041⟩');
+  expect(rowOf('testCommand')).toHaveTextContent('see⟨U+202E⟩ this · a⟨U+200B⟩.md');
+  expect(rowOf('testCommand')).toHaveTextContent('has characters that do not show · each is written here as ⟨U+…⟩');
+  expect(rowOf('nested repo')).toHaveTextContent('cannot be applied: no ⟨U+2066⟩site');
+});
+
 test('an applied item shows its new value with no mark and no checkbox (#1411)', async () => {
   await openPage(shownOf([{ ...TEST, applied: true }, SETUP]));
   expect(screen.queryByRole('checkbox', { name: 'testCommand' })).not.toBeInTheDocument();

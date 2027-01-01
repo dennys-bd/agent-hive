@@ -8,11 +8,12 @@ import { type MessageKey, t } from '../i18n.js';
 import { listText } from './proposals.js';
 import { type SideLine, sideAgainstBase } from './update-diff.js';
 import { valueWords } from './variable-view.js';
+import { hasHidden, visibleText } from './visible-text.js';
 
 /** The setting's name, and where it is in Settings. */
 export interface ItemTitle { name: string; isMono: boolean; place: string }
 /** What the page says of an item. lines: the diff; an applied item's are its new value, with no mark. */
-export interface ItemView extends ItemTitle { lines: SideLine[]; isAlreadySet: boolean; outOfDate?: string; affects: { workspace: string; text: string }[] }
+export interface ItemView extends ItemTitle { lines: SideLine[]; isAlreadySet: boolean; hidesText: boolean; outOfDate?: string; affects: { workspace: string; text: string }[] }
 
 interface KindWords<K extends ProposalKind> {
   title(item: ProposedItemOf<K>): ItemTitle;
@@ -23,7 +24,7 @@ interface KindWords<K extends ProposalKind> {
 }
 
 const plain = (name: string, place: string): ItemTitle => ({ name, isMono: false, place });
-const linesOf = (text: string): string[] => (text === '' ? [] : text.split(/\r?\n/));
+const linesOf = (text: string): string[] => (text === '' ? [] : text.split('\n'));
 const placeIn = (section: 'workspaces' | 'execution', rest: MessageKey): string => `${t(`settings.section.${section}`)} · ${t(rest)}`;
 const languageName = (language: string): string => (isLanguageId(language) ? t(`editor.language.${language}`) : language);
 
@@ -37,7 +38,9 @@ function semaphoreLine(semaphore: ProposedCommand['semaphore']): string[] {
 // An empty text is a value of a variable, unlike an empty script: a blank line would say nothing
 const variableLines = (value: VariableValue): string[] => {
   if (typeof value !== 'string') return [valueWords(value)];
-  return value === '' ? [t('proposal.line.empty')] : linesOf(value);
+  if (value === '') return [t('proposal.line.empty')];
+  // A text that reads like the words for no value, yes, no or empty is quoted, or the two would look the same
+  return [t('proposal.line.empty'), ...[null, true, false].map(valueWords)].includes(value) ? [JSON.stringify(value)] : linesOf(value);
 };
 
 const hereWords = (here: boolean): string => t(here ? 'proposal.line.hereOn' : 'proposal.line.hereOff');
@@ -94,7 +97,37 @@ const KINDS: { [K in ProposalKind]: KindWords<K> } = {
 };
 const wordsOf = <K extends ProposalKind>(kind: K): KindWords<K> => KINDS[kind];
 
-export const itemTitle = (item: ProposedItem): ItemTitle => wordsOf<ProposalKind>(item.kind).title(item);
+const rawTitle = (item: ProposedItem): ItemTitle => wordsOf<ProposalKind>(item.kind).title(item);
+export function itemTitle(item: ProposedItem): ItemTitle {
+  const { name, place, isMono } = rawTitle(item);
+  return { name: visibleText(name), place: visibleText(place), isMono };
+}
+
+function proposedLines(item: ProposedItem): string[] {
+  const words = wordsOf<ProposalKind>(item.kind);
+  return [...words.lines(item.value, item), ...(words.extras?.(item) ?? [])];
+}
+/** Whether what the item would write has a character that does not show: it starts unticked, so the user looks at it first. */
+export function hidesText(item: ProposedItem): boolean {
+  const { name, place } = rawTitle(item);
+  return [name, place, ...proposedLines(item)].some(hasHidden);
+}
+
+// The keys sorted: two values that differ only in their order are the same
+const valueText = (value: unknown): string | undefined => JSON.stringify(value, (_key, inner: unknown) =>
+  (typeof inner === 'object' && inner !== null && !Array.isArray(inner) ? Object.fromEntries(Object.entries(inner).sort(([a], [b]) => (a < b ? -1 : 1))) : inner));
+
+const DIFF_CELLS_MAX = 1_000_000; // past it the line diff, O(n·m), would freeze the page
+function diffOf(item: ShownItem, today: readonly string[], proposed: readonly string[]): { lines: SideLine[]; isAlreadySet: boolean } {
+  const marked = (mark: SideLine['mark'], texts: readonly string[]): SideLine[] => texts.map((text) => ({ mark, text }));
+  if (item.applied) return { lines: marked(' ', proposed), isAlreadySet: false };
+  const whole = [...marked('−', today), ...marked('+', proposed)];
+  const lines = today.length * proposed.length > DIFF_CELLS_MAX ? whole : sideAgainstBase(today, proposed);
+  if (item.today === undefined || lines.some((line) => line.mark !== ' ')) return { lines, isAlreadySet: false };
+  // Lines that read the same are not proof: the values are what the apply writes
+  const isAlreadySet = valueText(item.today) === valueText(item.value);
+  return { lines: isAlreadySet ? lines : whole, isAlreadySet };
+}
 
 function changedText({ kind }: ShownItem, was: readonly string[], today: readonly string[]): string {
   if (was.length > 1 || today.length > 1) return t('proposal.item.changed');
@@ -125,12 +158,10 @@ export function itemView(item: ShownItem): ItemView {
   const words = wordsOf<ProposalKind>(item.kind);
   const valueLines = (value: ShownItem['today']): string[] => (value === undefined ? [] : words.lines(value, item));
   const today = valueLines(item.today);
-  const proposed = [...words.lines(item.value, item), ...(words.extras?.(item) ?? [])];
-  const lines = sideAgainstBase(item.applied ? proposed : today, proposed);
+  const { lines, isAlreadySet } = diffOf(item, today, proposedLines(item));
   return {
-    ...words.title(item), lines,
-    isAlreadySet: !item.applied && item.today !== undefined && lines.every((line) => line.mark === ' '),
-    ...(item.isOutOfDate ? { outOfDate: changedText(item, valueLines(item.was), today) } : {}),
-    affects: item.affects.map((affected) => ({ workspace: affected.workspace, text: affectedText(item, affected) })),
+    ...itemTitle(item), lines: lines.map(({ mark, text }) => ({ mark, text: visibleText(text) })), isAlreadySet, hidesText: hidesText(item),
+    ...(item.isOutOfDate ? { outOfDate: visibleText(changedText(item, valueLines(item.was), today)) } : {}),
+    affects: item.affects.map((affected) => ({ workspace: affected.workspace, text: visibleText(affectedText(item, affected)) })),
   };
 }

@@ -2,7 +2,7 @@ import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ShownItem } from '../src/types.js';
 import { setLanguage } from '../src/ui/i18n.js';
-import { itemTitle, itemView } from '../src/ui/lib/proposal-item.js';
+import { hidesText, itemTitle, itemView } from '../src/ui/lib/proposal-item.js';
 
 // What the review page says of an item (#1411), for each of the 12 kinds
 beforeEach(() => setLanguage('en'));
@@ -111,4 +111,36 @@ test('another workspace is named with what of it the item reaches, in both langu
     'muda também api: o limite e a reserva da vez novos valem para test e lint', 'muda também api: os argumentos novos valem lá',
     'muda também api: biome fica ligado lá', 'muda também api: biome fica desligado lá', 'muda também api: biome fica ligado lá, com os argumentos novos',
   ]);
+});
+
+test('what does not show is written out wherever the item has it, and the item says it hides text (#1411)', () => {
+  const hidden = shown({ kind: 'variable', name: 'test\u200BCommand', value: 'pnpm test\u{E0041}', was: 'a\u202E', today: 'b\u2066', isOutOfDate: true });
+  const view = itemView(hidden);
+  assert.deepEqual(view.lines.map(({ text }) => text), ['b⟨U+2066⟩', 'pnpm test⟨U+E0041⟩']);
+  assert.equal(view.name, 'test⟨U+200B⟩Command');
+  assert.equal(view.outOfDate, 'changed after the proposal: it was a⟨U+202E⟩, now it is b⟨U+2066⟩');
+  assert.equal(itemView(shown({ kind: 'formatter', language: 'co\u202Ebol', tool: 'x', value: { enabled: true } })).place, 'editor · co⟨U+202E⟩bol formatter');
+  assert.deepEqual([view.hidesText, hidesText(hidden)], [true, true]);
+  assert.equal(hidesText(shown({ kind: 'command', name: 'lint', value: { command: 'x', semaphore: 'mem\u200Bory' } })), true);
+  assert.equal(hidesText(shown({ kind: 'setup', value: 'RUN a\n\tb', today: 'a\u200B' })), false, 'only what it would write counts');
+});
+
+test('a value that only reads like today\'s is never already set, and shows both (#1411)', () => {
+  const of = (today: unknown, value: unknown): [boolean, string[]] => {
+    const sent = { kind: 'variable', name: 'text', value, today };
+    return [itemView(shown(sent)).isAlreadySet, linesOf(sent)];
+  };
+  assert.deepEqual(of(null, 'no value'), [false, ['−no value', '+"no value"']]);
+  assert.deepEqual(of('', 'empty'), [false, ['−empty', '+"empty"']]);
+  assert.deepEqual(of('a\nb', 'a\r\nb'), [false, ['−a', '+a⟨U+000D⟩', ' b']]);
+  const args = { kind: 'formatter', language: 'typescript', tool: 'biome', value: { args: ['a b'] }, today: { args: ['a', 'b'] } };
+  assert.deepEqual([itemView(shown(args)).isAlreadySet, linesOf(args)], [false, ['−a b', '+a b']]);
+  const turned = { kind: 'semaphore', name: 'memory', value: { limit: 1, reservation: '1m' }, today: { reservation: '1m', limit: 1 } };
+  assert.equal(itemView(shown(turned)).isAlreadySet, true, 'the order of the keys is no difference');
+});
+
+test('a script too long to compare line by line shows today\'s lines and then the new ones (#1411)', () => {
+  const long = (word: string): string => Array.from({ length: 2000 }, (_, index) => `${word} ${index}`).join('\n');
+  const { lines } = itemView(shown({ kind: 'setup', value: `same\n${long('new')}`, today: `same\n${long('old')}` }));
+  assert.deepEqual([lines.length, lines[0], lines[2001]], [4002, { mark: '−', text: 'same' }, { mark: '+', text: 'same' }]);
 });
