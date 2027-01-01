@@ -36,6 +36,17 @@ export interface HealthSnapshot {
   history: { cpu: HealthPoint[]; memory: HealthPoint[] }; // oldest first, at most 180 each; memory in bytes used
 }
 
+/** GET /health/worktrees (#982): the .hive/worktrees folders of every workspace, summed. */
+export interface WorktreesSize {
+  size?: number; // bytes on disk; absent until the first measure ends, and when that measure read no folder
+  measuredAt?: number; // epoch in ms, when the last measure ended; absent until the first one does
+  unread: string[]; // workspaces whose folder could not be read, or took too long
+  notRunning: string[]; // workspaces whose distro is not running, or has no helper running
+}
+
+/** What the thread posts for its one folder (#982). code: the error's (EACCES…), never its message, which holds the path. */
+export type FolderReading = { size: number } | { code: string };
+
 /** Summed over the cores, since boot. */
 export interface CpuTicks { busy: number; total: number }
 
