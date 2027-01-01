@@ -23,7 +23,7 @@ import { USAGE_FILE } from '../src/usage-store.js';
 import type { AgentAvailability, RateLimits, SettingsInfo, Source, SourceItem, SourceSpec, Task } from '../src/types.js';
 import { APPROVAL_MINUTES_DEFAULT, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, SHUTDOWN_IDLE_DEFAULT, SIDEBARS_PER_VIEW_DEFAULTS, SIGNALS_DEFAULTS, VIEWER_DEFAULTS, MCP_DEFAULTS } from '../src/types.js';
 import { AUTH, GITHUB_ENTRY, LOCAL_STAGES, STAGES, combConfig, fakeSourceFactory, tempHive, claudePlan } from './fakes.js';
-import { asWorker, FakeHealthWorker } from './health-fake-worker.js';
+import { asSizeWorker, asWorker, FakeHealthWorker, FakeSizeWorker } from './health-fake-worker.js';
 import { settingsBody } from './review-server.js';
 import { tempDir, type AfterHost } from './temp-dir.js';
 
@@ -116,6 +116,15 @@ test('bootHive hands the server the health thread, on the home it booted (#975)'
   worker.answer({ cores: 4 });
   const res = await fetch(`http://127.0.0.1:${port}/health`, { headers: asClient(home) });
   assert.equal(((await res.json()) as { machine: { cores?: number } }).machine.cores, 4);
+});
+
+test('bootHive hands the server the thread that measures the worktrees (#982)', async (t) => {
+  const { home } = await hiveWithConfig(t, {});
+  const folders: string[] = [];
+  const { server, port } = await bootHive(home, { sizeWorker: (folder) => { folders.push(folder); return asSizeWorker(new FakeSizeWorker(folder)); } });
+  t.after(() => server.close());
+  const res = await fetch(`http://127.0.0.1:${port}/health/worktrees`, { headers: asClient(home) });
+  assert.deepEqual([res.status, await res.json(), folders.length], [200, { unread: [], notRunning: [] }, 1]);
 });
 
 test('bootHive opens the read model before the boot adapters and hands it to each; a fallback to setup mode keeps it for the next save (#190, #401)', async (t) => {
