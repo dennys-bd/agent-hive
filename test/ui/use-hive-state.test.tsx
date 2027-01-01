@@ -4,6 +4,7 @@ import { useHiveState } from '@/hooks/use-hive-state';
 import { onConsoleChange } from '@/lib/console-events';
 import { onEditorInstall } from '@/lib/editor-install-events';
 import { onMachineInstall, onMachines } from '@/lib/machine-events';
+import { onProposalEvent } from '@/lib/proposals';
 import { onPrReviewEvent, onReadModelEvent, onReviewEvent, taskReview } from '@/lib/review-events';
 import { onTreeEvent } from '@/lib/tree-events';
 
@@ -153,4 +154,17 @@ test('a state event brings the picks beside the state (#1394)', () => {
   const source = FakeSource.last as unknown as { onmessage(event: MessageEvent): void };
   act(() => source.onmessage(new MessageEvent('message', { data: JSON.stringify({ workers: [], effective: {}, picks }) })));
   expect(result.current.picks).toEqual(picks);
+});
+
+test('a proposal event reaches its listeners with its workspace; one whose workspace is no string is dropped (#1410)', () => {
+  vi.stubGlobal('EventSource', FakeSource);
+  const heard = vi.fn();
+  const stop = onProposalEvent(heard);
+  const { result } = renderHook(() => useHiveState());
+  const send = (data: unknown): void => FakeSource.last?.listeners.proposal?.(new MessageEvent('proposal', { data: JSON.stringify(data) }));
+  send({ type: 'proposal', workspace: 'hive' });
+  send({ type: 'proposal', workspace: 7 });
+  expect(heard.mock.calls).toEqual([['hive']]);
+  expect(result.current.state).toBeUndefined();
+  stop();
 });
