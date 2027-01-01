@@ -43,8 +43,8 @@ export const processIo = (tableIdleMs: number): ProcessIo => ({
 });
 
 // Named field by field, so nothing a reader adds to a raw row crosses by accident
-function rowOf({ pid, ppid, startKey, startedAt, name, script, cpuMs, ram }: RawProcess, ptyId: string): ProcessRow {
-  return { pid, ppid, startKey, startedAt, name, ...(script === undefined ? {} : { script }), cpuMs, ram, ptyId };
+function rowOf({ pid, ppid, startKey, startedAt, name, cpuMs, ram }: RawProcess, ptyId: string): ProcessRow {
+  return { pid, ppid, startKey, startedAt, name, cpuMs, ram, ptyId };
 }
 
 /** One table of the processes of `ptys` on `platform`. Never rejects, and never says why it failed: an execFile error carries the output, which

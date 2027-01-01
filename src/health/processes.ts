@@ -45,7 +45,7 @@ function entriesOf(all: readonly ProcessRow[], owner: PtyOwner, cpuOf: CpuOf, pl
   const entry = (row: ProcessRow): ProcessEntry => {
     const cpu = cpuOf(row);
     return {
-      pid: row.pid, startedAt: row.startedAt, name: row.name, ...(row.script === undefined ? {} : { script: row.script }),
+      pid: row.pid, startedAt: row.startedAt, name: row.name,
       ptyId: owner.id, role: owner.role, isChild: row !== lead, ...(cpu === undefined ? {} : { cpu }), ram: row.ram,
     };
   };

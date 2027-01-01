@@ -92,7 +92,7 @@ test('the real worker finds a child by its HIVE_PTY_ID, or under its root on Win
   t.after(() => { child.kill(); });
   const pty = { id: 'health-test', ...(process.platform === 'win32' ? { root: child.pid } : {}) };
   const row = await rowFor(worker, pty, ({ pid }) => pid === child.pid);
-  assert.deepEqual([row.name, row.script, row.ptyId], ['node', 'probe-script', 'health-test']);
+  assert.deepEqual([row.name, row.ptyId], ['node', 'health-test']);
   assert.ok(row.ram > 0 && Math.abs(row.startedAt - before) < 5000, JSON.stringify(row));
   const table = await tableOf(worker, [pty]);
   assert.ok(table.ram >= process.memoryUsage.rss() / 2, 'the total holds the daemon, here this process');
@@ -122,7 +122,7 @@ test('on the Windows lane a node that a script execs is its pty\'s own process, 
   t.after(() => { shell.kill(); });
   const child = await pidIn(t, join(dir, 'child.pid'));
   const row = await rowFor(worker, { id: 'health-shim', root: shell.pid }, ({ pid }) => pid === child);
-  assert.deepEqual([row.name, row.script], ['node', 'child']);
+  assert.equal(row.name, 'node');
   const owner = { id: 'health-shim', root: shell.pid, activityId: 'a', role: 'command', isLive: true } as const;
   const tables = createProcessTables({ ask: (ptys) => tableOf(worker, ptys), owners: () => ({ ptys: [owner], running: new Set() }), platform: 'win32', now: Date.now });
   const { activities } = await tables.read();

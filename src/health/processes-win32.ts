@@ -4,7 +4,6 @@ import { type ChildProcessByStdio, spawn } from 'node:child_process';
 import type { Readable, Writable } from 'node:stream';
 import { residentPowerShell } from '../platform-commands.js';
 import { withoutPsModulePath } from '../win-procs.js';
-import { scriptName } from './script-name.js';
 import type { ProcessIo, RawProcess } from './types.js';
 
 export type TableChild = ChildProcessByStdio<Writable, Readable, null>;
@@ -12,7 +11,7 @@ export type TableChild = ChildProcessByStdio<Writable, Readable, null>;
 const TABLE_TIMEOUT_MS = 15_000; // a cold 5.1 on a loaded machine, as win-procs.ts bounds it
 const MS_PER_MINUTE = 60_000;
 const UNITS_PER_MS = 10_000; // Win32_Process counts cpu in 100 ns
-const TABLE_MAX_CHARS = 64 * 1024 * 1024; // as win-procs.ts: command lines can be long
+const TABLE_MAX_CHARS = 16 * 1024 * 1024; // far over any table: a row is some 100 characters
 const END = /(?:^|\n)end\r?\n$/;
 const END_TAIL = 8; // longer than the end line, so each chunk tests the tail alone
 
@@ -21,14 +20,14 @@ export const tableScript = (idleMs: number): string[] => [
   "$ErrorActionPreference = 'Stop'",
   '$utf8 = [System.Text.Encoding]::UTF8',
   '$reader = [System.IO.StreamReader]::new([Console]::OpenStandardInput())',
-  "$query = [wmisearcher]'SELECT ProcessId, ParentProcessId, CreationDate, KernelModeTime, UserModeTime, WorkingSetSize, Name, CommandLine FROM Win32_Process'",
+  "$query = [wmisearcher]'SELECT ProcessId, ParentProcessId, CreationDate, KernelModeTime, UserModeTime, WorkingSetSize, Name FROM Win32_Process'",
   "function B($value) { if ($null -eq $value) { '' } else { [Convert]::ToBase64String($utf8.GetBytes([string]$value)) } }",
   'while ($true) {',
   '  $line = $reader.ReadLineAsync()',
   `  if (-not $line.Wait(${idleMs})) { [Environment]::Exit(0) }`,
   '  if ($null -eq $line.Result) { [Environment]::Exit(0) }',
   '  foreach ($p in $query.Get()) {',
-  "    [Console]::Out.WriteLine(('{0}|{1}|{2}|{3}|{4}|{5}|{6}|{7}' -f $p['ProcessId'], $p['ParentProcessId'], $p['CreationDate'], $p['KernelModeTime'], $p['UserModeTime'], $p['WorkingSetSize'], (B $p['Name']), (B $p['CommandLine'])))",
+  "    [Console]::Out.WriteLine(('{0}|{1}|{2}|{3}|{4}|{5}|{6}' -f $p['ProcessId'], $p['ParentProcessId'], $p['CreationDate'], $p['KernelModeTime'], $p['UserModeTime'], $p['WorkingSetSize'], (B $p['Name'])))",
   '  }',
   "  [Console]::Out.WriteLine('end')",
   '}',
@@ -52,7 +51,7 @@ function exchange(child: TableChild, timeoutMs: number, maxChars: number): Promi
     };
     const fail = (why: string): void => settle(() => {
       child.kill();
-      reject(new Error(why)); // never the text: it holds command lines
+      reject(new Error(why)); // never the text
     });
     const onData = (chunk: string): void => {
       text += chunk;
@@ -119,18 +118,15 @@ function startOf(date: string): number | undefined {
 }
 
 const decoded = (text: string): string => Buffer.from(text, 'base64').toString('utf8');
-const WORD = /(?:"[^"]*"|[^\s"])+/g; // a word with its quotes respected
-const argvOf = (line: string): string[] => (line.match(WORD) ?? []).slice(1).map((word) => word.replaceAll('"', ''));
 
 function parseRow(line: string, tags: ReadonlyMap<number, string>): RawProcess[] {
   const fields = line.split('|');
-  if (fields.length !== 8) return [];
-  const [pid, ppid, startKey, kernel, user, ram, name, command] = fields;
+  if (fields.length !== 7) return [];
+  const [pid, ppid, startKey, kernel, user, ram, name] = fields;
   const startedAt = startOf(startKey);
   if (startedAt === undefined) return []; // the System Idle Process has no start
-  const program = decoded(name).replace(/\.exe$/i, '');
   return [{
-    pid: Number(pid), ppid: Number(ppid), startKey, startedAt, name: program, script: scriptName(program, argvOf(decoded(command))),
+    pid: Number(pid), ppid: Number(ppid), startKey, startedAt, name: decoded(name).replace(/\.exe$/i, ''),
     cpuMs: (Number(kernel) + Number(user)) / UNITS_PER_MS, ram: Number(ram), tag: tags.get(Number(pid)),
   }];
 }

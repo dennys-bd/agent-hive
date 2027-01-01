@@ -4,10 +4,10 @@ import { readProcesses } from '../src/health/read-processes.js';
 import type { ProcessIo } from '../src/health/types.js';
 import { fakeProcessIo, PROCESS_NOW } from './health-process-io.js';
 
-const PS = `  100     1 Fri Jan  1 13:06:41 2027   10 0:00.10 node             node
-  200   100 Fri Jan  1 13:06:42 2027    1 0:00.00 sh               /bin/sh
-  201   200 Fri Jan  1 13:06:42 2027   20 0:01.00 claude           claude
-  300     1 Fri Jan  1 13:06:42 2027 9000 0:09.00 Safari           Safari
+const PS = `  100     1 Fri Jan  1 13:06:41 2027   10 0:00.10 node
+  200   100 Fri Jan  1 13:06:42 2027    1 0:00.00 sh
+  201   200 Fri Jan  1 13:06:42 2027   20 0:01.00 claude
+  300     1 Fri Jan  1 13:06:42 2027 9000 0:09.00 Safari
 `;
 const ENVIRONMENTS = `  100 node /w/run.js
   200 /bin/sh -c x

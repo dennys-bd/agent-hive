@@ -8,23 +8,23 @@ import { ONLY_WIN32 } from './posix-only.js';
 import { gone } from './process-probe.js';
 
 const b64 = (text: string): string => Buffer.from(text, 'utf8').toString('base64');
-const row = (pid: number, ppid: number, name: string, line: string, date = '20270101130641.500000-180'): string =>
-  `${pid}|${ppid}|${date}|20000|30000|4096|${b64(name)}|${line === '' ? '' : b64(line)}`;
+const row = (pid: number, ppid: number, name: string, date = '20270101130641.500000-180'): string =>
+  `${pid}|${ppid}|${date}|20000|30000|4096|${b64(name)}`;
 const TABLE = [
-  row(0, 0, 'System Idle Process', '', ''), row(4, 0, 'System', ''), row(20, 4, 'sh.exe', '"C:\\Program Files\\Git\\usr\\bin\\sh.exe" -c x'),
-  row(30, 20, 'node.exe', '"C:\\Program Files\\nodejs\\node.exe" C:\\w\\node_modules\\vitest\\vitest.mjs --token probe-secret'), 'garbage', 'end', '',
+  row(0, 0, 'System Idle Process', ''), row(4, 0, 'System'), row(20, 4, 'sh.exe'),
+  row(30, 20, 'node.exe'), 'garbage', 'end', '',
 ].join('\r\n');
 const TAGS = '/proc/701/environ:HIVE_PTY_ID=P1\0/proc/702/environ:HIVE_PTY_ID=other\0/proc/701/winpid:20\n/proc/702/winpid:30\n';
 
-test('Windows: a row per process with its start in UTC, its cpu from 100 ns units, its name without .exe, its script and its tag (#978)', async () => {
+test('Windows: a row per process with its start in UTC, its cpu from 100 ns units, its name without .exe and its tag (#978)', async () => {
   const rows = await readWin32Processes(fakeProcessIo({ winTable: async () => TABLE, msysTags: async () => TAGS }), new Set(['P1']));
   const at = { startKey: '20270101130641.500000-180', startedAt: Date.UTC(2027, 0, 1, 16, 6, 41, 500), cpuMs: 5, ram: 4096 };
   assert.deepEqual(rows, [
-    { pid: 4, ppid: 0, ...at, name: 'System', script: undefined, tag: undefined },
-    { pid: 20, ppid: 4, ...at, name: 'sh', script: undefined, tag: 'P1' },
-    { pid: 30, ppid: 20, ...at, name: 'node', script: 'vitest', tag: undefined },
+    { pid: 4, ppid: 0, ...at, name: 'System', tag: undefined },
+    { pid: 20, ppid: 4, ...at, name: 'sh', tag: 'P1' },
+    { pid: 30, ppid: 20, ...at, name: 'node', tag: undefined },
   ]);
-  assert.ok(!JSON.stringify(rows).includes('probe-secret'));
+  assert.ok(!tableScript(1).join().includes('CommandLine'), 'a command line may hold a secret: none is asked for');
 });
 
 test('Windows: no tags still gives the table, no table rejects (#978)', async () => {

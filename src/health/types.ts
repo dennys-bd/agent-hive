@@ -81,7 +81,6 @@ export interface ProcessEntry {
   pid: number;
   startedAt: number; // epoch ms
   name: string;
-  script?: string; // what an interpreter runs ("vitest"); never the command line
   ptyId: string;
   role: PtyRole; // of its pty
   isChild: boolean; // false: the session's agent, the terminal's shell or the command itself
@@ -113,7 +112,6 @@ export interface ProcessRow {
   startKey: string; // the system's own text for the start: with the pid, it identifies the process
   startedAt: number;
   name: string;
-  script?: string;
   cpuMs: number; // used since it started
   ram: number;
   ptyId: string;

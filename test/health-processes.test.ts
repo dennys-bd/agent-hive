@@ -27,13 +27,13 @@ const shape = ({ activities }: ProcessesSnapshot) => activities.map(({ activityI
 test('an activity lists its agent, its shell and its command before their children, without the wrappers, and its sums are its rows\' (#978)', async () => {
   const { tables, asked } = rig(
     [owner('S', { root: 10 }), owner('T', { root: 20, role: 'terminal' }), owner('C', { root: 30, role: 'command' }), owner('B', { activityId: 'b' })],
-    [row(10, 1, 'S', { name: 'sh' }), row(12, 11, 'S', { script: 'vitest' }), row(11, 10, 'S', { name: 'claude' }), row(13, 1, 'S'), row(20, 1, 'T'), row(21, 20, 'T'), row(30, 1, 'C'), row(31, 30, 'C')],
+    [row(10, 1, 'S', { name: 'sh' }), row(12, 11, 'S'), row(11, 10, 'S', { name: 'claude' }), row(13, 1, 'S'), row(20, 1, 'T'), row(21, 20, 'T'), row(30, 1, 'C'), row(31, 30, 'C')],
   );
   const snapshot = await tables.read();
   assert.deepEqual(shape(snapshot), [['a', [[11, 'session', false], [12, 'session', true], [13, 'session', true], [21, 'terminal', false], [31, 'command', false]]]]);
   const [{ processes, ram, cpu }] = snapshot.activities;
   assert.deepEqual([snapshot.at, snapshot.ram, ram, cpu], [NOW, 999, 50, undefined], 'a first table has no cpu');
-  assert.deepEqual(processes[1], { pid: 12, startedAt: 12, name: 'node', script: 'vitest', ptyId: 'S', role: 'session', isChild: true, ram: 10 });
+  assert.deepEqual(processes[1], { pid: 12, startedAt: 12, name: 'node', ptyId: 'S', role: 'session', isChild: true, ram: 10 });
   assert.deepEqual(asked, [[{ id: 'S', root: 10 }, { id: 'T', root: 20 }, { id: 'C', root: 30 }, { id: 'B' }]]);
 });
 
