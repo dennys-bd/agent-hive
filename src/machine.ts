@@ -6,7 +6,7 @@ import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import type { BigIntStats, CopyOptions, Dirent, MakeDirectoryOptions, Mode, RmOptions, Stats } from 'node:fs';
 import path from 'node:path';
 import type { AgentRun } from './agents/runner.js';
-import type { DistroReading } from './health/types.js';
+import type { DistroReading, EndOutcome, EndTarget } from './health/types.js';
 import type { PtyHost, PtyKeep } from './pty-host.js';
 import type { TerminalSize } from './terminal-wire.js';
 import type { Activity, AgentAvailability, AgentId, MachineId, PtyHandle, PtyHandlers } from './types.js';
@@ -192,6 +192,8 @@ export interface Machine {
   /** A distro's health (#979): with ptys, their processes too. Undefined when its helper is not connected; it never starts one. Absent on
    *  every other machine. */
   health?(asked: AskedPtys | undefined, opts: { signal: AbortSignal }): Promise<DistroReading | undefined>;
+  /** Ends a process an ended pty left in a distro (#981), read again there right before. Undefined and absent as health is. */
+  endProcess?(target: EndTarget, asked: AskedPtys, opts: { signal: AbortSignal }): Promise<EndOutcome | undefined>;
 }
 
 /** The path flavour of a machine's platform (#927): a distro's disk needs / even when the Hive runs on Windows. */

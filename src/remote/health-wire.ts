@@ -1,6 +1,6 @@
 // A distro's health as it comes back from its helper (#979), rebuilt field by field: a wrong one is refused, an unknown one dropped. Free of
 // node: like the rest of src/remote/.
-import type { DistroReading, ProcessRow, ProcessTable, Usage } from '../health/types.js';
+import { type DistroReading, END_OUTCOMES, type EndOutcome, type ProcessRow, type ProcessTable, type Usage } from '../health/types.js';
 import type { AskedPtys } from '../machine.js';
 import { isRecord, isString } from './frames.js';
 import { badAnswer } from './machine-wire.js';
@@ -54,4 +54,11 @@ export function distroReadingOf(wire: unknown, asked: AskedPtys | undefined): Di
     ...(memory === undefined ? {} : { memory: usageOf(memory) }), ...(stalled === undefined ? {} : { stalled: numberOf(stalled) }),
     ...(bootId === undefined ? {} : { bootId: textOf(bootId) }), ...(table === undefined ? {} : { table: tableOf(table, asked) }),
   };
+}
+
+/** How an end went in the distro (#981); a word not of the list is refused, never taken for an end. */
+export function endOutcomeOf(wire: unknown): EndOutcome {
+  const outcome = END_OUTCOMES.find((known) => known === wire);
+  if (outcome === undefined) throw badAnswer('outcome');
+  return outcome;
 }

@@ -1,7 +1,7 @@
 // A distro's health over the mux (#979): one request, and an answer checked field by field at the boundary.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { DistroReading, ProcessRow, ProcessTable } from '../src/health/types.js';
+import { type DistroReading, END_OUTCOMES, type EndOutcome, type EndTarget, type ProcessRow, type ProcessTable } from '../src/health/types.js';
 import { type Machine, MachineError, type MachineInfo } from '../src/machine.js';
 import { createMuxMachine } from '../src/remote/machine-client.js';
 import { serveMachine } from '../src/remote/machine-serve.js';
@@ -91,4 +91,35 @@ test('a row of an ended id and its tag cross; ids that are no record of two list
   assert.deepEqual(await ask(answering(wire), ['P1'], undefined, ['E1']), wire);
   const { host } = over(async () => ({}));
   for (const params of [[['P1']], [{ ptyIds: ['P1'] }], [{ ptyIds: ['P1'], endedIds: [1] }]]) await assert.rejects(host.request(1, 'health', params), remote('bad_params'));
+});
+
+const TARGET: EndTarget = { pid: 10, startKey: '360000', ptyId: 'E1', bootId: 'boot-1' };
+const ASKED = { ptyIds: ['P1'], endedIds: ['E1'] };
+function ending(endProcess: Machine['endProcess']): { host: Mux; client: Machine } {
+  const { host, machine: far } = pair();
+  const served = fakeMachine();
+  serveMachine(far, { ...served, endProcess });
+  return { host, client: createMuxMachine(host, { id: 'wsl:X', pty: served.pty, info: INFO }) };
+}
+const endOn = async (client: Machine, signal = new AbortController().signal): Promise<EndOutcome | undefined> => client.endProcess?.(TARGET, ASKED, { signal });
+
+test('a target and the ids cross, without what is not theirs, and each outcome comes back; an unknown one is refused (#981)', async () => {
+  const got: unknown[] = [];
+  for (const outcome of END_OUTCOMES) {
+    const { client } = ending(async (...args) => { got.push(args.slice(0, 2)); return outcome; });
+    assert.equal(await endOn(client), outcome);
+  }
+  assert.deepEqual(got[0], [TARGET, ASKED]);
+  const { host } = ending(async (...args) => { got.push(args.slice(0, 2)); return 'gone'; });
+  await host.request(1, 'endProcess', [{ ...TARGET, more: 1 }, { ...ASKED, more: 1 }]);
+  assert.deepEqual(got.at(-1), [TARGET, ASKED]);
+  for (const wrong of ['done', undefined, 4]) await assert.rejects(endOn(ending(async () => wrong as EndOutcome).client), refusedAs('bad_frame'));
+});
+
+test('a target that is not one never reaches the machine: a pid of a group or of init, or no boot id (#981)', async () => {
+  const { host } = ending(async () => assert.fail('asked'));
+  for (const over of [{ pid: 1 }, { pid: 0 }, { pid: -10 }, { pid: 10.5 }, { pid: '10' }, { startKey: undefined }, { bootId: undefined }, { ptyId: 4 }]) {
+    await assert.rejects(host.request(1, 'endProcess', [{ ...TARGET, ...over }, ASKED]), remote('bad_params'), JSON.stringify(over));
+  }
+  await assert.rejects(endOn(ending(undefined).client), refusedAs('not_supported'));
 });

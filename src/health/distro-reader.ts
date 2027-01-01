@@ -1,9 +1,11 @@
 // What a WSL distro's helper reads of its own distro (#979). It runs in the distro, so nothing here may bring the daemon's code into its bundle.
 import type { AskedPtys } from '../machine.js';
 import { tableOf } from './attribution.js';
+import { endIo } from './end-io.js';
+import { type EndIo, endProcess } from './end-process.js';
 import { parseMeminfo, parsePsi } from './machine-linux.js';
 import { readLinuxProcesses } from './processes-posix.js';
-import type { DistroReading, ProcessTable, ProcIo } from './types.js';
+import { type DistroReading, END_TIMEOUT_MS, type EndOutcome, type EndTarget, type ProcessTable, type ProcIo } from './types.js';
 
 const MEMINFO = '/proc/meminfo';
 const PSI = '/proc/pressure/memory';
@@ -35,4 +37,14 @@ export async function readDistro(io: ProcIo, asked: AskedPtys | undefined, helpe
     ...(memory === undefined ? {} : { memory }), ...(stalled === undefined ? {} : { stalled }), ...(bootId === undefined ? {} : { bootId }),
     ...(table === undefined ? {} : { table }),
   };
+}
+
+/** The end of a process in the helper's own distro (#981). signal: aborted when the daemon gave up, or its link closed; the limit counts on this
+ *  side too, since a cancel may be late. end: a test's. */
+export function endInDistro(
+  io: ProcIo, target: EndTarget, asked: AskedPtys, { helperPid, signal, end = endIo }: { helperPid: number; signal: AbortSignal; end?: EndIo },
+): Promise<EndOutcome> {
+  const deadline = Date.now() + END_TIMEOUT_MS;
+  const isOver = (): boolean => signal.aborted || Date.now() >= deadline;
+  return endProcess({ ...end, platform: 'linux', read: () => tableIn(io, asked, helperPid), isOver }, target);
 }

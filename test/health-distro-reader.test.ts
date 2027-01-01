@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readDistro } from '../src/health/distro-reader.js';
+import { endInDistro, readDistro } from '../src/health/distro-reader.js';
 import type { ProcIo } from '../src/health/types.js';
 import type { AskedPtys, MachineInfo } from '../src/machine.js';
 import { helperMachine } from '../src/wsl/helper-main.js';
@@ -68,4 +68,25 @@ test('the helper\'s machine answers from its own /proc, and an empty reading whe
 test('the ended ids find what their ptys left, beside the live ones (#981)', async () => {
   const reading = await readDistro(distro(WSL2), { ptyIds: ['P1'], endedIds: ['another-hive'] }, HELPER);
   assert.deepEqual(reading.table?.rows.map(({ pid, ptyId, tag }) => [pid, ptyId, tag]), [[10, 'P1', 'P1'], [11, 'P1', 'P1'], [30, 'another-hive', 'another-hive']]);
+});
+
+test('an end in the distro reads its own table: the exact process of an ended pty alone is signalled, and nothing once the caller gave up (#981)', async () => {
+  const sent: unknown[] = [];
+  const end = {
+    sleep: async () => undefined,
+    signal: (pid: number, name: NodeJS.Signals | 0) => {
+      if (name === 0) throw Object.assign(new Error('gone'), { code: 'ESRCH' });
+      sent.push([pid, name]);
+    },
+  };
+  const target = { pid: 30, startKey: '360000', ptyId: 'another-hive', bootId: 'boot-1' };
+  const asked = { ptyIds: ['P1'], endedIds: ['another-hive'] };
+  const ask = (over: Partial<typeof target> = {}, signal = new AbortController().signal, io = distro(WSL2)) => endInDistro(io, { ...target, ...over }, asked, { helperPid: HELPER, signal, end });
+  assert.equal(await ask({ bootId: 'boot-0' }), 'gone');
+  assert.equal(await ask({ pid: 11, ptyId: 'another-hive' }), 'unproven', 'a live pty has it');
+  assert.equal(await ask({ pid: HELPER }), 'gone', 'the helper is in no list');
+  assert.equal(await ask({}, undefined, distro(without(BOOT_ID))), 'failed');
+  assert.equal(await ask({}, AbortSignal.abort()), 'failed');
+  assert.deepEqual(sent, []);
+  assert.deepEqual([await ask(), sent], ['ended', [[30, 'SIGTERM']]]);
 });
