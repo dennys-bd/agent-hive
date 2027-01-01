@@ -2,8 +2,11 @@ import { useContext } from 'react';
 import type { MonitorSlotProps } from '@/components/monitor/monitor-dock';
 import { SidebarActivities } from '@/components/monitor/SidebarActivities';
 import { DaemonAside, SidebarDaemon } from '@/components/monitor/SidebarDaemon';
+import { MachineAside, SidebarMachine } from '@/components/monitor/SidebarMachine';
 import { type SectionEntry, SidebarSections } from '@/components/monitor/SidebarSection';
 import { useHealth } from '@/hooks/use-health';
+import { useHealthProcesses } from '@/hooks/use-health-processes';
+import { useWorktreesSize } from '@/hooks/use-health-worktrees';
 import { t } from '@/i18n';
 import { CreateTargetsContext } from '@/lib/create-targets';
 import { sourceRows } from '@/lib/monitor-health';
@@ -13,10 +16,16 @@ const NO_SYNCS: NonNullable<MonitorSlotProps['syncs']> = {};
 // Mounted only while the sidebar is drawn, and its polls with it (#984). The ages and the charts are read against now at each of their answers
 function Sections({ activities, syncs = NO_SYNCS }: Pick<MonitorSlotProps, 'activities' | 'syncs'>) {
   const health = useHealth();
+  const hiveRam = useHealthProcesses()?.ram;
+  const worktrees = useWorktreesSize();
   const { configs, hiveSource } = useContext(CreateTargetsContext);
   const now = Date.now();
   const rows = sourceRows({ syncs, configs, hasHiveSource: hiveSource, health, now });
   const sections: SectionEntry[] = [
+    {
+      id: 'machine', title: t('monitor.machine.title'), aside: <MachineAside machine={health?.machine} />,
+      body: <SidebarMachine health={health} hiveRam={hiveRam} worktrees={worktrees} activities={activities} now={now} />,
+    },
     { id: 'daemon', title: t('monitor.daemon.title'), aside: <DaemonAside health={health} rows={rows} />, body: <SidebarDaemon health={health} rows={rows} now={now} /> },
     { id: 'activities', title: t('monitor.sidebar.activities', { n: activities.length }), body: <SidebarActivities activities={activities} /> },
   ];
