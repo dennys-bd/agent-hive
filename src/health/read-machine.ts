@@ -2,9 +2,11 @@ import { execFile } from 'node:child_process';
 import { readFile, statfs } from 'node:fs/promises';
 import { cpus, freemem, totalmem } from 'node:os';
 import { promisify } from 'node:util';
+import { attempt } from './attempt.js';
 import { readDarwin } from './machine-darwin.js';
 import { readLinux } from './machine-linux.js';
 import { readWin32 } from './machine-win32.js';
+import { highMemory, pageFiles } from './native-win32.js';
 import type { CoreTimes, CpuTicks, MachineIo, MachineReading, SystemReading } from './types.js';
 
 const execFileAsync = promisify(execFile);
@@ -15,21 +17,13 @@ export const machineIo = (home: string): MachineIo => ({
   exec: (file, args, opts) => execFileAsync(file, args, opts),
   readText: (path) => readFile(path, 'utf8'),
   cpus, totalmem, freemem,
+  highMemory, pageFiles, // only readWin32 calls them, so no other system looks for the library
   rss: () => process.memoryUsage.rss(), // the whole process's, though a thread asks
   diskFree: async () => {
     const { bavail, bsize } = await statfs(home);
     return bavail * bsize;
   },
 });
-
-// A figure that does not read is absent and the page shows a dash for it: one of them must not cost the others, and every 10 s is no place for a log line
-async function attempt<T>(read: () => T | Promise<T>): Promise<T | undefined> {
-  try {
-    return await read();
-  } catch {
-    return undefined;
-  }
-}
 
 function ticksOf(cores: readonly CoreTimes[]): CpuTicks {
   const all = cores.map(({ times }) => ({ idle: times.idle, total: times.user + times.nice + times.sys + times.idle + times.irq }));
