@@ -25,6 +25,7 @@ import { useSettingsInfo } from '@/hooks/use-settings-info';
 import { LOCALE } from '@/i18n';
 import { OpenSettingsContext } from '@/lib/open-settings';
 import { askForWorkspace, isSettingsHeld } from '@/lib/open-workspace';
+import { onProposalEvent } from '@/lib/proposals';
 import { languageView, type SettingsView } from '@/lib/settings-sections';
 import { listenFrameKeys, runShortcut } from '@/lib/dock-layout';
 import { isViewStateLoaded } from '@/lib/view-state';
@@ -74,6 +75,10 @@ export function App() {
     setSettingsOpen(false);
     setSettingsView(undefined); // #1400: a folder to add is asked for once
   }, [reload]);
+  // #1411: a proposal applied from another window, or answered after Settings closed. An open page takes the values itself, keeping its draft
+  useEffect(() => onProposalEvent(() => {
+    if (!isSettingsOpen.current) reload().catch((err: Error) => { toast.error(err.message); });
+  }), [reload]);
   // #1400: a new workspace shows on its local activity, unless an open Settings page would lose something; isForced: the user asked for it
   const openWorkspace = useCallback((name: string, isForced = false): boolean => {
     if (!isForced && isSettingsHeld()) return false;
@@ -125,12 +130,14 @@ export function App() {
   const taskRefs = taskRefsOf(info, openTask);
 
   // #1410: a save that added a workspace shows the page again on its card, where the offer is. Mounted again and not resynced: a resync gives
-  // every row a new id, and the source pickers load by those once, on mount. The first run has no Settings to come back to
-  async function onSaved(_result: SettingsResult, [added]: readonly string[]): Promise<void> {
+  // every row a new id, and the source pickers load by those once, on mount. The first run has no Settings to come back to.
+  // #1411: one made from a proposal's page comes back to it, to apply
+  async function onSaved(_result: SettingsResult, [added]: readonly string[], proposal?: string): Promise<void> {
     const next = await reload();
     setup.applyLanguage(next.language);
-    if (info?.configured && added !== undefined) {
-      setSettingsView({ section: 'workspaces', workspace: added });
+    const back = proposal === undefined ? { workspace: added } : { proposal };
+    if (info?.configured && (added !== undefined || proposal !== undefined)) {
+      setSettingsView({ section: 'workspaces', ...back });
       setSettingsRun((n) => n + 1);
       return;
     }

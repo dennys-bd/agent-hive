@@ -4,13 +4,16 @@ import { toast } from '@/lib/toast';
 import { Confirm } from '@/components/Confirm';
 import { SectionContent, settingsEntries } from '@/components/settings/SectionContent';
 import type { TransitionFocus } from '@/components/settings/StageEditor';
+import { ProposalBar } from '@/components/settings/ProposalBar';
 import { SettingsFooter } from '@/components/settings/SettingsFooter';
 import { SettingsNav } from '@/components/settings/SettingsNav';
 import type { ToursProps } from '@/components/settings/ToursGroup';
 import { Button } from '@/components/ui/button';
 import { ClickupScopesContext, useClickupScopesStore } from '@/hooks/use-clickup-scopes';
 import { type JiraLoad, useJiraSourceOptions } from '@/hooks/use-jira-source-options';
+import { useAppliedSettings } from '@/hooks/use-applied-settings';
 import { useCreatedWorkspaces } from '@/hooks/use-created-workspaces';
+import { useProposalReview } from '@/hooks/use-proposal-review';
 import { useProtocol } from '@/hooks/use-protocol';
 import { useVariableForms } from '@/hooks/use-variable-forms';
 import { useVariables } from '@/hooks/use-variables';
@@ -19,7 +22,7 @@ import { getJson, postJson } from '@/lib/api';
 import type { NewSource } from '@/lib/flow-sources';
 import { WorkspaceColorsContext } from '@/lib/workspace-color';
 import { withMemoryCap } from '@/lib/memory-cap';
-import { offerAfterSave, useProposalSummaries } from '@/lib/proposals';
+import { offerAfterSave } from '@/lib/proposals';
 import { columnNames, isClickupChosen, isClickupColumns, nestedProblem } from '@/lib/settings-clickup';
 import { holdSettings } from '@/lib/open-workspace';
 import { landOn } from '@/lib/settings-jump';
@@ -33,7 +36,7 @@ import { isRecording } from '@/lib/shortcut-bindings';
 import { SETTINGS_CHROME } from '@/lib/window-chrome';
 import type { FilterOptions, GithubAuthStatus, ProjectSummary, SettingsInfo, SettingsResult, State } from '../../../types';
 
-interface SettingsProps { info: SettingsInfo; state?: State; newSource?: NewSource; view?: SettingsView; tours?: ToursProps; onSaved(result: SettingsResult, added: readonly string[]): Promise<void>; onCancel?(): void }
+interface SettingsProps { info: SettingsInfo; state?: State; newSource?: NewSource; view?: SettingsView; tours?: ToursProps; onSaved(result: SettingsResult, added: readonly string[], proposal?: string /* #1411: the workspace whose proposal page it was made from */): Promise<void>; onCancel?(): void }
 
 const without = <T,>(record: Record<string, T>, key: string): Record<string, T> => Object.fromEntries(Object.entries(record).filter(([k]) => k !== key));
 
@@ -107,6 +110,7 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
   const protocol = useProtocol(view.section === 'mcp'); // #1262: here, so a passage being written survives another section
   const variables = useVariables(view.section === 'variables'); // #1262: here for the same reason
   const forms = useVariableForms(variables, opening?.variable, opening?.from);
+  const applied = useAppliedSettings({ saved, draft }, (next) => { setSaved(next.saved); setDraft(next.draft); }, variables.reload); // #1411
   // #1262: a passage's variable, from inside the page: the section changes, and each section's own unsaved text stays
   const openWithin = (next: SettingsView): void => {
     setView(next);
@@ -114,12 +118,9 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
     const anchor = cardAnchor(next, draft.workspaces);
     if (anchor !== undefined) land(anchor); // #1392
   };
-  // #1410: a proposal that closed takes its page out of the view, or the workspace's next one would replace the list under the user
-  const summaries = useProposalSummaries();
-  const isProposalClosed = view.proposal !== undefined && summaries !== undefined && summaries.find((s) => s.workspace === view.proposal)?.proposal === undefined;
-  useEffect(() => {
-    if (isProposalClosed) setView(({ proposal: _closed, ...rest }) => rest);
-  }, [isProposalClosed]);
+  // #1411: a workspace a save renamed or removed has no page, and its view reads as the list
+  const proposal = info.config?.comb.workspaces.some((w) => w.name === view.proposal) ? view.proposal : undefined;
+  const review = useProposalReview(proposal, applied, (workspace) => openWithin({ section: 'workspaces', workspace }));
   // #1342: a toast's or a notice's link pressed with the page already open asks for another view, by a new object; the draft stays
   const opened = useRef(opening);
   // biome-ignore lint/correctness/useExhaustiveDependencies: only another view moves the page, never a render or an edit
@@ -296,7 +297,7 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
   }, []);
 
   async function save(confirmed = false, isDropping = false): Promise<void> {
-    if (isJoining) return; // #1400: a confirm opened before the creation gets past the footer's hold
+    if (isJoining || applied.isWaiting) return; // #1400, #1411: a confirm opened before the wait gets past the footer's hold
     const problem = validateSettings(draft);
     if (problem) {
       setSaveError(problem.message);
@@ -319,7 +320,7 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
       // the viewer re-reads the menu bar settings now (#198); the save already went through, so a failure here is only a toast
       void window.hive?.settingsChanged().catch((err: Error) => toast.error(err.message));
       offerAfterSave(draft.workspaces); // #1410: before onSaved, which may show the page again on the offer
-      await onSaved(result, draft.workspaces.flatMap((w) => (w.savedName === '' ? [w.name.trim()] : [])));
+      await onSaved(result, draft.workspaces.flatMap((w) => (w.savedName === '' ? [w.name.trim()] : [])), review.isShown ? proposal : undefined);
     }
     catch (err) { setSaveError((err as Error).message); }
     finally { setSaving(false); }
@@ -360,7 +361,7 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
             <OpenSettingsContext.Provider value={openWithin}>
             <LeaveSettingsContext.Provider value={requestLeave}>
             <SectionContent
-              key={revision} proposal={view.proposal} onOpenWorkspaces={() => setView({ section: 'workspaces' })} onOpenRules={() => setView({ section: 'rules' })} section={view.section} protocol={protocol} variables={variables} forms={forms} onSection={(section) => setView({ section })} language={view.language} machine={view.machine} onLanguage={(language) => setView({ section: 'editor', language })} draft={draft} info={info} state={state} tours={tours} error={error} source={source} onChange={applyEdit} onCapSaved={capSaved}
+              key={revision} proposal={proposal} review={review} onOpenWorkspaces={() => setView({ section: 'workspaces' })} onOpenRules={() => setView({ section: 'rules' })} section={view.section} protocol={protocol} variables={variables} forms={forms} onSection={(section) => setView({ section })} language={view.language} machine={view.machine} onLanguage={(language) => setView({ section: 'editor', language })} draft={draft} info={info} state={state} tours={tours} error={error} source={source} onChange={applyEdit} onCapSaved={capSaved}
               flow={{
                 newFlow: view.newFlow === true,
                 // #565: by the saved draft's id, so a flow renamed in the draft still counts its saved tasks; a new one counts none
@@ -376,7 +377,9 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
             </LeaveSettingsContext.Provider>
             </OpenSettingsContext.Provider>
           </div>
-          {isFormSection(view.section) && <SettingsFooter changed={changed} saving={saving} savableUnchanged={!info.configured} saveError={saveError} isHeld={nestedProblem(draft.sources) !== undefined || isPlaceHeld(draft.workspaces) || isJoining} onRevert={() => setConfirm('revert')} onSave={() => void save()} />}
+          {isFormSection(view.section) && (review.isShown && changed.length === 0
+            ? <ProposalBar review={review} isUnsaved={forms.isUnsaved} />
+            : <SettingsFooter changed={changed} saving={saving} savableUnchanged={!info.configured} saveError={saveError} note={review.isShown ? t('proposal.bar.saveFirst') : undefined} isHeld={nestedProblem(draft.sources) !== undefined || isPlaceHeld(draft.workspaces) || isJoining || applied.isWaiting} onRevert={() => setConfirm('revert')} onSave={() => void save()} />)}
         </main>
       </div>
       <Confirm open={confirm !== undefined} onOpenChange={(open) => { if (!open) setConfirm(undefined); }} title={t('confirm.title.discardSettings')} message={t(isWriting && confirm !== 'revert' ? 'settings.discard.writing' : 'settings.discard.message')} confirmLabel={t('settings.discard.confirm')} onConfirm={discard} />

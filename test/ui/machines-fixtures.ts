@@ -26,6 +26,13 @@ export const answerOf = (machines: MachineStatus[], facts: HostFacts = {}): Mach
 export interface Reply { status?: number; body: unknown }
 export type Answers = Record<string, Reply | Promise<Reply>>; // by "<METHOD> <path>"; any other route answers {}
 
+/** A reply the test sends when it wants to. */
+export function later(): { reply: Promise<Reply>; send(reply: Reply): void } {
+  let send: (reply: Reply) => void = () => undefined;
+  const reply = new Promise<Reply>((resolve) => { send = resolve; });
+  return { reply, send: (answer) => send(answer) };
+}
+
 /** Stubs fetch over `answers`, read at each request so a test may change them, and answers what was asked, in order. */
 export function serve(answers: Answers): { asked: string[]; bodies: unknown[] } {
   const asked: string[] = [];

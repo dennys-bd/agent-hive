@@ -2,7 +2,7 @@
 // the agent still open. Module state, as new-workspace.ts: the card's row, the proposal page and the toast sit in different trees.
 import { useSyncExternalStore } from 'react';
 import type { TerminalSize } from '../../terminal-wire.js';
-import type { OpenResult, ProposalKind, ProposalSummary } from '../../types.js';
+import type { OpenResult, ProposalKind, ProposalSummary, ShownProposal } from '../../types.js';
 import { currentLanguage, LOCALE, type MessageKey, t } from '../i18n.js';
 import { getJson, postJson, WriteCancelled } from './api.js';
 import { agoText } from './memory-view.js';
@@ -43,9 +43,18 @@ export async function refreshProposals(): Promise<void> {
 export const summariesNow = (): readonly ProposalSummary[] | undefined => summaries;
 export const useProposalSummaries = (): readonly ProposalSummary[] | undefined => useSyncExternalStore(subscribe, summariesNow);
 
-/** Opens the session that reads the repository. postJson and not act: a refusal shows on the row, never as a toast. */
+const proposalPath = (workspace: string): string => `/workspaces/${encodeURIComponent(workspace)}/proposal`;
+
+// postJson and not act, in the three writes: a refusal shows on the row or on the page's bar, never as the toast act raises
+/** Opens the session that reads the repository. */
 export const askProposal = (workspace: string, size: TerminalSize | undefined): Promise<OpenResult> =>
-  postJson<OpenResult>(`/workspaces/${encodeURIComponent(workspace)}/proposal/ask`, { size });
+  postJson<OpenResult>(`${proposalPath(workspace)}/ask`, { size });
+/** One workspace's pending proposal, each item beside today's value (#1411); undefined when there is none. */
+export const readProposal = async (workspace: string): Promise<ShownProposal | undefined> =>
+  (await getJson<{ proposal?: ShownProposal }>(proposalPath(workspace))).proposal;
+export const applyProposal = (workspace: string, id: string, items: readonly string[]): Promise<unknown> =>
+  postJson(`${proposalPath(workspace)}/apply`, { id, items });
+export const discardProposal = (workspace: string, id: string): Promise<unknown> => postJson(`${proposalPath(workspace)}/discard`, { id });
 
 const REFUSED: Readonly<Record<string, MessageKey>> = { mcp_off: 'proposal.refused.mcp_off', unknown_workspace: 'proposal.refused.unknown_workspace' };
 const MACHINE_NEEDS = 'machine_needs'; // src/machine-refusals.ts's code, whose message is already in the Hive's language
@@ -85,11 +94,12 @@ const WORD_OF: Record<ProposalKind, (typeof WORDS)[number]> = {
   baseBranch: 'repository', nestedRepo: 'repository', formatter: 'editor', checker: 'editor', languageServer: 'editor',
 };
 
+/** `test, lint e build`: words as a list in the page's language. */
+export const listText = (words: readonly string[]): string => new Intl.ListFormat(LOCALE[currentLanguage()], { type: 'conjunction' }).format(words);
+
 /** `preparo, variáveis e comandos`: what the kinds are about, each word once. */
-export function kindsText(kinds: readonly ProposalKind[]): string {
-  const words = WORDS.filter((word) => kinds.some((kind) => WORD_OF[kind] === word));
-  return new Intl.ListFormat(LOCALE[currentLanguage()], { type: 'conjunction' }).format(words.map((word) => t(`proposal.kind.${word}`)));
-}
+export const kindsText = (kinds: readonly ProposalKind[]): string =>
+  listText(WORDS.filter((word) => kinds.some((kind) => WORD_OF[kind] === word)).map((word) => t(`proposal.kind.${word}`)));
 
 /** How long ago `at` was; never under a minute. */
 export const sinceText = (at: string): string => agoText(Date.now() - Date.parse(at));

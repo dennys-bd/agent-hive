@@ -169,7 +169,7 @@ test('while the save is pending, the save button reads "saving…" and is disabl
   expect(onSaved).not.toHaveBeenCalled();
 
   resolveSetup(jsonResponse({ ok: true }));
-  await waitFor(() => expect(onSaved).toHaveBeenCalledWith({ ok: true }, []));
+  await waitFor(() => expect(onSaved).toHaveBeenCalledWith({ ok: true }, [], undefined));
   expect(screen.getByRole('button', { name: t('settings.save') })).not.toBeDisabled();
 });
 
