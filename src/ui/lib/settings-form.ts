@@ -107,7 +107,6 @@ export const withFolder = (draft: SettingsDraft, folder: SettingsView['folder'])
 // folder is one to place, not a switch turned off.
 const proposedRow = (path?: string): WorkspaceDraft => (path === undefined ? emptyWorkspace() : edited({ ...emptyWorkspace(), name: workspaceNameFor(path) }, path));
 
-
 // A new row's default workspace is `workspace` (#293, #688): the Comb's first, which is what a source with one workspace meant before; auto on;
 // a new source's epics keys, switchAt on the default (#30).
 export const emptySource = (workspace = '', flowId = ''): SourceDraft => ({
