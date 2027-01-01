@@ -4,7 +4,8 @@ import { append } from './history.js';
 import { linuxPressure } from './machine-linux.js';
 import type { HealthOptions } from './options.js';
 import { createProcessTables } from './processes.js';
-import type { HealthOwners } from './pty-owners.js';
+import { type HealthOwners, ownersOn } from './pty-owners.js';
+import { LOCAL_MACHINE } from '../types.js';
 import { type CpuTicks, type EventLoopDelay, type HealthPoint, type HealthSnapshot, type MachineHealth, type MachineReading, type ProcessesSnapshot, TABLE_TTL_MS } from './types.js';
 import { createThread, SAMPLE_MS, type StartHealthWorker } from './thread.js';
 
@@ -93,7 +94,7 @@ export function createSampler({ home, platform, startWorker, options, owners, lo
     if (!isFailing) log.warn(`health: the sampling thread failed: ${why}`);
     isFailing = true;
   });
-  const tables = createProcessTables({ ask: thread.askTable, owners, platform, now });
+  const tables = createProcessTables({ ask: thread.askTable, owners: () => ownersOn(owners(), LOCAL_MACHINE), platform, now });
   const pressureTable = (): ProcessesSnapshot | undefined => tableSince(tables.latest(), highSince);
   return {
     start: () => {

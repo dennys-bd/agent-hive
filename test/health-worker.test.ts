@@ -126,7 +126,7 @@ for (const how of ['script', 'direct'] as const) {
     const child = await pidIn(t, join(dir, 'child.pid'));
     const row = await rowFor(worker, { id: 'health-shim', root: shell.pid }, ({ pid }) => pid === child);
     assert.equal(row.name, 'node');
-    const owner = { id: 'health-shim', root: shell.pid, activityId: 'a', role: 'command', isLive: true } as const;
+    const owner = { id: 'health-shim', machine: 'local', root: shell.pid, activityId: 'a', role: 'command', isLive: true } as const;
     // A hidden spawn gets a console of its own, whose conhost.exe is the shell's child; a pty's console host is the daemon's
     const withoutConsole = async (ptys: PtyRef[]): Promise<ProcessTable> => {
       const table = await tableOf(worker, ptys);

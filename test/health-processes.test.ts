@@ -7,7 +7,7 @@ import type { ProcessesSnapshot, ProcessRow, ProcessTable, PtyRef } from '../src
 const NOW = 1_800_000_000_000;
 const row = (pid: number, ppid: number, ptyId: string, over: Partial<ProcessRow> = {}): ProcessRow =>
   ({ pid, ppid, startKey: `s${pid}`, startedAt: pid, name: 'node', cpuMs: 0, ram: 10, ptyId, ...over });
-const owner = (id: string, over: Partial<PtyOwner> = {}): PtyOwner => ({ id, activityId: 'a', role: 'session', isLive: true, ...over });
+const owner = (id: string, over: Partial<PtyOwner> = {}): PtyOwner => ({ id, machine: 'local', activityId: 'a', role: 'session', isLive: true, ...over });
 
 interface Rig { tables: ProcessTables; asked: PtyRef[][]; next: { rows?: ProcessRow[] }; clock: { now: number }; owners: { ptys: PtyOwner[] } }
 function rig(ptys: PtyOwner[], rows: ProcessRow[] | undefined, platform: NodeJS.Platform = 'linux'): Rig {

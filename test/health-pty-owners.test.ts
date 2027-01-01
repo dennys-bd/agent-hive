@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ptyOwners } from '../src/health/pty-owners.js';
+import { NO_OWNERS, ownersOn, ptyOwners } from '../src/health/pty-owners.js';
 import { initialState } from '../src/orchestrator.js';
 import type { Activity, State, Terminal, Worker } from '../src/types.js';
 
@@ -18,7 +18,7 @@ test('each live pty has its activity, its role and its root; a captured session 
     workers: [worker('run', 'a', 'working'), worker('captured', 'a', 'waiting'), { id: 'free', status: 'empty' }],
     terminals: [terminal('term', 'a'), terminal('cmd', 'a', { command: 'test' }), terminal('line', 'a', { line: 'ls' })],
   });
-  const live = (id: string, role: string, root?: number) => ({ id, activityId: 'a', role, isLive: true, ...(root === undefined ? {} : { root }) });
+  const live = (id: string, role: string, root?: number) => ({ id, machine: 'local', activityId: 'a', role, isLive: true, ...(root === undefined ? {} : { root }) });
   assert.deepEqual(ptys, [
     live('run', 'session', 1), live('captured', 'session'), live('term', 'terminal', 2), live('cmd', 'command', 3), live('line', 'command', 4), live('stage-run', 'command', 5),
   ]);
@@ -39,9 +39,17 @@ test('a sleeping terminal and a sleeping run stay their activity\'s, not live; a
   ]);
 });
 
-test('an activity on a distro is left out: its pids are the distro\'s (#978)', () => {
-  const { ptys } = ownersOf({ activities: [activity('a', { machine: 'wsl:Debian' })], workers: [worker('run', 'a', 'working')] });
-  assert.deepEqual(ptys, []);
+test('a pty on a distro says its machine and has no root: the pid the daemon could know is wsl.exe\'s (#979)', () => {
+  const owners = ownersOf({
+    activities: [activity('a', { machine: 'wsl:Debian' }), activity('b', { machine: 'local' })],
+    workers: [worker('run', 'a', 'working')], terminals: [terminal('term', 'b')],
+  });
+  const onDistro = { id: 'run', machine: 'wsl:Debian', activityId: 'a', role: 'session', isLive: true };
+  const here = { id: 'term', machine: 'local', activityId: 'b', role: 'terminal', isLive: true, root: 2 };
+  assert.deepEqual(owners.ptys, [onDistro, here]);
+  assert.deepEqual(ownersOn(owners, 'wsl:Debian'), { ptys: [onDistro], running: owners.running });
+  assert.deepEqual(ownersOn(owners, 'local').ptys, [here]);
+  assert.deepEqual(ownersOn(NO_OWNERS, 'local'), NO_OWNERS);
 });
 
 test('running is a working agent, a live command, a commands stage or an evaluate stage; never a wait, an approval or a backoff (#978)', () => {
