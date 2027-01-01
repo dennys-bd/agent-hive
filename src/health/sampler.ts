@@ -3,7 +3,9 @@ import { createLoopStats, type LoopStats } from './daemon-stats.js';
 import { append } from './history.js';
 import { linuxPressure } from './machine-linux.js';
 import type { HealthOptions } from './options.js';
-import type { CpuTicks, EventLoopDelay, HealthPoint, HealthSnapshot, MachineHealth, MachineReading } from './types.js';
+import { createProcessTables } from './processes.js';
+import type { HealthOwners } from './pty-owners.js';
+import { type CpuTicks, type EventLoopDelay, type HealthPoint, type HealthSnapshot, type MachineHealth, type MachineReading, type ProcessesSnapshot, TABLE_TTL_MS } from './types.js';
 import { createThread, SAMPLE_MS, type StartHealthWorker } from './thread.js';
 
 export { type HealthWorker, type StartHealthWorker, startHealthWorker } from './thread.js';
@@ -15,6 +17,7 @@ export interface SamplerDeps {
   platform: NodeJS.Platform;
   startWorker: StartHealthWorker | undefined; // absent: nothing is sampled
   options(): HealthOptions;
+  owners(): HealthOwners; // #978: whose each pty is, read at each table: the sampler never sees the state
   loopStats?: () => LoopStats; // a test's; absent: the real monitor of this thread's loop
   log: Pick<Logger, 'info' | 'warn'>;
   now(): number;
@@ -24,6 +27,7 @@ export interface Sampler {
   start(): void;
   stop(): Promise<void>;
   snapshot(): HealthSnapshot; // from memory: a request never causes a read
+  processes(): Promise<ProcessesSnapshot>; // #978: a request reads a table, or gets the last one while it is fresh
 }
 
 /** What the samples so far leave: the last one's figures, its ticks for the next difference, and the history. */
@@ -57,22 +61,40 @@ function withReading(before: Samples, reading: MachineReading, at: number, { lin
 // An old pressure must not stay on screen as the machine's now; what already happened stays true
 const withoutReading = ({ ticks, history }: Samples): Samples => ({ machine: {}, ticks, history });
 
+// The table the alert reads: one taken since pressure turned high, or so little before that the cache still served it
+const tableSince = (table: ProcessesSnapshot | undefined, since: number | undefined): ProcessesSnapshot | undefined =>
+  (since !== undefined && table?.at !== undefined && table.at > since - TABLE_TTL_MS ? table : undefined);
+
+// What the alert says under high pressure (#978): who holds memory while nothing of theirs runs
+function notRunningIn(table: ProcessesSnapshot | undefined, owners: () => HealthOwners): HealthSnapshot['notRunning'] {
+  if (table?.at === undefined) return undefined;
+  const { running } = owners();
+  const activities = table.activities.filter(({ activityId }) => !running.has(activityId)).map(({ activityId, ram }) => ({ activityId, ram }));
+  return { at: table.at, activities: activities.sort((a, b) => b.ram - a.ram) };
+}
+
 /** The daemon's health (#975): asks the thread for a reading every 10 s and keeps what comes of it, in this process's memory only. */
-export function createSampler({ home, platform, startWorker, options, loopStats = createLoopStats, log, now }: SamplerDeps): Sampler {
+export function createSampler({ home, platform, startWorker, options, owners, loopStats = createLoopStats, log, now }: SamplerDeps): Sampler {
   let samples = NO_SAMPLES;
   let eventLoop: EventLoopDelay | undefined;
   let loop: LoopStats | undefined;
   let timer: NodeJS.Timeout | undefined;
   let isFailing = false; // logged once, until an answer comes
+  let highSince: number | undefined; // #978: when pressure turned high; a table a little older than that counts too
   const thread = createThread(() => startWorker?.(home), (reading) => {
     samples = withReading(samples, reading, now(), options());
+    highSince = samples.machine.pressure === 'high' ? highSince ?? now() : undefined;
+    if (highSince !== undefined && pressureTable() === undefined) void tables.read(); // the page is not asking: the alert needs one table
     if (isFailing) log.info('health: the sampling thread answers again');
     isFailing = false;
   }, (why) => {
     samples = withoutReading(samples);
+    highSince = undefined;
     if (!isFailing) log.warn(`health: the sampling thread failed: ${why}`);
     isFailing = true;
   });
+  const tables = createProcessTables({ ask: thread.askTable, owners, platform, now });
+  const pressureTable = (): ProcessesSnapshot | undefined => tableSince(tables.latest(), highSince);
   return {
     start: () => {
       if (startWorker === undefined || timer !== undefined) return;
@@ -94,6 +116,8 @@ export function createSampler({ home, platform, startWorker, options, loopStats 
       machine: { platform, ...samples.machine },
       daemon: { pid: process.pid, uptime: process.uptime(), rss: samples.rss, eventLoop },
       history: samples.history,
+      notRunning: notRunningIn(pressureTable(), owners),
     }),
+    processes: () => tables.read(),
   };
 }
