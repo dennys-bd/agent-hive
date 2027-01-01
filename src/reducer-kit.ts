@@ -79,6 +79,11 @@ export function patchedWorker(worker: Worker, changes: Partial<Worker>): Worker 
 
 export const withTask = (state: State, task: Task): State => ({ ...state, tasks: state.tasks.map((c) => (taskId(c) === taskId(task) ? task : c)) });
 
+/** The task with no end or leaving action in flight (#1429). */
+export function withoutLeaving({ leaving: _leaving, ...task }: Task): Task {
+  return task;
+}
+
 /** The task's stage run let go of its activity (#629): the activity's workerId dropped. */
 export function dropWorker(state: State, task: Task): State {
   const live = activityOf(state, taskId(task));
@@ -106,10 +111,12 @@ export const stoppedWork = ({ stageGone: _stageGone, ...activity }: Activity): A
 // written, by a move or an action (#286). An out-of-listing task is: filtered out it is still on the Project, off it the issue still is
 const onTheSource = (task: Task): boolean => task.outOfListing !== 'gone' && !task.created;
 
-// Whether the source must be told: a target that differs from what the source shows, for a task the source still has. Off the Project
-// (#568) the item has no Status to write
+/** Whether the source still has a column to write for the task: off the Project (#568) the item has no Status. */
+export const hasColumn = (task: Task): boolean => onTheSource(task) && task.outOfListing !== 'project';
+
+// Whether the source must be told: a target that differs from what the source shows, for a task the source still has
 export const shouldWrite = (task: Task, target: string | undefined): target is string =>
-  target !== undefined && target !== task.boardColumn && onTheSource(task) && task.outOfListing !== 'project';
+  target !== undefined && target !== task.boardColumn && hasColumn(task);
 
 interface Written {
   task: Task;

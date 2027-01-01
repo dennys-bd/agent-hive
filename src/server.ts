@@ -599,11 +599,10 @@ export function createServer(deps: ServerDeps): HiveServer {
       return isFound(tool, lists, findShell() !== undefined);
     },
   });
-  // Answers the install, awaited by the boot so no pty spawns before the shims exist; it never rejects
-  const startSemaphores = (config: Config): Promise<boolean> => {
+  // Only boot() calls this, after its event (#1429): a new line publishes itself at once, and that event is a reduction like any other
+  const startSemaphores = (config: Config): void => {
     semaphores?.stop();
     semaphores = createSemaphores({ config, dispatch: dispatchInBackground, now: Date.now, pidAlive: isPidAlive });
-    return installShims(config);
   };
   // One device flow at a time: starting a second aborts the first's poll (its controller) and replaces the worker;
   // the one left behind stops hitting GitHub and can no longer write here even if a token was already in flight.
@@ -1166,10 +1165,14 @@ export function createServer(deps: ServerDeps): HiveServer {
   }
 
   // Every boot, both paths (bootHive and the first POST /settings): strays of a previous Hive die, then the boot reducer closes every run.
+  // #1429: the startup dispatches nothing before the boot event. Every reduction runs the epic pass, so an earlier one takes a due epic to the
+  // end and the boot then finds an end in flight that no dead Hive left
   async function boot(saved: State): Promise<void> {
     await killStrays(saved);
     if (live) live = { ...live, state: trustedCopies(live.state, live.runtime.config, machineFor) }; // before boot drops the marks' files (#587)
-    await dispatch({ type: 'boot' });
+    // Reduced before this returns; only the save and the effects run on: an end resumed here may retry its source for 17 s or wait for git (#1429)
+    dispatchInBackground({ type: 'boot' });
+    if (live) startSemaphores(live.runtime.config);
     await restoreScrollbacks(home, live?.state.terminals ?? [], ptys.restore); // #696: each sleeping terminal's tab replays its saved ring
     wiring.booted(createdAt);
     codexModels.list(); // #1334: not sooner: the pick asks the distros of the saved workspaces first, and a distro's helper needs the bound port. Not awaited
@@ -1263,7 +1266,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     // task; a home with none saved takes the config's. #727: signals on the state before boot, which opens on onOpen
     const flow = saved.stages.length > 0 ? { flows: saved.flows, stages: saved.stages, transitions: saved.transitions } : { flows: config.comb.flows, ...flatten(config.comb.flows) };
     live = { runtime, state: withWorkspaces({ ...saved, ...flow, signals: config.signals }, config) };
-    await startSemaphores(config);
+    await installShims(config); // awaited, so no pty spawns before the shims exist; it never rejects
     await boot(saved);
     if (!isDeepStrictEqual(flow.flows, config.comb.flows)) await dispatch({ type: 'setStages', flows: config.comb.flows });
     if (!isDeepStrictEqual(saved.budget, config.budget)) await dispatch({ type: 'setBudget', budget: config.budget });
@@ -1947,7 +1950,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     // Hive mode (#466): the Runtime is built on the bound port, hooks.json included, before the first dispatch
     if (deps.runtime && deps.state) {
       live = { runtime: await activate(deps.runtime.config, deps.runtime.sources), state: withWorkspaces(deps.state, deps.runtime.config) };
-      await startSemaphores(deps.runtime.config); // #798: hive.ts skips configure()
+      await installShims(deps.runtime.config); // #800: hive.ts skips configure(); awaited, so no pty spawns before the shims exist
       await retainProposals(deps.runtime.config); // #1405: a workspace a hand edit removed while the Hive was down
       await warnGitlabForks(deps.runtime.config, machineFor, log); // #1045, decision 16: a GitLab fork already in the file loads, its workspace named once in hive.log
     }

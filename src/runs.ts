@@ -8,9 +8,9 @@ import { forgetFailedSession, markFreeRun, runSessionId, sessionBaseline, touchF
 import { canOpenSession, inAction, inFlow, sessionsOf, taskId, runningFirst, stageOf, continuable } from './tasks.js';
 import { forgetTerminals, slept, terminalSlug } from './terminal-runs.js';
 import { capturable, liveRuns, stageSession, startMode } from './task-runs.js';
-import { clearedError, dropWorker, ensureActivity, releaseWorker, liveWorker, none, occupy, type Reduced, releaseRun, slugTaken, stoppedWork, takeWorker, withError } from './reducer-kit.js';
+import { clearedError, dropWorker, ensureActivity, releaseWorker, liveWorker, none, occupy, type Reduced, releaseRun, slugTaken, stoppedWork, takeWorker, withoutLeaving } from './reducer-kit.js';
 import { haltCommands } from './stage-commands.js';
-import { advance, type EndOf, take } from './transit.js';
+import { advance, type EndOf, resumeEnds, take } from './transit.js';
 import { exitName, exitOf, transitionByKey } from './transitions.js';
 import { uncollected } from './stage-ci.js';
 import { bootedWait, haltWait, withoutPendingHandoff } from './stage-wait.js';
@@ -100,8 +100,6 @@ export function dismissCrash(state: State): Reduced {
 }
 
 const holding = (s: Worker): boolean => s.status === 'approval'; // a Stop held for approval (#268): its stage reached hive_done
-// A leaving write in flight when the Hive died never answers (#286): the task carries this until the user starts it again or closes it.
-const LEAVING_LOST = 'a ação na source não terminou';
 
 // Neither deleting nor a setup survives a boot (#351, #629); a commands stage died with the Hive, its pty with it: stopped, with no verdict (#755),
 // and so did an evaluation's headless runs (#877). A wait's CI holds no process: it is kept, its log fetch dropped, and the next tick reads on (#834); one no wait holds goes (#1191)
@@ -116,7 +114,7 @@ const bootedWork = ({ deleting: _deleting, setup: _setup, commands, ci, evaluate
  * - After a crash each task a stage run held is stopped and listed in `crash`, which the source shows until the user closes it (#283).
  * - Every boot opens on signals.onOpen (#727): yellow, green, or the saved signal under last; a saved red always opens red.
  * - A workerId with no occupied worker behind it is cleared, and a delete activity in flight never answers: its mark drops, as a worktree setup's does (#351). A source action in flight
- *   never answers either (#286): the leaving mark drops and the task says so.
+ *   never answers either (#286): an end is run again, which is all this emits, and any other leaving action is an error (#1429).
  * - A task whose Stop was held for approval (#268) is neither stopped nor listed: it still awaits the user.
  */
 export function boot(state: State): Reduced {
@@ -133,11 +131,11 @@ export function boot(state: State): Reduced {
   const opened = unopened.reduce((acc, worker) => { const task = taskOfWorker(acc, worker); return task ? forgetFailedSession(acc, task, worker) : acc; }, start);
   const closed = occupied.reduce((acc, worker) => closeRun(acc, worker, Date.parse(worker.seenAt ?? worker.startedAt ?? ''), !cleanStop && !holding(worker)), opened);
   const held = new Set(closed.workers.flatMap((s) => (s.status !== 'empty' ? [s.id] : [])));
-  const tasks = closed.tasks.map(({ leaving: _leaving, ...c }) => c);
+  const tasks = closed.tasks.map(withoutLeaving);
   const activities = closed.activities.map(bootedWork).map((a) => (a.workerId !== undefined && !held.has(a.workerId) ? { ...a, workerId: undefined } : a)).map((a) => bootedWait(closed, a)); // #1191
   const unheld: State = { ...closed, tasks, activities, ...(crashed.length > 0 ? { crash: { at: new Date().toISOString(), tasks: crashed } } : {}) };
-  const lost = closed.tasks.filter((c) => c.leaving).reduce((acc, c) => withError(acc, c, LEAVING_LOST), unheld);
-  return none(withLocalActivities(lost));
+  const ends = resumeEnds(unheld, closed.tasks.filter((c) => c.leaving));
+  return { state: withLocalActivities(ends.state), effects: ends.effects };
 }
 
 // What a run by hand shares with start (#283): the task's last failure is cleared and it tries again; the slug refusal comes before any worker.

@@ -815,8 +815,8 @@ export interface Task {
   boardColumn: string; // where the Hive last saw or left it on the source; the poll compares against it
   outOfListing?: OutOfListing; // #568: started, and the source's last listing did not bring it; the reason item() last answered. 'gone' never clears (#879)
   enteredAt?: string; // ISO, when the task entered its current stage: what `after` counts from. Stamped by the next poll when absent (upgrade)
-  leaving?: true; // an archive / remove / delete is in flight on the source (#286): out of the fill, left unmarked by the poll, answered by closeTask or sourceActionFailed; never survives a boot
-  ending?: string; // #1393: the task reached the end and has not left: the transitionKey it came through, '' for finish outside the flow. Survives a boot; a move, leave-flow or a new run drops it
+  leaving?: true; // the task's end is in flight, its deletion included (#1429), or an archive / remove / delete is, on the source (#286): out of the fill, left unmarked by the poll, answered by closeTask, sourceActionFailed or deleteActivityFailed. A boot runs the end again when `ending` is there, else it is an error
+  ending?: string; // #1393: the task reached the end and has not left: the transitionKey it came through, '' for finish outside the flow. With leaving the end is in flight, without it the end failed (#1429). Survives a boot; a move, leave-flow or a new run drops it
   pinned?: true; // moved by hand: holds the position it occupies in its stage across polls. Dropped by resetOrder and by a stage change (#123)
   created?: true; // created in the Hive (#132, #573: was local): never written to a source; leaves only through remove
   placedByHand?: true; // #670: a move-to, a leave-flow or a transition set it; the task properties never place it again

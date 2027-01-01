@@ -218,6 +218,7 @@ async function boot(t: TestContext, ...sent: object[]): Promise<Hive> {
   });
   const base = `http://127.0.0.1:${await server.listen(0)}`;
   t.after(() => server.close());
+  await server.boot(initialState(0)); // as hive.ts does: the semaphores come with it (#1429)
   const file = (): Promise<string> => readFile(join(home, CONFIG_FILE), 'utf8');
   return {
     home, base, file, saved: async () => JSON.parse(await file()) as Config,

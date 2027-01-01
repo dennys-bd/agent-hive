@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import type { Express, NextFunction, Request, Response } from 'express';
 import { createJsonStore } from '../json-store.js';
 import type { Logger } from '../log.js';
+import { withoutLeaving } from '../reducer-kit.js';
 import { SECRET_HEADER } from '../secret.js';
 import { HOOKS_PREFIX, WRITE_METHODS } from '../server-facts.js';
 import { isJsonObject } from '../state-guards.js';
@@ -151,8 +152,8 @@ export function viewerInput(mode: RunMode, detailOf: (ptyId: string) => string):
 }
 
 /** A frozen run's booted state (#475): no worker and a cap of 0, as setMax(0) leaves it. The fill starts a run in any free worker and never
- *  reads maxConcurrent itself, so the workers state.json kept must go too. */
-export const frozenState = (state: State): State => ({ ...state, maxConcurrent: 0, workers: [] });
+ *  reads maxConcurrent itself, so the workers state.json kept must go too; so does an end in flight, which the boot would resume (#1429). */
+export const frozenState = (state: State): State => ({ ...state, maxConcurrent: 0, workers: [], tasks: state.tasks.map(withoutLeaving) });
 
 /** The run mode of a home, read before createServer: none without benchmark.json, a boot error naming the file for a broken one. */
 export async function readRunMode(home: string, log: Pick<Logger, 'error'>): Promise<RunMode | undefined> {
