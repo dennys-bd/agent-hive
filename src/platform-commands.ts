@@ -11,13 +11,19 @@ const system32 = (...parts: string[]): string => win32.join(windowsDir(), 'Syste
 /** A PowerShell single-quoted literal: inside one only a quote is special, and PowerShell reads the curly ones as quotes too. */
 const psLiteral = (value: string): string => `'${value.replace(/['\u2018\u2019\u201A\u201B]/g, '$&$&')}'`;
 
+const powerShellFile = (): string => system32('WindowsPowerShell', 'v1.0', 'powershell.exe');
+const encodedCommand = (lines: readonly string[]): string => Buffer.from(lines.join('\n'), 'utf16le').toString('base64');
+
 /** -EncodedCommand, not -Command: under -Command every argument after the script is read as code, and the Windows command-line quoting
  *  of PowerShell 5.1 breaks on the double quotes Explorer's /select needs. Base64 of UTF-16LE has no character to quote. */
 export function powerShell(lines: readonly string[]): PlatformCommand {
-  const encoded = Buffer.from(lines.join('\n'), 'utf16le').toString('base64');
   // -InputFormat None: powershell.exe 5.1 can wait for EOF on the stdin pipe execFile leaves open
-  return [system32('WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-InputFormat', 'None', '-EncodedCommand', encoded]];
+  return [powerShellFile(), ['-NoProfile', '-NonInteractive', '-InputFormat', 'None', '-EncodedCommand', encodedCommand(lines)]];
 }
+
+/** powerShell for a script that stays up and reads its own stdin (#978), which -InputFormat None would take from it. */
+export const residentPowerShell = (lines: readonly string[]): PlatformCommand =>
+  [powerShellFile(), ['-NoProfile', '-NonInteractive', '-EncodedCommand', encodedCommand(lines)]];
 
 // ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED, in decimal: PowerShell 5.1 reads 0x80000003 as a negative Int32, no uint
 const KEEP_AWAKE_FLAGS = 2147483651;

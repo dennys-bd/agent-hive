@@ -169,8 +169,10 @@ import type { DevTools } from './dev-tools.js';
 import { registerDevToolsRoutes } from './server-dev-tools.js';
 import { registerTelemetryRoutes } from './server-telemetry.js';
 import { healthOptions } from './health/options.js';
+import { NO_OWNERS, ptyOwners } from './health/pty-owners.js';
 import { createSampler, type StartHealthWorker } from './health/sampler.js';
 import { registerHealthRoute } from './server-health.js';
+import { registerHealthProcessesRoute } from './server-health-processes.js';
 import { createWorktreesSize, type StartSizeWorker } from './health/worktrees-size.js';
 import { registerHealthWorktreesRoute } from './server-health-worktrees.js';
 import { registerUiErrorRoutes } from './server-ui-errors.js';
@@ -401,7 +403,10 @@ export function createServer(deps: ServerDeps): HiveServer {
   const pluginRender = createPluginRender({ home, pluginSource: shippedPlugin, log }); // #316: one plugin folder per workspace, which every agent run of it loads
   const telemetry = deps.telemetry ?? NO_TELEMETRY;
   // #975: process state like the console's channels; the options are read at each sample, so a Settings save counts at the next one
-  const sampler = createSampler({ home, platform: process.platform, startWorker: deps.healthWorker, options: () => healthOptions(live?.runtime.config), log, now: Date.now });
+  const sampler = createSampler({
+    home, platform: process.platform, startWorker: deps.healthWorker, options: () => healthOptions(live?.runtime.config), log, now: Date.now,
+    owners: () => (live === undefined ? NO_OWNERS : ptyOwners(live.state, (activity, ptyId) => machineFor(activity).pty.pid(ptyId))), // #978
+  });
   const keep = (fact: FactRecord): void => {
     deps.usage?.write(fact);
     telemetry.record(fact);
@@ -1688,6 +1693,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   registerDevToolsRoutes(app, { devTools: deps.devTools, log });
   registerTelemetryRoutes(app, { telemetry, log }); // #761: outside requireLive, as the tour asks in setup mode too
   registerHealthRoute(app, { sampler }); // #975: outside requireLive, as the machine's health needs no config
+  registerHealthProcessesRoute(app, { sampler }); // #978
   registerHealthWorktreesRoute(app, { requireLive, worktreesSize }); // #982
   // The plugins view's items (#315): the catalogue and the custom store under <home>/custom/. onChange is #316's per-workspace render, a no-op until it lands
   const customStore = createCustomStore({ home, pluginSource: shippedPlugin, workspaces: () => live?.runtime.config.comb.workspaces ?? [], onChange: (workspaces) => { if (live) void pluginRender.write(live.runtime.config, workspaces); }, log });

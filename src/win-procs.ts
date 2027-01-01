@@ -38,7 +38,7 @@ export function parseProcesses(stdout: string): ProcessRow[] {
 }
 
 // Started from pwsh 7, PSModulePath names 7's modules first and 5.1 fails to load them (as home-acl.ts found when it still used Get-Acl): 5.1 uses its own
-const withoutPsModulePath = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv =>
+export const withoutPsModulePath = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv =>
   Object.fromEntries(Object.entries(env).filter(([name]) => name.toUpperCase() !== 'PSMODULEPATH'));
 
 /** One listing of the whole table through the caller's exec (no cache, #638 decision 3); it rejects when the exec does. */

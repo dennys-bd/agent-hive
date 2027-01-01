@@ -13,6 +13,9 @@ import { runners } from '../src/agents/registry.js';
 import { commandChannel, createConsoleStore } from '../src/console.js';
 import { feedConsole } from '../src/console-feed.js';
 import { envValue } from '../src/exec-path.js';
+import { createProcessTables } from '../src/health/processes.js';
+import { processIo, readProcesses } from '../src/health/read-processes.js';
+import type { ProcessEntry, PtyRole } from '../src/health/types.js';
 import { killTree } from '../src/kill-tree.js';
 import { posixShell } from '../src/posix-shell.js';
 import { createPtyHost, type PtyHost } from '../src/pty-host.js';
@@ -100,11 +103,26 @@ async function lane(t: TestContext, extra: Partial<PtyLaunch> = {}, agentArgs: r
   return { host, ptyId, output: () => chunks, exits: () => exits, ended, posts };
 }
 
+// The row the process table gives as the pty's own (#978). Only on a console does the shell that starts a native program wait for it, as a row too
+async function ownOf(run: Lane, role: PtyRole): Promise<ProcessEntry> {
+  const owner = { id: run.ptyId, root: run.host.pid(run.ptyId), activityId: 'a', role, isLive: true };
+  const io = processIo(WAIT_MS / 4); // its PowerShell ends this long after the one table
+  const { activities } = await createProcessTables({
+    ask: (ptys) => readProcesses('win32', io, ptys, process.pid), owners: () => ({ ptys: [owner], running: new Set() }), platform: 'win32', now: Date.now,
+  }).read();
+  const own = activities[0]?.processes.filter(({ isChild }) => !isChild) ?? [];
+  assert.equal(own.length, 1, JSON.stringify(activities));
+  return { ...own[0], name: `${own[0].name} of ${JSON.stringify(activities[0]?.processes.map(({ pid, name }) => [pid, name]))}` };
+}
+
 test('on the Windows lane a run under ConPTY prints, reads 132 columns after a resize, round-trips é✓, exits once through the pool and posts its trailer with its pty id (#644)', onWindows, async (t) => {
   const run = await lane(t);
   await until(run.output, /ready 100x30/);
   assert.equal(run.host.resize(run.ptyId, 132, GRID.rows), true);
   await until(run.output, /size 132x30/);
+  const [, agent] = await until(run.output, /pid (\d+)/);
+  const own = await ownOf(run, 'session');
+  assert.equal(own.pid, Number(agent), `the agent leads its pty's processes, not a shell of the line (#978): ${own.name}`);
   run.host.write(run.ptyId, 'é✓\r');
   await until(run.output, /got:é✓/);
   run.host.write(run.ptyId, 'q');
@@ -164,6 +182,7 @@ test('on the Windows lane a terminal opens PowerShell on the Hive\'s profile: cl
   // Windows PowerShell 5.1 started from the runner's pwsh 7 shell breaks on the inherited PSModulePath
   const run = await lane(t, { terminal: true, env: /pwsh\.exe$/i.test(pwsh) ? env : { ...env, PSModulePath: '' }, size: WIDE });
   await until(run.output, /PS [^\r\n]*>/);
+  assert.match((await ownOf(run, 'terminal')).name, /^(?:pwsh|powershell) /i, 'PowerShell leads its terminal\'s processes (#978)');
   run.host.write(run.ptyId, '(Get-Command claude).Definition; (Get-Command claude -CommandType Application).Source\r');
   await until(run.output, literal(`'${shimPath(home, AGENTS.claude)}' @args`)); // decision 13: the function's body names the shim
   await until(run.output, literal(shimCmdPath(home, AGENTS.claude)));

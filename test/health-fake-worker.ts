@@ -1,15 +1,19 @@
 import { EventEmitter } from 'node:events';
 import type { HealthWorker } from '../src/health/sampler.js';
-import type { FolderReading, MachineReading } from '../src/health/types.js';
+import type { FolderReading, HealthAnswer, HealthQuestion, MachineReading, ProcessTable, PtyRef } from '../src/health/types.js';
 import type { SizeWorker } from '../src/health/worktrees-size.js';
 
 /** A sampling thread that reads nothing (#975): the test answers for it. */
 export class FakeHealthWorker extends EventEmitter {
-  asked = 0;
+  asked = 0; // for the machine
+  tables: PtyRef[][] = []; // #978: each question for a table, with its ptys
   ended = false;
   listenersAtUnref = -1; // a message listener attached after unref() would hold the process again
 
-  postMessage(): void { this.asked += 1; }
+  postMessage(question: HealthQuestion): void {
+    if (question.kind === 'machine') this.asked += 1;
+    else this.tables = [...this.tables, question.ptys];
+  }
   unref(): void { this.listenersAtUnref = this.listenerCount('message') + this.listenerCount('error') + this.listenerCount('exit'); }
   async terminate(): Promise<number> {
     this.ended = true;
@@ -17,7 +21,8 @@ export class FakeHealthWorker extends EventEmitter {
     return 1;
   }
 
-  answer(reading: MachineReading): void { this.emit('message', reading); }
+  answer(reading: MachineReading): void { this.emit('message', { kind: 'machine', reading } satisfies HealthAnswer); }
+  answerTable(table?: ProcessTable): void { this.emit('message', { kind: 'processes', table } satisfies HealthAnswer); }
   fail(message: string): void { this.emit('error', new Error(message)); }
   leave(code: number): void { this.emit('exit', code); }
 }

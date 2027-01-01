@@ -6,7 +6,8 @@ import type { Config } from '../src/types.js';
 import type { LoopStats } from '../src/health/daemon-stats.js';
 import { healthOptions } from '../src/health/options.js';
 import { createSampler, type HealthWorker, type Sampler, startHealthWorker } from '../src/health/sampler.js';
-import type { MachineReading } from '../src/health/types.js';
+import { type HealthOwners, NO_OWNERS, type PtyOwner } from '../src/health/pty-owners.js';
+import type { MachineReading, ProcessTable } from '../src/health/types.js';
 import { combConfig, fakeLog, LOCAL_STAGES } from './fakes.js';
 import { asWorker, FakeHealthWorker } from './health-fake-worker.js';
 import { tempDir } from './temp-dir.js';
@@ -17,7 +18,7 @@ const FIGURES = { cores: 4, diskFree: 700, memory: { used: 600, total: 1000 }, s
 const READING: MachineReading = { ...FIGURES, cpuTicks: { busy: 100, total: 400 }, rss: 50, stalled: 9.99 };
 const LATER: MachineReading = { ...READING, cpuTicks: { busy: 150, total: 600 } }; // 50 busy of the 200 since
 
-interface Rig { sampler: Sampler; workers: FakeHealthWorker[]; lines: string[]; limit: { value: number }; refuse: { next: boolean }; tick(): void }
+interface Rig { sampler: Sampler; workers: FakeHealthWorker[]; lines: string[]; limit: { value: number }; refuse: { next: boolean }; owners: { now: HealthOwners }; tick(): void }
 
 function rig(t: TestContext): Rig {
   t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: NOW });
@@ -25,15 +26,16 @@ function rig(t: TestContext): Rig {
   const { log, lines } = fakeLog();
   const limit = { value: 10 };
   const refuse = { next: false };
+  const owners = { now: NO_OWNERS };
   const startWorker = (): HealthWorker => {
     if (refuse.next) throw new Error('no thread');
     const fake = new FakeHealthWorker();
     workers.push(fake);
     return asWorker(fake);
   };
-  const sampler = createSampler({ home: 'home', platform: 'linux', startWorker, options: () => ({ linuxStallLimit: limit.value }), log, now: () => Date.now() });
+  const sampler = createSampler({ home: 'home', platform: 'linux', startWorker, options: () => ({ linuxStallLimit: limit.value }), owners: () => owners.now, log, now: () => Date.now() });
   t.after(() => sampler.stop());
-  return { sampler, workers, lines, limit, refuse, tick: () => t.mock.timers.tick(EVERY) };
+  return { sampler, workers, lines, limit, refuse, owners, tick: () => t.mock.timers.tick(EVERY) };
 }
 
 const newest = (workers: FakeHealthWorker[]): FakeHealthWorker => {
@@ -157,7 +159,7 @@ test('the event loop\'s figures are the last window\'s: none before the first ti
   t.mock.timers.enable({ apis: ['setInterval'] });
   const calls: string[] = [];
   const loopStats = (): LoopStats => ({ take: () => { calls.push('take'); return { mean: calls.length, p99: 9 }; }, stop: () => { calls.push('stop'); } });
-  const sampler = createSampler({ home: 'home', platform: 'linux', startWorker: () => asWorker(new FakeHealthWorker()), options: () => healthOptions(undefined), loopStats, log: fakeLog().log, now: () => NOW });
+  const sampler = createSampler({ home: 'home', platform: 'linux', startWorker: () => asWorker(new FakeHealthWorker()), options: () => healthOptions(undefined), owners: () => NO_OWNERS, loopStats, log: fakeLog().log, now: () => NOW });
   sampler.start();
   assert.equal(sampler.snapshot().daemon.eventLoop, undefined);
   t.mock.timers.tick(EVERY);
@@ -171,7 +173,7 @@ test('the event loop\'s figures are the last window\'s: none before the first ti
 test('with no way to start a thread nothing starts, and the snapshot still answers (#975)', (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const { log, lines } = fakeLog();
-  const sampler = createSampler({ home: 'home', platform: 'darwin', startWorker: undefined, options: () => healthOptions(undefined), log, now: () => NOW });
+  const sampler = createSampler({ home: 'home', platform: 'darwin', startWorker: undefined, options: () => healthOptions(undefined), owners: () => NO_OWNERS, log, now: () => NOW });
   sampler.start();
   t.mock.timers.tick(EVERY);
   assert.deepEqual([sampler.snapshot().machine, lines], [{ platform: 'darwin' }, []]);
@@ -193,7 +195,7 @@ test('a saved limit is what the next sample reads the pressure against, with no 
     starts += 1;
     return asWorker(fake);
   };
-  const sampler = createSampler({ home: 'home', platform: 'linux', startWorker, options: () => healthOptions(config), log: fakeLog().log, now: () => Date.now() });
+  const sampler = createSampler({ home: 'home', platform: 'linux', startWorker, options: () => healthOptions(config), owners: () => NO_OWNERS, log: fakeLog().log, now: () => Date.now() });
   t.after(() => sampler.stop());
   sampler.start();
   fake.answer({ ...READING, stalled: 12 });
@@ -206,7 +208,7 @@ test('a saved limit is what the next sample reads the pressure against, with no 
 
 test('the sampler gets its first figures from the real thread (#975)', async (t) => {
   const { log, lines } = fakeLog();
-  const sampler = createSampler({ home: await tempDir(t, 'health-'), platform: process.platform, startWorker: startHealthWorker, options: () => healthOptions(undefined), log, now: Date.now });
+  const sampler = createSampler({ home: await tempDir(t, 'health-'), platform: process.platform, startWorker: startHealthWorker, options: () => healthOptions(undefined), owners: () => NO_OWNERS, log, now: Date.now });
   t.after(() => sampler.stop());
   sampler.start();
   const deadline = Date.now() + 9000; // under the 10 s of a second question
@@ -214,4 +216,69 @@ test('the sampler gets its first figures from the real thread (#975)', async (t)
   const { machine, daemon, history } = sampler.snapshot();
   assert.ok(machine.memory !== undefined && machine.diskFree !== undefined && daemon.rss !== undefined, JSON.stringify({ machine, lines }));
   assert.equal(history.memory.length, 1);
+});
+
+const HIGH: MachineReading = { ...READING, stalled: 50 };
+const owner = (id: string, activityId: string): PtyOwner => ({ id, activityId, role: 'session', isLive: true });
+const OWNERS: HealthOwners = { ptys: [owner('P1', 'busy'), owner('P2', 'small'), owner('P3', 'large')], running: new Set(['busy']) };
+const table = (at: number): ProcessTable => ({
+  at, cores: 4, ram: 500, rows: [['P1', 300], ['P2', 20], ['P3', 80]].map(([ptyId, ram], i) => ({ pid: i + 1, ppid: 0, startKey: 's', startedAt: 1, name: 'claude', cpuMs: 0, ram: Number(ram), ptyId: String(ptyId) })),
+});
+const settled = (): Promise<void> => new Promise((resolve) => { setImmediate(resolve); });
+
+test('with normal pressure and no request no table is taken (#978)', (t) => {
+  const { sampler, workers, tick } = rig(t);
+  sampler.start();
+  for (const reading of [READING, LATER]) {
+    newest(workers).answer(reading);
+    tick();
+  }
+  assert.deepEqual([newest(workers).tables, sampler.snapshot().notRunning], [[], undefined]);
+});
+
+test('pressure that turns high takes one table, and the snapshot names what is not running, the largest first, until it is normal again (#978)', async (t) => {
+  const { sampler, workers, owners, tick } = rig(t);
+  owners.now = OWNERS;
+  sampler.start();
+  const worker = newest(workers);
+  worker.answer(HIGH);
+  assert.deepEqual([worker.tables.length, sampler.snapshot().notRunning], [1, undefined]);
+  worker.answerTable(table(NOW));
+  await settled();
+  assert.deepEqual(sampler.snapshot().notRunning, { at: NOW, activities: [{ activityId: 'large', ram: 80 }, { activityId: 'small', ram: 20 }] });
+  tick();
+  worker.answer(HIGH);
+  assert.equal(worker.tables.length, 1, 'staying high takes no second');
+  owners.now = { ...OWNERS, running: new Set(['busy', 'large']) };
+  assert.deepEqual(sampler.snapshot().notRunning?.activities, [{ activityId: 'small', ram: 20 }], 'one that started again is not named');
+  tick();
+  worker.answer(READING);
+  assert.equal(sampler.snapshot().notRunning, undefined);
+});
+
+test('a table that failed under high pressure is asked for again at the next reading (#978)', async (t) => {
+  const { sampler, workers, tick } = rig(t);
+  sampler.start();
+  const worker = newest(workers);
+  worker.answer(HIGH);
+  worker.answerTable();
+  await settled();
+  tick();
+  worker.answer(HIGH);
+  assert.equal(worker.tables.length, 2);
+});
+
+test('a request takes a table from the thread, and one left without an answer ends with the thread (#978)', async (t) => {
+  const { sampler, workers, owners, lines } = rig(t);
+  owners.now = OWNERS;
+  assert.deepEqual(await sampler.processes(), { activities: [] }, 'before the start there is no thread');
+  sampler.start();
+  const first = sampler.processes();
+  newest(workers).answerTable(table(NOW));
+  const snapshot = await first;
+  assert.deepEqual([snapshot.at, snapshot.ram, snapshot.activities.map(({ activityId, ram }) => [activityId, ram])], [NOW, 500, [['busy', 300], ['small', 20], ['large', 80]]]);
+  t.mock.timers.tick(5000);
+  const second = sampler.processes();
+  await sampler.stop();
+  assert.deepEqual([await second, lines], [{ activities: [] }, []]);
 });
