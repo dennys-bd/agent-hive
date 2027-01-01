@@ -62,8 +62,9 @@ function summaryOf(workspace: string, { asked, proposal }: ProposalFile): Propos
   const quiet = { workspace, ...(asked === undefined ? {} : { asked }) };
   if (proposal === undefined) return quiet;
   const { id, at, session, items } = proposal;
-  const left = items.filter((item) => !item.applied).length;
-  return { ...quiet, proposal: { id, at, session, left, applied: items.length - left } };
+  const left = items.filter((item) => !item.applied);
+  const kinds = [...new Set(left.map((item) => item.kind))];
+  return { ...quiet, proposal: { id, at, session, left: left.length, applied: items.length - left.length, kinds } };
 }
 
 // One file that cannot be read must not blank every row
