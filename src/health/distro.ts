@@ -6,6 +6,7 @@ import { codeOf } from './folder-size.js';
 import { linuxPressure } from './machine-linux.js';
 import type { HealthOptions } from './options.js';
 import { createProcessTables, type ProcessTables } from './processes.js';
+import type { HealthRecords } from './pty-records.js';
 import { type HealthOwners, ownersOn } from './pty-owners.js';
 import type { Asked, DistroHealth, DistroReading, ProcessesSnapshot, ProcessTable } from './types.js';
 
@@ -18,6 +19,7 @@ export interface DistrosDeps {
   machines(): readonly Machine[]; // of the saved workspaces, each once
   options(): HealthOptions;
   owners(): HealthOwners;
+  records: HealthRecords; // #981
   cores(): number; // the host's, as the thread last counted them: a VM given 4 of 16 would read four times too high. 0: not counted yet
   log: Pick<Logger, 'warn'>;
   now(): number;
@@ -77,11 +79,13 @@ function createDistro(machine: Machine, deps: DistrosDeps): Distro {
   const call = callTo(machine, deps);
   const ask = async (asked: Asked): Promise<ProcessTable | undefined> => {
     const outcome = await call(idsOf(asked));
-    if (outcome === FAILED || outcome === NOT_CONNECTED || outcome.table === undefined) return undefined;
-    return onHostClock(outcome.table, deps.now(), deps.cores());
+    if (outcome === NOT_CONNECTED) return undefined; // no try at its records: they wait for it
+    const table = outcome === FAILED || outcome.table === undefined ? undefined : onHostClock(outcome.table, deps.now(), deps.cores());
+    deps.records.prune(id, table);
+    return table;
   };
   const newTables = (): ProcessTables => createProcessTables({
-    ask, owners: () => ownersOn(deps.owners(), id), platform: 'linux', machine: id, now: deps.now,
+    ask, owners: () => ownersOn(deps.owners(), id), records: () => deps.records.ended(id), platform: 'linux', machine: id, now: deps.now,
   });
   let tables = newTables();
   let health: DistroHealth | undefined; // undefined: not connected at the last sample
@@ -92,6 +96,9 @@ function createDistro(machine: Machine, deps: DistrosDeps): Distro {
       const outcome = await call();
       if (outcome === NOT_CONNECTED) tables = newTables(); // what it ran before is not what runs when it comes back
       health = outcome === NOT_CONNECTED ? undefined : outcome === FAILED ? { machine: id } : healthOf(id, outcome, deps.options());
+      if (outcome === NOT_CONNECTED || outcome === FAILED) return;
+      if (outcome.bootId !== undefined) deps.records.booted(id, outcome.bootId);
+      if (deps.records.isDue(id)) void tables.read(); // #981: at most one a day, to prune its records
     },
   };
 }

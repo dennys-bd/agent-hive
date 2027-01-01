@@ -8,8 +8,9 @@ import { linuxPressure } from './machine-linux.js';
 import type { HealthOptions } from './options.js';
 import { createProcessTables, joined, type ProcessTables } from './processes.js';
 import { type HealthOwners, ownersOn } from './pty-owners.js';
+import type { HealthRecords } from './pty-records.js';
 import { type CpuTicks, type EventLoopDelay, type HealthPoint, type HealthSnapshot, type MachineHealth, type MachineReading, type ProcessesSnapshot, TABLE_TTL_MS } from './types.js';
-import { createThread, SAMPLE_MS, type StartHealthWorker } from './thread.js';
+import { createThread, type HealthThread, SAMPLE_MS, type StartHealthWorker } from './thread.js';
 
 export { type HealthWorker, type StartHealthWorker, startHealthWorker } from './thread.js';
 
@@ -21,6 +22,7 @@ export interface SamplerDeps {
   startWorker: StartHealthWorker | undefined; // absent: nothing is sampled
   options(): HealthOptions;
   owners(): HealthOwners; // #978: whose each pty is, read at each table: the sampler never sees the state
+  records: HealthRecords; // #981: the ptys the Hive started, as `owners` is the state's
   distros(): readonly Machine[]; // #979: the WSL distros of the saved workspaces, each once; health starts none of them
   loopStats?: () => LoopStats; // a test's; absent: the real monitor of this thread's loop
   log: Pick<Logger, 'info' | 'warn'>;
@@ -97,8 +99,23 @@ function allTables(host: ProcessTables, distros: Distros): AllTables {
   };
 }
 
+interface Host { tables: ProcessTables; prune(): void } // prune: takes one table when the host's records are due for it
+
+// The host's processes (#978). Each reading also prunes the host's records (#981)
+function hostOf(thread: HealthThread, { owners, records, platform, now }: Pick<SamplerDeps, 'owners' | 'records' | 'platform' | 'now'>): Host {
+  const tables = createProcessTables({
+    ask: async (asked) => {
+      const table = await thread.askTable(asked);
+      records.prune(LOCAL_MACHINE, table);
+      return table;
+    },
+    owners: () => ownersOn(owners(), LOCAL_MACHINE), records: () => records.ended(LOCAL_MACHINE), platform, now,
+  });
+  return { tables, prune: () => { if (records.isDue(LOCAL_MACHINE)) void tables.read(); } };
+}
+
 /** The daemon's health (#975): asks the thread for a reading every 10 s and keeps what comes of it, in this process's memory only. */
-export function createSampler({ home, platform, startWorker, options, owners, distros: machines, loopStats = createLoopStats, log, now }: SamplerDeps): Sampler {
+export function createSampler({ home, platform, startWorker, options, owners, records, distros: machines, loopStats = createLoopStats, log, now }: SamplerDeps): Sampler {
   let samples = NO_SAMPLES;
   let eventLoop: EventLoopDelay | undefined;
   let loop: LoopStats | undefined;
@@ -117,18 +134,17 @@ export function createSampler({ home, platform, startWorker, options, owners, di
     if (!isFailing) log.warn(`health: the sampling thread failed: ${why}`);
     isFailing = true;
   });
-  const distros = createDistros({ machines: startWorker === undefined ? () => [] : machines, options, owners, cores: () => samples.cores, log, now });
-  const tables = allTables(createProcessTables({ ask: thread.askTable, owners: () => ownersOn(owners(), LOCAL_MACHINE), platform, now }), distros);
+  const distros = createDistros({ machines: startWorker === undefined ? () => [] : machines, options, owners, records, cores: () => samples.cores, log, now });
+  const host = hostOf(thread, { owners, records, platform, now });
+  const tables = allTables(host.tables, distros);
   const sample = (): void => { thread.ask(); void distros.sample(); }; // it never rejects
+  const tick = (): void => { eventLoop = loop?.take(); sample(); host.prune(); };
   return {
     start: () => {
       if (startWorker === undefined || timer !== undefined) return;
       loop = loopStats();
       sample();
-      timer = setInterval(() => {
-        eventLoop = loop?.take();
-        sample();
-      }, SAMPLE_MS);
+      timer = setInterval(tick, SAMPLE_MS);
       timer.unref(); // health never keeps the daemon alive
     },
     stop: async () => {

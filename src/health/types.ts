@@ -140,6 +140,7 @@ export interface ProcessesSnapshot {
   ram?: number; // the Hive's total resident bytes, each distro in `distros` included; absent without the host's, since a part would read as the whole
   activities: ActivityProcesses[]; // only those with a process
   distros?: DistroTable[]; // #979: absent when none was read
+  orphans: Orphans; // #981: every machine's together
 }
 
 /** A pty to look for. root: the pid of its wrapper, when the daemon knows it. */

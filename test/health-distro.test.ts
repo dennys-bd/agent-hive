@@ -6,6 +6,7 @@ import type { DistroReading, ProcessRow, ProcessTable } from '../src/health/type
 import { type Machine, MachineError } from '../src/machine.js';
 import { fakeMachine } from './fake-machine.js';
 import { fakeLog } from './fakes.js';
+import { NO_ORPHANS, noRecords } from './health-process-io.js';
 
 const NOW = 1_800_000_000_000;
 const HOURS = 5 * 3_600_000; // how far the distro's clock is behind
@@ -24,6 +25,7 @@ function rig(machines: Machine[], over: Partial<DistrosDeps> = {}): Rig {
   const limit = { value: 10 };
   const distros = createDistros({
     machines: () => machines, options: () => ({ linuxStallLimit: limit.value }), owners: () => ({ ptys: [owner('P1', 'wsl:X'), owner('P2', 'wsl:Y'), owner('P3', 'local')], running: new Set(), worktrees: new Set() }),
+    records: noRecords(),
     cores: () => 16, log, now: () => clock.now, ...over,
   });
   return { distros, lines, clock, limit };
@@ -50,7 +52,7 @@ test('each connected distro has its own memory and pressure, high from the limit
 test('with none connected there is no list, never an empty one (#979)', async () => {
   const { distros, lines } = rig([distro('wsl:X', () => undefined)]);
   await distros.sample();
-  assert.deepEqual([distros.health(), await distros.read(), distros.latest(), lines], [undefined, [{ activities: [] }], [], []]);
+  assert.deepEqual([distros.health(), await distros.read(), distros.latest(), lines], [undefined, [{ activities: [], orphans: NO_ORPHANS }], [], []]);
 });
 
 test('a failed read keeps the distro listed with no figure, and is logged once, by its code alone, until it answers again (#979)', async () => {
@@ -116,7 +118,7 @@ test('a call that never answers ends at the limit, and costs the other distro no
   t.after(() => clearInterval(alive));
   const { distros, lines } = rig([hanging('wsl:X'), distro('wsl:Y', () => ({ table: table([row('P2')]) }))], { limitMs: 20 });
   const [stuck, read] = await distros.read();
-  assert.deepEqual([stuck, read?.activities.map(({ activityId }) => activityId)], [{ activities: [] }, ['of-P2']]);
+  assert.deepEqual([stuck, read?.activities.map(({ activityId }) => activityId)], [{ activities: [], orphans: NO_ORPHANS }, ['of-P2']]);
   assert.deepEqual(lines, ['WARN health: wsl:X did not answer: timeout']);
 });
 

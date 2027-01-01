@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createProcessTables, type ProcessTables } from '../src/health/processes.js';
 import type { HealthOwners, PtyOwner } from '../src/health/pty-owners.js';
 import type { Asked, ProcessesSnapshot, ProcessRow, ProcessTable, PtyRef } from '../src/health/types.js';
+import { NO_ORPHANS } from './health-process-io.js';
 
 const NOW = 1_800_000_000_000;
 const row = (pid: number, ppid: number, ptyId: string, over: Partial<ProcessRow> = {}): ProcessRow =>
@@ -19,7 +20,7 @@ function rig(ptys: PtyOwner[], rows: ProcessRow[] | undefined, platform: NodeJS.
     asked.push(refs);
     return next.rows === undefined ? undefined : { at: clock.now, cores: 4, ram: 999, rows: next.rows };
   };
-  const tables = createProcessTables({ ask, owners: (): HealthOwners => ({ ptys: owners.ptys, running: new Set(), worktrees: new Set() }), platform, now: () => clock.now });
+  const tables = createProcessTables({ ask, owners: (): HealthOwners => ({ ptys: owners.ptys, running: new Set(), worktrees: new Set() }), platform, records: () => [], now: () => clock.now });
   return { tables, asked, next, clock, owners };
 }
 const shape = ({ activities }: ProcessesSnapshot) => activities.map(({ activityId, processes }) => [activityId, processes.map(({ pid, role, isChild }) => [pid, role, isChild])]);
@@ -93,7 +94,7 @@ test('a failed read has no time and no activity, and the table before it stays t
   await tables.read();
   clock.now += 5000;
   next.rows = undefined;
-  assert.deepEqual(await tables.read(), { activities: [] });
+  assert.deepEqual(await tables.read(), { activities: [], orphans: NO_ORPHANS });
   clock.now += 5000;
   next.rows = [row(1, 0, 'S', { cpuMs: 4000 })];
   assert.equal((await tables.read()).activities[0].cpu, 10);
@@ -103,5 +104,19 @@ test('a pty nobody owns by the time of the answer is dropped (#978)', async () =
   const { tables, owners } = rig([owner('S')], [row(1, 0, 'S')]);
   const reading = tables.read();
   owners.ptys = [];
-  assert.deepEqual(await reading, { at: NOW, ram: 999, activities: [] });
+  assert.deepEqual(await reading, { at: NOW, ram: 999, activities: [], orphans: NO_ORPHANS });
+});
+
+test('after expire() the next read takes a new table, even while an older one is still being read (#981)', async () => {
+  const { tables, asked } = rig([owner('S')], [row(1, 0, 'S')]);
+  await tables.read();
+  tables.expire();
+  await tables.read();
+  await tables.read();
+  assert.equal(asked.length, 2, 'the new one is fresh again');
+  tables.expire();
+  const early = tables.read();
+  tables.expire(); // what it reads may still show what was ended meanwhile
+  await Promise.all([early, tables.read()]);
+  assert.equal(asked.length, 4);
 });

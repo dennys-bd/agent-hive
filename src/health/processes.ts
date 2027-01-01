@@ -1,5 +1,8 @@
 // The process tables on the main thread (#978): the cache, the cpu between two tables, and the rows by activity.
+import { LOCAL_MACHINE } from '../types.js';
+import { byRam, orphansOf } from './orphans.js';
 import type { HealthOwners, PtyOwner } from './pty-owners.js';
+import { asEnded, type PtyRecord } from './pty-records.js';
 import { type ActivityProcesses, type Asked, type ProcessEntry, type ProcessesSnapshot, type ProcessRow, type ProcessTable, TABLE_IDLE_MS, TABLE_TTL_MS } from './types.js';
 
 const PERCENT = 100;
@@ -81,10 +84,13 @@ function withSums(activityId: string, processes: ProcessEntry[]): ActivityProces
 }
 
 type Place = Pick<TableDeps, 'platform' | 'machine'>;
+interface Known { owners: HealthOwners; records: readonly PtyRecord[] }
 
-function snapshotOf(table: ProcessTable, before: ProcessTable | undefined, owners: readonly PtyOwner[], { platform, machine }: Place): ProcessesSnapshot {
+const isPartialOn = (platform: NodeJS.Platform): boolean => platform === 'win32'; // #981: only a pty's direct children are found there
+
+function snapshotOf(table: ProcessTable, before: ProcessTable | undefined, { owners, records }: Known, { platform, machine }: Place): ProcessesSnapshot {
   const cpuOf = cpuBetween(before, table);
-  const entries = owners.map((owner) => {
+  const entries = owners.ptys.map((owner) => {
     const rows = table.rows.filter(({ ptyId }) => ptyId === owner.id);
     return { activityId: owner.activityId, processes: entriesOf(rows, withRoot(owner, rows, table, platform), cpuOf, platform) };
   });
@@ -93,6 +99,7 @@ function snapshotOf(table: ProcessTable, before: ProcessTable | undefined, owner
     at: table.at, ram: table.ram,
     activities: ids.map((id) => withSums(id, entries.filter(({ activityId }) => activityId === id).flatMap(({ processes }) => processes))),
     ...(machine === undefined || table.bootId === undefined ? {} : { distros: [{ machine, at: table.at, bootId: table.bootId }] }),
+    orphans: { processes: orphansOf({ table, cpuOf, records, owners, machine: machine ?? LOCAL_MACHINE, platform }), isPartial: isPartialOn(platform) },
   };
 }
 
@@ -104,12 +111,14 @@ export function joined(host: ProcessesSnapshot, distros: readonly ProcessesSnaps
   return {
     ...(host.at === undefined ? {} : { at: host.at, ram: all.reduce((sum, { ram = 0 }) => sum + ram, 0) }),
     activities: all.flatMap(({ activities }) => activities), distros: read.flatMap(({ distros: tables = [] }) => tables),
+    orphans: { processes: all.flatMap(({ orphans }) => orphans.processes).sort(byRam), isPartial: host.orphans.isPartial },
   };
 }
 
 export interface TableDeps {
   ask(asked: Asked): Promise<ProcessTable | undefined>;
   owners(): HealthOwners; // read again when the answer comes: a pty may have ended meanwhile
+  records(): readonly PtyRecord[]; // #981: this machine's that are not live, read again as the owners are
   platform: NodeJS.Platform;
   machine?: string; // #979: the distro whose tables these are; absent for the host's
   now(): number;
@@ -118,30 +127,45 @@ export interface TableDeps {
 export interface ProcessTables {
   read(): Promise<ProcessesSnapshot>; // the last table while it is fresh, else a new one
   latest(): ProcessesSnapshot | undefined; // the last table read, whatever its age, with the owners of now
+  expire(): void; // #981: the next read takes a new table, however fresh the last one is
 }
 
-export function createProcessTables({ ask, owners, platform, machine, now }: TableDeps): ProcessTables {
+/** What to look for on one machine: its owners' ptys, then the ended ones of its records (#981). */
+export const askedOf = ({ ptys }: HealthOwners, records: readonly PtyRecord[]): Asked =>
+  ({ ptys: ptys.map(({ id, root }) => (root === undefined ? { id } : { id, root })), ended: records.map(asEnded) });
+
+export function createProcessTables({ ask, owners, records, platform, machine, now }: TableDeps): ProcessTables {
+  const unread: ProcessesSnapshot = { activities: [], orphans: { processes: [], isPartial: isPartialOn(platform) } };
   let last: ProcessTable | undefined;
   let before: ProcessTable | undefined;
   let taking: Promise<boolean> | undefined;
+  let expiries = 0; // a table counts as fresh only when it was asked for after the last one
+  let lastOf = 0;
+  let takingOf = 0;
   const take = async (): Promise<boolean> => {
-    // Temporary, until Task 6 hands the records here: no ended pty is asked about yet
-    const table = await ask({ ptys: owners().ptys.map(({ id, root }) => (root === undefined ? { id } : { id, root })), ended: [] });
+    const askedAt = expiries;
+    const table = await ask(askedOf(owners(), records()));
     if (table === undefined) return false;
     before = last;
     last = table;
+    lastOf = askedAt;
     return true;
   };
-  const isFresh = (): boolean => last !== undefined && now() >= last.at && now() - last.at < TABLE_TTL_MS;
-  const latest = (): ProcessesSnapshot | undefined => (last === undefined ? undefined : snapshotOf(last, before, owners().ptys, { platform, machine }));
+  const isFresh = (): boolean => lastOf === expiries && last !== undefined && now() >= last.at && now() - last.at < TABLE_TTL_MS;
+  const latest = (): ProcessesSnapshot | undefined => (last === undefined ? undefined : snapshotOf(last, before, { owners: owners(), records: records() }, { platform, machine }));
   return {
     latest,
+    expire: () => { expiries += 1; },
     read: async () => {
+      while (taking !== undefined && takingOf !== expiries) await taking; // one that began before the end may still show what was ended
       if (!isFresh()) {
-        taking ??= take().finally(() => { taking = undefined; });
-        if (!(await taking)) return { activities: [] };
+        if (taking === undefined) {
+          takingOf = expiries;
+          taking = take().finally(() => { taking = undefined; });
+        }
+        if (!(await taking)) return unread;
       }
-      return latest() ?? { activities: [] };
+      return latest() ?? unread;
     },
   };
 }

@@ -11,6 +11,7 @@ import { processIo } from '../../src/health/read-processes.js';
 import type { ProcessEntry } from '../../src/health/types.js';
 import type { Machine, RunSpec } from '../../src/machine.js';
 import { isRunning, openPty, realWsl, shellSpec, stdoutOf, within } from './real-wsl.js';
+import { NO_ORPHANS, noRecords } from '../health-process-io.js';
 
 const WAIT_MS = 30_000;
 const CLOCK_MS = 10_000; // what a start may be off by: the pty's own launch and the two clocks
@@ -18,6 +19,7 @@ const BETWEEN_MS = 4_000; // past the 3 s a table serves
 const TABLE_IDLE_MS = 10_000;
 
 const distrosOf = (t: TestContext, machine: Machine, ptyId = 'wsl979none'): Distros => createDistros({
+  records: noRecords(),
   machines: () => [machine], options: () => ({ linuxStallLimit: 10 }), cores: () => cpus().length, log: { warn: (line) => t.diagnostic(line) }, now: Date.now,
   owners: () => ({ ptys: [{ id: ptyId, machine: machine.id, activityId: 'a', role: 'command', isLive: true }], running: new Set(), worktrees: new Set() }),
 });
@@ -27,7 +29,7 @@ test('a distro with no helper is asked nothing and stays as it was (#979)', asyn
   const { machine } = realWsl(t);
   const distros = distrosOf(t, machine);
   await distros.sample();
-  assert.deepEqual([distros.health(), await distros.read(), machine.isConnected()], [undefined, [{ activities: [] }], false]);
+  assert.deepEqual([distros.health(), await distros.read(), machine.isConnected()], [undefined, [{ activities: [], orphans: NO_ORPHANS }], false]);
 });
 
 test('the distro\'s memory is read on both, and its pressure where the kernel has PSI, which WSL 1\'s has not (#979)', async (t) => {

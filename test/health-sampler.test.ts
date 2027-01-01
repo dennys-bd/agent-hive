@@ -11,6 +11,7 @@ import type { MachineReading, ProcessTable } from '../src/health/types.js';
 import { combConfig, fakeLog, LOCAL_STAGES } from './fakes.js';
 import { asWorker, FakeHealthWorker } from './health-fake-worker.js';
 import { tempDir } from './temp-dir.js';
+import { NO_ORPHANS, noRecords } from './health-process-io.js';
 
 const NOW = 1_800_000_000_000;
 const EVERY = 10_000;
@@ -33,7 +34,7 @@ function rig(t: TestContext): Rig {
     workers.push(fake);
     return asWorker(fake);
   };
-  const sampler = createSampler({ home: 'home', platform: 'linux', startWorker, options: () => ({ linuxStallLimit: limit.value }), owners: () => owners.now, distros: () => [], log, now: () => Date.now() });
+  const sampler = createSampler({ home: 'home', platform: 'linux', startWorker, options: () => ({ linuxStallLimit: limit.value }), owners: () => owners.now, records: noRecords(), distros: () => [], log, now: () => Date.now() });
   t.after(() => sampler.stop());
   return { sampler, workers, lines, limit, refuse, owners, tick: () => t.mock.timers.tick(EVERY) };
 }
@@ -159,7 +160,7 @@ test('the event loop\'s figures are the last window\'s: none before the first ti
   t.mock.timers.enable({ apis: ['setInterval'] });
   const calls: string[] = [];
   const loopStats = (): LoopStats => ({ take: () => { calls.push('take'); return { mean: calls.length, p99: 9 }; }, stop: () => { calls.push('stop'); } });
-  const sampler = createSampler({ home: 'home', platform: 'linux', startWorker: () => asWorker(new FakeHealthWorker()), options: () => healthOptions(undefined), owners: () => NO_OWNERS, distros: () => [], loopStats, log: fakeLog().log, now: () => NOW });
+  const sampler = createSampler({ home: 'home', platform: 'linux', startWorker: () => asWorker(new FakeHealthWorker()), options: () => healthOptions(undefined), owners: () => NO_OWNERS, records: noRecords(), distros: () => [], loopStats, log: fakeLog().log, now: () => NOW });
   sampler.start();
   assert.equal(sampler.snapshot().daemon.eventLoop, undefined);
   t.mock.timers.tick(EVERY);
@@ -173,7 +174,7 @@ test('the event loop\'s figures are the last window\'s: none before the first ti
 test('with no way to start a thread nothing starts, and the snapshot still answers (#975)', (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const { log, lines } = fakeLog();
-  const sampler = createSampler({ home: 'home', platform: 'darwin', startWorker: undefined, options: () => healthOptions(undefined), owners: () => NO_OWNERS, distros: () => [], log, now: () => NOW });
+  const sampler = createSampler({ home: 'home', platform: 'darwin', startWorker: undefined, options: () => healthOptions(undefined), owners: () => NO_OWNERS, records: noRecords(), distros: () => [], log, now: () => NOW });
   sampler.start();
   t.mock.timers.tick(EVERY);
   assert.deepEqual([sampler.snapshot().machine, lines], [{ platform: 'darwin' }, []]);
@@ -195,7 +196,7 @@ test('a saved limit is what the next sample reads the pressure against, with no 
     starts += 1;
     return asWorker(fake);
   };
-  const sampler = createSampler({ home: 'home', platform: 'linux', startWorker, options: () => healthOptions(config), owners: () => NO_OWNERS, distros: () => [], log: fakeLog().log, now: () => Date.now() });
+  const sampler = createSampler({ home: 'home', platform: 'linux', startWorker, options: () => healthOptions(config), owners: () => NO_OWNERS, records: noRecords(), distros: () => [], log: fakeLog().log, now: () => Date.now() });
   t.after(() => sampler.stop());
   sampler.start();
   fake.answer({ ...READING, stalled: 12 });
@@ -208,7 +209,7 @@ test('a saved limit is what the next sample reads the pressure against, with no 
 
 test('the sampler gets its first figures from the real thread (#975)', async (t) => {
   const { log, lines } = fakeLog();
-  const sampler = createSampler({ home: await tempDir(t, 'health-'), platform: process.platform, startWorker: startHealthWorker, options: () => healthOptions(undefined), owners: () => NO_OWNERS, distros: () => [], log, now: Date.now });
+  const sampler = createSampler({ home: await tempDir(t, 'health-'), platform: process.platform, startWorker: startHealthWorker, options: () => healthOptions(undefined), owners: () => NO_OWNERS, records: noRecords(), distros: () => [], log, now: Date.now });
   t.after(() => sampler.stop());
   sampler.start();
   const deadline = Date.now() + 9000; // under the 10 s of a second question
@@ -271,7 +272,7 @@ test('a table that failed under high pressure is asked for again at the next rea
 test('a request takes a table from the thread, and one left without an answer ends with the thread (#978)', async (t) => {
   const { sampler, workers, owners, lines } = rig(t);
   owners.now = OWNERS;
-  assert.deepEqual(await sampler.processes(), { activities: [] }, 'before the start there is no thread');
+  assert.deepEqual(await sampler.processes(), { activities: [], orphans: NO_ORPHANS }, 'before the start there is no thread');
   sampler.start();
   const first = sampler.processes();
   newest(workers).answerTable(table(NOW));
@@ -280,7 +281,7 @@ test('a request takes a table from the thread, and one left without an answer en
   t.mock.timers.tick(5000);
   const second = sampler.processes();
   await sampler.stop();
-  assert.deepEqual([await second, lines], [{ activities: [] }, []]);
+  assert.deepEqual([await second, lines], [{ activities: [], orphans: NO_ORPHANS }, []]);
 });
 
 test('the host\'s table is asked only for the host\'s ptys (#979)', async (t) => {

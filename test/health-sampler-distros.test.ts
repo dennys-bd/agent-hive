@@ -8,6 +8,7 @@ import type { Machine } from '../src/machine.js';
 import { fakeMachine } from './fake-machine.js';
 import { fakeLog } from './fakes.js';
 import { asWorker, FakeHealthWorker } from './health-fake-worker.js';
+import { NO_ORPHANS, noRecords } from './health-process-io.js';
 
 const NOW = 1_800_000_000_000;
 const EVERY = 10_000;
@@ -37,7 +38,7 @@ function rig(t: TestContext, hasThread = true): Rig {
   };
   const sampler = createSampler({
     home: 'home', platform: 'linux', startWorker: hasThread ? () => asWorker(worker) : undefined, options: () => ({ linuxStallLimit: 10 }),
-    owners: () => OWNERS, distros: () => [machine], log: fakeLog().log, now: () => Date.now(),
+    owners: () => OWNERS, records: noRecords(), distros: () => [machine], log: fakeLog().log, now: () => Date.now(),
   });
   t.after(() => sampler.stop());
   return { sampler, worker, far, tick: () => t.mock.timers.tick(EVERY) };
@@ -113,5 +114,5 @@ test('with no way to start a thread no distro is asked either (#979)', async (t)
   const { sampler, far, tick } = rig(t, false);
   sampler.start();
   tick();
-  assert.deepEqual([await sampler.processes(), sampler.snapshot().distros, far.asked], [{ activities: [] }, undefined, []]);
+  assert.deepEqual([await sampler.processes(), sampler.snapshot().distros, far.asked], [{ activities: [], orphans: NO_ORPHANS }, undefined, []]);
 });

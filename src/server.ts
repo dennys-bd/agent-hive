@@ -407,6 +407,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   const ptyRecords = createPtyRecords({ home, log, now: Date.now }); // #981
   // #975: process state like the console's channels; the options are read at each sample, so a Settings save counts at the next one
   const sampler = createSampler({
+    records: ptyRecords, // #981
     home, platform: process.platform, startWorker: deps.healthWorker, options: () => healthOptions(live?.runtime.config), log, now: Date.now,
     owners: () => (live === undefined ? NO_OWNERS : ptyOwners(live.state, (activity, ptyId) => machineFor(activity).pty.pid(ptyId))), // #978
     distros: () => [...new Set((live?.runtime.config.comb.workspaces ?? []).map(({ machine }) => machine))].filter((machine) => machine !== LOCAL_MACHINE).map((machine) => machineFor({ machine })), // #979: building one starts nothing

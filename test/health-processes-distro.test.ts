@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createProcessTables, joined, type ProcessTables } from '../src/health/processes.js';
 import type { PtyOwner } from '../src/health/pty-owners.js';
 import type { ActivityProcesses, ProcessesSnapshot, ProcessRow, ProcessTable } from '../src/health/types.js';
+import { NO_ORPHANS } from './health-process-io.js';
 
 const NOW = 1_800_000_000_000;
 const X = 'wsl:X';
@@ -15,7 +16,7 @@ function rig(ptys: PtyOwner[], first: Partial<ProcessTable>): { tables: ProcessT
   const next = { table: first };
   const clock = { now: NOW };
   const ask = async (): Promise<ProcessTable> => ({ at: clock.now, cores: 4, ram: 999, bootId: 'boot-1', rows: [], ...next.table });
-  return { tables: createProcessTables({ ask, owners: () => ({ ptys, running: new Set(), worktrees: new Set() }), platform: 'linux', machine: X, now: () => clock.now }), next, clock };
+  return { tables: createProcessTables({ ask, owners: () => ({ ptys, running: new Set(), worktrees: new Set() }), platform: 'linux', records: () => [], machine: X, now: () => clock.now }), next, clock };
 }
 const shape = ({ activities }: ProcessesSnapshot) => activities.map(({ activityId, processes }) => [activityId, processes.map(({ pid, role, isChild }) => [pid, role, isChild])]);
 
@@ -65,18 +66,18 @@ test('with no core counted yet there is no cpu, never an infinite one (#979)', a
 
 const activity = (activityId: string, pid: number): ActivityProcesses =>
   ({ activityId, ram: 10, processes: [{ pid, startedAt: 1, name: 'claude', ptyId: activityId, role: 'session', isChild: false, ram: 10 }] });
-const HOST: ProcessesSnapshot = { at: NOW, ram: 100, activities: [activity('here', 11)] };
-const distro = (name: string, at: number): ProcessesSnapshot => ({ at, ram: 20, activities: [activity(name, 11)], distros: [{ machine: `wsl:${name}`, at, bootId: `boot-${name}` }] });
+const HOST: ProcessesSnapshot = { at: NOW, ram: 100, activities: [activity('here', 11)], orphans: NO_ORPHANS };
+const distro = (name: string, at: number): ProcessesSnapshot => ({ at, ram: 20, activities: [activity(name, 11)], distros: [{ machine: `wsl:${name}`, at, bootId: `boot-${name}` }], orphans: NO_ORPHANS });
 const TABLES = [{ machine: 'wsl:X', at: 1, bootId: 'boot-X' }, { machine: 'wsl:Y', at: 2, bootId: 'boot-Y' }];
 
 test('the join adds the totals and keeps the same pid of two distros apart, each under its own activity (#979)', () => {
   assert.deepEqual(joined(HOST, [distro('X', 1), distro('Y', 2)]), {
-    at: NOW, ram: 140, activities: [activity('here', 11), activity('X', 11), activity('Y', 11)], distros: TABLES,
+    at: NOW, ram: 140, activities: [activity('here', 11), activity('X', 11), activity('Y', 11)], distros: TABLES, orphans: NO_ORPHANS,
   });
 });
 
 test('with no host table there is no total and no time, and the distros\' activities stay; a distro with none is left out (#979)', () => {
-  const unread: ProcessesSnapshot = { activities: [] };
-  assert.deepEqual(joined(unread, [distro('X', 1), distro('Y', 2)]), { activities: [activity('X', 11), activity('Y', 11)], distros: TABLES });
+  const unread: ProcessesSnapshot = { activities: [], orphans: NO_ORPHANS };
+  assert.deepEqual(joined(unread, [distro('X', 1), distro('Y', 2)]), { activities: [activity('X', 11), activity('Y', 11)], distros: TABLES, orphans: NO_ORPHANS });
   assert.deepEqual(joined(HOST, [unread]), HOST, 'and no distros at all');
 });
