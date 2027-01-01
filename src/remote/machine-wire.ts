@@ -44,9 +44,10 @@ export const FS_PARAMS: Record<FsMethod, readonly Check[]> = {
   chmod: [isString, isMode], unlink: [isString], appendFile: [isString, isData, isOptions],
 };
 export const FS_METHODS = Object.keys(FS_PARAMS) as FsMethod[];
-/** `process` (#1345) stays open for the child's life; the other four act on it through its key, the host's own, their first argument. */
-export const CALL_PARAMS: Record<'exec' | 'run' | 'watch' | 'process' | 'process.read' | 'process.write' | 'process.end' | 'process.kill', readonly Check[]> = {
-  exec: [isString, isStrings, isOptions], run: [isRun], watch: [isString, isWatch],
+/** `process` (#1345) stays open for the child's life; the other four act on it through its key, the host's own, their first argument.
+ *  `health` (#979): the ptys whose processes to list; none, and no table is read. */
+export const CALL_PARAMS: Record<'exec' | 'run' | 'watch' | 'health' | 'process' | 'process.read' | 'process.write' | 'process.end' | 'process.kill', readonly Check[]> = {
+  exec: [isString, isStrings, isOptions], run: [isRun], watch: [isString, isWatch], health: [isOptional(isStrings)],
   process: [isString, isString, isStrings, isProcess], 'process.read': [isString, isOutput], 'process.write': [isString, isBytes],
   'process.end': [isString], 'process.kill': [isString, isSignal],
 };
