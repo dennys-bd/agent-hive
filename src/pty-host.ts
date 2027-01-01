@@ -99,6 +99,7 @@ export interface PtyHost {
   kill(ptyId: string): boolean;
   killWith(ptyId: string, endTree: (pid: number | undefined) => Promise<void>): Promise<boolean>; // #971: endTree ends what the run started, then the pty is killed; rejects as endTree does, the pty killed all the same
   pid(ptyId: string): number | undefined; // #696: what a terminal's cwd and its agents are read under; undefined for an unknown or ended one
+  startedAt(ptyId: string): number | undefined; // #981: epoch ms just before its spawn; undefined as pid, and for an adopted one
   forget(ptyId: string): void; // #672: an ended run's kept scrollback goes; a live one keeps none past its exit
 }
 
@@ -116,6 +117,7 @@ interface Entry {
   grid?: TerminalSize; // #808: the pty's current grid, which a resize to the same is dropped against; a setup's pipe (adopt) has none
   hold?: { target: TerminalSize; timer: NodeJS.Timeout }; // #1216: a forced redraw's way back, pending: the pty is one row off until it runs
   killed?: true; // #644: kill() was called; under ConPTY the code cannot say so (a killed pty exits 1 or 0xC000013A, not 0)
+  startedAt?: number; // #981: a child of its pid's previous holder started before it
 }
 
 // An agent run that exited (#672): the tail its sleeping tab replays, and the code its socket closes on
@@ -190,8 +192,8 @@ function exited(h: HostMaps, ptyId: string, entry: Entry, exitCode: number): voi
 // Serves `pty` as `ptyId`'s: every chunk is kept for a late viewer and handed to the live ones. Its exit drops it, scrollback and all,
 // except what `keep` asks for (#672, #696). A spawned pty and a worktree setup's pipe (#351) go the same way. A woken terminal takes its own
 // id back from the ended map, its old ring replayed first.
-function serve(h: HostMaps, ptyId: string, pty: Pty, keep?: PtyKeep, grid?: TerminalSize): void {
-  const entry: Entry = { pty, chunks: [], size: 0, listeners: new Set(), keep, grid };
+function serve(h: HostMaps, ptyId: string, pty: Pty, keep?: PtyKeep, grid?: TerminalSize, startedAt?: number): void {
+  const entry: Entry = { pty, chunks: [], size: 0, listeners: new Set(), keep, grid, startedAt };
   h.ended.delete(ptyId);
   // the new shell's prompt below the old output (#696), with the dead program's modes turned off first (#831): in the ring, every viewer
   // gets the reset in order, and the next sleep's log keeps it
@@ -326,7 +328,8 @@ export function createPtyHost(spawnPty: SpawnPty, onError: (message: string) => 
     spawn: (ptyId, [file, ...args], cwd, env, keep, size) => {
       const grid = size ?? h.largest ?? DEFAULT_GRID;
       h.onDebug(`pty ${shortId(ptyId)} born ${grid.cols}x${grid.rows}`);
-      serve(h, ptyId, spawnPty(file, args, { cwd, env, cols: grid.cols, rows: grid.rows }), keep, grid);
+      const startedAt = Date.now();
+      serve(h, ptyId, spawnPty(file, args, { cwd, env, cols: grid.cols, rows: grid.rows }), keep, grid, startedAt);
       if (size !== undefined) grow(h, size); // only a page's grid: a fallback spawn widens nothing
     },
     adopt: (ptyId, pty) => serve(h, ptyId, pty),
@@ -339,5 +342,6 @@ export function createPtyHost(spawnPty: SpawnPty, onError: (message: string) => 
     kill: (ptyId) => kill(h, ptyId),
     killWith: (ptyId, endTree) => killWith(h, ptyId, endTree),
     pid: (ptyId) => h.entries.get(ptyId)?.pty.pid,
+    startedAt: (ptyId) => h.entries.get(ptyId)?.startedAt,
   };
 }

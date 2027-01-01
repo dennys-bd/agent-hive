@@ -36,6 +36,17 @@ test('spawn runs the argv in the worktree with the env at 200x50; subscribe repl
   assert.deepEqual(late, ['one two threefour'], 'a tab opened late still sees the history');
 });
 
+test('startedAt is the time just before the spawn, and goes with the pty; an adopted one has none (#981)', () => {
+  const before = Date.now();
+  const { host, pty } = hosted();
+  const at = host.startedAt('W1') ?? assert.fail('no start');
+  assert.ok(at >= before && at <= Date.now());
+  pty.exit();
+  assert.deepEqual([host.startedAt('W1'), host.startedAt('nope')], [undefined, undefined]);
+  host.adopt('S1', fakePtys().spawnPty('sh', [], { cwd: WORKTREE, env: ENV, cols: 1, rows: 1 }));
+  assert.equal(host.startedAt('S1'), undefined);
+});
+
 test('the scrollback keeps only the last PTY_SCROLLBACK_BYTES of output (#251)', () => {
   const { host, pty } = hosted();
   pty.emit('old');
