@@ -123,7 +123,7 @@ test('draftFrom fills every field as strings from a github config, and defaults 
     flows: [{ name: 'main' }], stages: [], transitions: [], language: 'en', branch: '', baseBranch: '', budgetHour: '', budgetDay: '', rules: [], auth: 'cli', onClose: 'menuBar',
     deleteActivity: DELETE_ACTIVITY_DEFAULTS, cleanExperiment: CLEAN_EXPERIMENT_DEFAULTS, shutdownIdleMinutes: String(SHUTDOWN_IDLE_DEFAULT), approvalMinutes: String(APPROVAL_MINUTES_DEFAULT), rateLimitWaitMinutes: String(RATE_LIMIT_WAIT_DEFAULT), showGithubQuota: false, closeSessionTab: 'keep', closeStageTab: 'keep', closeSessionTabNotice: true, closeStageTabNotice: true, sleepNotice: true, sleepAutoNotice: true, sleepIdleNotice: true, sleepAllNotice: true, closeTerminalTab: 'sleep', closeTerminalTabNotice: true, theme: 'system', terminalFont: '', trustedDomains: [], gitlabHosts: [], consoleLines: String(CONSOLE_LINES_DEFAULT), logLevel: 'info', shortcuts: {},
     defaultAgent: 'claude', // DEFAULT_AGENT on a first run (#516)
-    agentArgs: { claude: '', codex: '', copilot: '' }, agentModels: { claude: '', codex: '', copilot: '' }, agentEnabled: { claude: true, codex: true, copilot: false }, agentTiers: { claude: { cheap: '', strong: '' }, codex: { cheap: '', strong: '' }, copilot: { cheap: '', strong: '' } }, claudePlanSidebar: false, keepDeletedOut: true, // no saved list (#924)
+    agentArgs: { claude: '', codex: '', copilot: '' }, agentModels: { claude: '', codex: '', copilot: '' }, agentEnabled: { claude: true, codex: true, copilot: false }, agentTiers: { claude: { cheap: '', strong: '' }, codex: { cheap: '', strong: '' }, copilot: { cheap: '', strong: '' } }, claudePlanSidebar: false, keepDeletedOut: true, linuxStallLimit: '10', // no saved list (#924)
     fileIcons: { set: 'material', scope: 'all', muted: true }, // FILE_ICONS_DEFAULTS on a new form (#754)
     sidebarsPerView: { left: false, right: false, rightTab: true }, notifications: { waiting: true, approval: true, pr: true, failed: true }, checkUpdates: true, // SIDEBARS_PER_VIEW_DEFAULTS on a new form (#821)
     signals: SIGNALS_DEFAULTS, // today's table on a new form (#727)
@@ -177,6 +177,10 @@ test('validateSettings answers the tab and message of the first problem, in the 
     assert.deepEqual(validateSettings({ ...valid, consoleLines: lines }), { section: 'app', message: t('settings.error.consoleLines') }, `console lines ${JSON.stringify(lines)} (#353)`);
   }
   assert.equal(validateSettings({ ...valid, consoleLines: ' 100 ' }), undefined, 'trimmed, the lower bound included');
+  for (const limit of ['', '0', '101', '7.5', 'abc']) {
+    assert.deepEqual(validateSettings({ ...valid, linuxStallLimit: limit }), { section: 'app', message: t('settings.error.linuxStallLimit') }, `Linux limit ${JSON.stringify(limit)} (#976)`);
+  }
+  for (const limit of [' 1 ', '100']) assert.equal(validateSettings({ ...valid, linuxStallLimit: limit }), undefined, `both bounds, trimmed: ${JSON.stringify(limit)}`);
 });
 
 test('toSettingsBody emits only filled keys, keeps stage and rule order, and reads each source from its row', () => {
@@ -220,6 +224,7 @@ test('toSettingsBody emits only filled keys, keeps stage and rule order, and rea
     gitlabHosts: ['git.example.com'],
     shortcuts: { toggleRight: 'CmdOrCtrl+Shift+Y', clear: null },
     consoleLines: 20000,
+    linuxStallLimit: 25, // the saved value, through the draft and back as a number (#976)
     logLevel: 'info',
     cleanExperiment: CLEAN_EXPERIMENT_DEFAULTS,
     accounts: {}, // always sent (#964): CONFIG selects nothing
