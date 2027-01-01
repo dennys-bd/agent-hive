@@ -59,6 +59,12 @@ const serveWatch: Serve = (machine, [path, options], ctx) => new Promise((resolv
   }, { once: true });
 });
 
+// #979: a distro's helper has it, and no other machine
+const serveHealth: Serve = async (machine, [ptyIds], ctx) => {
+  if (machine.health === undefined) throw new RemoteError('not_supported', 'the machine answers no health');
+  return machine.health(ptyIds as string[] | undefined, { signal: ctx.signal });
+};
+
 const MAX_ECHOED_METHOD = 200; // protocol.ts' cut of a peer's method name in an answer
 
 // a Map, so a method named after an Object.prototype member (toString) serves nothing
@@ -67,6 +73,7 @@ const SERVED = new Map<string, Served>([
   ['exec', { checks: CALL_PARAMS.exec, serve: serveExec }],
   ['run', { checks: CALL_PARAMS.run, serve: serveRun }],
   ['watch', { checks: CALL_PARAMS.watch, serve: serveWatch }],
+  ['health', { checks: CALL_PARAMS.health, serve: serveHealth }],
 ]);
 
 /** endTree (#1345): what ends a process when its link or its caller is gone; absent, SIGKILL to the process alone. */

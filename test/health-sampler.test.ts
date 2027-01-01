@@ -33,7 +33,7 @@ function rig(t: TestContext): Rig {
     workers.push(fake);
     return asWorker(fake);
   };
-  const sampler = createSampler({ home: 'home', platform: 'linux', startWorker, options: () => ({ linuxStallLimit: limit.value }), owners: () => owners.now, log, now: () => Date.now() });
+  const sampler = createSampler({ home: 'home', platform: 'linux', startWorker, options: () => ({ linuxStallLimit: limit.value }), owners: () => owners.now, distros: () => [], log, now: () => Date.now() });
   t.after(() => sampler.stop());
   return { sampler, workers, lines, limit, refuse, owners, tick: () => t.mock.timers.tick(EVERY) };
 }
@@ -159,7 +159,7 @@ test('the event loop\'s figures are the last window\'s: none before the first ti
   t.mock.timers.enable({ apis: ['setInterval'] });
   const calls: string[] = [];
   const loopStats = (): LoopStats => ({ take: () => { calls.push('take'); return { mean: calls.length, p99: 9 }; }, stop: () => { calls.push('stop'); } });
-  const sampler = createSampler({ home: 'home', platform: 'linux', startWorker: () => asWorker(new FakeHealthWorker()), options: () => healthOptions(undefined), owners: () => NO_OWNERS, loopStats, log: fakeLog().log, now: () => NOW });
+  const sampler = createSampler({ home: 'home', platform: 'linux', startWorker: () => asWorker(new FakeHealthWorker()), options: () => healthOptions(undefined), owners: () => NO_OWNERS, distros: () => [], loopStats, log: fakeLog().log, now: () => NOW });
   sampler.start();
   assert.equal(sampler.snapshot().daemon.eventLoop, undefined);
   t.mock.timers.tick(EVERY);
@@ -173,7 +173,7 @@ test('the event loop\'s figures are the last window\'s: none before the first ti
 test('with no way to start a thread nothing starts, and the snapshot still answers (#975)', (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const { log, lines } = fakeLog();
-  const sampler = createSampler({ home: 'home', platform: 'darwin', startWorker: undefined, options: () => healthOptions(undefined), owners: () => NO_OWNERS, log, now: () => NOW });
+  const sampler = createSampler({ home: 'home', platform: 'darwin', startWorker: undefined, options: () => healthOptions(undefined), owners: () => NO_OWNERS, distros: () => [], log, now: () => NOW });
   sampler.start();
   t.mock.timers.tick(EVERY);
   assert.deepEqual([sampler.snapshot().machine, lines], [{ platform: 'darwin' }, []]);
@@ -195,7 +195,7 @@ test('a saved limit is what the next sample reads the pressure against, with no 
     starts += 1;
     return asWorker(fake);
   };
-  const sampler = createSampler({ home: 'home', platform: 'linux', startWorker, options: () => healthOptions(config), owners: () => NO_OWNERS, log: fakeLog().log, now: () => Date.now() });
+  const sampler = createSampler({ home: 'home', platform: 'linux', startWorker, options: () => healthOptions(config), owners: () => NO_OWNERS, distros: () => [], log: fakeLog().log, now: () => Date.now() });
   t.after(() => sampler.stop());
   sampler.start();
   fake.answer({ ...READING, stalled: 12 });
@@ -208,7 +208,7 @@ test('a saved limit is what the next sample reads the pressure against, with no 
 
 test('the sampler gets its first figures from the real thread (#975)', async (t) => {
   const { log, lines } = fakeLog();
-  const sampler = createSampler({ home: await tempDir(t, 'health-'), platform: process.platform, startWorker: startHealthWorker, options: () => healthOptions(undefined), owners: () => NO_OWNERS, log, now: Date.now });
+  const sampler = createSampler({ home: await tempDir(t, 'health-'), platform: process.platform, startWorker: startHealthWorker, options: () => healthOptions(undefined), owners: () => NO_OWNERS, distros: () => [], log, now: Date.now });
   t.after(() => sampler.stop());
   sampler.start();
   const deadline = Date.now() + 9000; // under the 10 s of a second question
@@ -219,7 +219,7 @@ test('the sampler gets its first figures from the real thread (#975)', async (t)
 });
 
 const HIGH: MachineReading = { ...READING, stalled: 50 };
-const owner = (id: string, activityId: string): PtyOwner => ({ id, activityId, role: 'session', isLive: true });
+const owner = (id: string, activityId: string, machine = 'local'): PtyOwner => ({ id, machine, activityId, role: 'session', isLive: true });
 const OWNERS: HealthOwners = { ptys: [owner('P1', 'busy'), owner('P2', 'small'), owner('P3', 'large')], running: new Set(['busy']) };
 const table = (at: number): ProcessTable => ({
   at, cores: 4, ram: 500, rows: [['P1', 300], ['P2', 20], ['P3', 80]].map(([ptyId, ram], i) => ({ pid: i + 1, ppid: 0, startKey: 's', startedAt: 1, name: 'claude', cpuMs: 0, ram: Number(ram), ptyId: String(ptyId) })),
@@ -281,4 +281,14 @@ test('a request takes a table from the thread, and one left without an answer en
   const second = sampler.processes();
   await sampler.stop();
   assert.deepEqual([await second, lines], [{ activities: [] }, []]);
+});
+
+test('the host\'s table is asked only for the host\'s ptys (#979)', async (t) => {
+  const { sampler, workers, owners } = rig(t);
+  owners.now = { ...OWNERS, ptys: [...OWNERS.ptys, owner('D1', 'far', 'wsl:X')] };
+  sampler.start();
+  const reading = sampler.processes();
+  newest(workers).answerTable(table(NOW));
+  await reading;
+  assert.deepEqual(newest(workers).tables, [[{ id: 'P1' }, { id: 'P2' }, { id: 'P3' }]]);
 });

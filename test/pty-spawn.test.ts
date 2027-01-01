@@ -105,7 +105,7 @@ async function lane(t: TestContext, extra: Partial<PtyLaunch> = {}, agentArgs: r
 
 // The row the process table gives as the pty's own (#978). Only on a console does the shell that starts a native program wait for it, as a row too
 async function ownOf(run: Lane, role: PtyRole): Promise<ProcessEntry> {
-  const owner = { id: run.ptyId, root: run.host.pid(run.ptyId), activityId: 'a', role, isLive: true };
+  const owner = { id: run.ptyId, machine: 'local', root: run.host.pid(run.ptyId), activityId: 'a', role, isLive: true };
   const io = processIo(WAIT_MS / 4); // its PowerShell ends this long after the one table
   const { activities } = await createProcessTables({
     ask: (ptys) => readProcesses('win32', io, ptys, process.pid), owners: () => ({ ptys: [owner], running: new Set() }), platform: 'win32', now: Date.now,

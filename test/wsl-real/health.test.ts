@@ -1,0 +1,86 @@
+// A distro's health on a real kernel (#979), WSL 1 and WSL 2: what its own /proc says, through the machine's open link.
+import { test, type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomInt } from 'node:crypto';
+import { cpus } from 'node:os';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { ptyOf } from '../../src/health/attribution.js';
+import { createDistros, type Distros } from '../../src/health/distro.js';
+import { readWin32Processes } from '../../src/health/processes-win32.js';
+import { processIo } from '../../src/health/read-processes.js';
+import type { ProcessEntry } from '../../src/health/types.js';
+import type { Machine, RunSpec } from '../../src/machine.js';
+import { isRunning, openPty, realWsl, shellSpec, stdoutOf, within } from './real-wsl.js';
+
+const WAIT_MS = 30_000;
+const CLOCK_MS = 10_000; // what a start may be off by: the pty's own launch and the two clocks
+const BETWEEN_MS = 4_000; // past the 3 s a table serves
+const TABLE_IDLE_MS = 10_000;
+
+const distrosOf = (t: TestContext, machine: Machine, ptyId = 'wsl979none'): Distros => createDistros({
+  machines: () => [machine], options: () => ({ linuxStallLimit: 10 }), cores: () => cpus().length, log: { warn: (line) => t.diagnostic(line) }, now: Date.now,
+  owners: () => ({ ptys: [{ id: ptyId, machine: machine.id, activityId: 'a', role: 'command', isLive: true }], running: new Set() }),
+});
+const command = (ptyId: string, cwd: string, line: string): RunSpec => ({ ...shellSpec(ptyId, cwd, ''), run: { command: line, env: {}, endTree: true } });
+
+test('a distro with no helper is asked nothing and stays as it was (#979)', async (t) => {
+  const { machine } = realWsl(t);
+  const distros = distrosOf(t, machine);
+  await distros.sample();
+  assert.deepEqual([distros.health(), await distros.read(), machine.isConnected()], [undefined, [{ activities: [] }], false]);
+});
+
+test('the distro\'s memory is read on both, and its pressure where the kernel has PSI, which WSL 1\'s has not (#979)', async (t) => {
+  const { machine } = realWsl(t);
+  await machine.exec('true', []); // the helper is up
+  const distros = distrosOf(t, machine);
+  await distros.sample();
+  const [entry] = distros.health() ?? [];
+  const hasPsi = await machine.exec('cat', ['/proc/pressure/memory']).then(() => true, () => false);
+  assert.ok(entry?.memory !== undefined && entry.memory.used > 0 && entry.memory.used < entry.memory.total, JSON.stringify(entry));
+  assert.equal(entry.pressure !== undefined, hasPsi);
+  if (machine.wslVersion() === 1) assert.equal(hasPsi, false);
+});
+
+test('a run\'s processes come with the distro\'s pids, starts, ram and then cpu, one whose parent ended included, and without the wrapper (#979)', async (t) => {
+  const { machine, freshDir } = realWsl(t);
+  const ptyId = 'wsl979tree';
+  const marker = `sleep ${randomInt(800_000, 900_000)}`;
+  const cwd = await freshDir();
+  const before = Date.now();
+  // the subshell ends at once, so the sleep has lost its parent; the loop keeps the command's own shell on the cpu
+  await openPty(t, machine, command(ptyId, cwd, `(nohup ${marker} >/dev/null 2>&1 &); while :; do :; done`));
+  const distros = distrosOf(t, machine, ptyId);
+  let rows: ProcessEntry[] = [];
+  const read = async (): Promise<void> => { rows = (await distros.read())[0]?.activities[0]?.processes ?? []; };
+  await within(WAIT_MS, async () => {
+    await read();
+    return rows.some(({ name }) => name === 'sleep');
+  }, 'the detached sleep in the table', () => JSON.stringify(rows));
+  assert.deepEqual(rows.map(({ isChild }) => isChild), [false, true], JSON.stringify(rows));
+  const [lead, orphan] = rows;
+  assert.ok(lead !== undefined && orphan !== undefined);
+  assert.equal((await stdoutOf(machine, 'pgrep', ['-f', '--', `^${marker}`])).trim(), String(orphan.pid));
+  assert.ok((await stdoutOf(machine, 'cat', [`/proc/${lead.pid}/environ`])).includes(`HIVE_PTY_ID=${ptyId}`));
+  for (const { ram, startedAt } of rows) {
+    assert.ok(ram > 0, `ram: ${JSON.stringify(rows)}`);
+    assert.ok(startedAt > before - CLOCK_MS && startedAt < Date.now() + CLOCK_MS, `start: ${JSON.stringify({ before, rows })}`);
+  }
+  await sleep(BETWEEN_MS);
+  await read();
+  assert.ok((rows.find(({ pid }) => pid === lead.pid)?.cpu ?? 0) > 0, `cpu: ${JSON.stringify(rows)}`);
+});
+
+test('on WSL 1 no process of the distro descends from the Hive\'s in Windows\' own table, so none is counted twice (#979)', async (t) => {
+  const { machine, freshDir } = realWsl(t);
+  const cwd = await freshDir();
+  if (machine.wslVersion() !== 1) return t.skip('only WSL 1 shows a distro\'s processes to Windows');
+  const marker = `sleep ${randomInt(900_000, 999_000)}`;
+  await openPty(t, machine, command('wsl979twice', cwd, `${marker}; :`));
+  await within(WAIT_MS, () => isRunning(machine, `^${marker}`), 'the marked sleep inside the distro');
+  const raw = await readWin32Processes({ ...processIo(TABLE_IDLE_MS), msysTags: async () => '' }, new Set()); // no sh.exe of Git's among the children
+  assert.ok(raw.some(({ name }) => name === 'sleep'), 'the distro\'s sleep is in Windows\' table');
+  const ours = ptyOf(raw, [{ id: 'hive', root: process.pid }]);
+  const counted = raw.filter(({ pid, name }) => ours.has(pid) && ['init', 'sh', 'bash', 'sleep'].includes(name));
+  assert.deepEqual(counted.map(({ pid, ppid, name }) => [pid, ppid, name]), []);
+});

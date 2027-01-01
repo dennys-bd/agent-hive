@@ -11,9 +11,10 @@ function bytesOf(text: string, row: string): number | undefined {
 const usage = (total: number | undefined, free: number | undefined): Usage | undefined =>
   total === undefined || free === undefined ? undefined : { used: total - free, total };
 
-/** MemAvailable, not MemFree: the file cache a program can take back is not in use. A kernel without it gives no memory. */
-export const parseMeminfo = (text: string): { memory?: Usage; swap?: Usage } => ({
-  memory: usage(bytesOf(text, 'MemTotal'), bytesOf(text, 'MemAvailable')),
+/** MemAvailable, not MemFree: the file cache a program can take back is not in use. A kernel without it gives no memory, unless the caller lets
+ *  MemFree stand for it: WSL 1 has no MemAvailable, and its two figures are the Windows machine's (#979). */
+export const parseMeminfo = (text: string, canUseFree = false): { memory?: Usage; swap?: Usage } => ({
+  memory: usage(bytesOf(text, 'MemTotal'), bytesOf(text, 'MemAvailable') ?? (canUseFree ? bytesOf(text, 'MemFree') : undefined)),
   swap: usage(bytesOf(text, 'SwapTotal'), bytesOf(text, 'SwapFree')),
 });
 

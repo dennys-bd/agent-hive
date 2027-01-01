@@ -406,6 +406,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   const sampler = createSampler({
     home, platform: process.platform, startWorker: deps.healthWorker, options: () => healthOptions(live?.runtime.config), log, now: Date.now,
     owners: () => (live === undefined ? NO_OWNERS : ptyOwners(live.state, (activity, ptyId) => machineFor(activity).pty.pid(ptyId))), // #978
+    distros: () => [...new Set((live?.runtime.config.comb.workspaces ?? []).map(({ machine }) => machine))].filter((machine) => machine !== LOCAL_MACHINE).map((machine) => machineFor({ machine })), // #979: building one starts nothing
   });
   const keep = (fact: FactRecord): void => {
     deps.usage?.write(fact);

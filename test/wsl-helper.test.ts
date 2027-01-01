@@ -2,6 +2,7 @@ import { before, type TestContext, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
 import { chmod, copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { isBuiltin } from 'node:module';
@@ -20,7 +21,7 @@ import { createStdioDecoder, encodeStdioFrame } from '../src/remote/stdio-frames
 import { type HelperHello, helperMachine, isExecutableFile, keepPort, keptPort, RELAY_PORT_FILE } from '../src/wsl/helper-main.js';
 import { wslVersionOf } from '../src/wsl/wsl-version.js';
 import { hear, untilGone } from './hear-child.js';
-import { NO_POSIX_FAULTS, NO_POSIX_SIGNALS, NO_PROCESS_GROUP } from './posix-only.js';
+import { NO_POSIX_FAULTS, NO_POSIX_SIGNALS, NO_PROCESS_GROUP, ONLY_LINUX } from './posix-only.js';
 import { tempDir } from './temp-dir.js';
 
 test('wslVersionOf reads osrelease: 2 for WSL2 (with or without the -WSL2 suffix), 1 for WSL1, null for plain Linux and for a read that fails (#941)', () => {
@@ -177,6 +178,20 @@ test('a helper on a folder says hello, answers fs.readFile and exec, relays a ho
 
 const machineOf = (helper: Helper, hello: HelperHello): Machine =>
   createMuxMachine(helper.host, { id: 'wsl:X', pty: unavailableMachine('wsl:X', 'test').pty, info: hello.info });
+
+// Linux alone has the /proc it reads; the wsl-* lanes ask a helper inside a real distro
+test('the helper answers its system\'s memory and a pty\'s process over its link, and no token (#979)', { skip: ONLY_LINUX }, async (t) => {
+  const home = await tempDir(t, 'wsl-home-');
+  const helper = startHelper(t, [join(home, '.hive')], helperEnv(home));
+  const machine = machineOf(helper, await helper.hello);
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => undefined, 1000)'], { stdio: 'ignore', env: { ...process.env, HIVE_PTY_ID: 'health-979', PROBE_TOKEN: 'probe-secret' } });
+  t.after(() => { child.kill(); });
+  await once(child, 'spawn');
+  const reading = await machine.health?.(['health-979'], { signal: AbortSignal.timeout(10_000) });
+  assert.ok((reading?.memory?.total ?? 0) > 0, JSON.stringify(reading));
+  assert.deepEqual(reading?.table?.rows.map(({ pid, name, ptyId }) => [pid, name, ptyId]), [[child.pid, 'node', 'health-979']]);
+  assert.doesNotMatch(JSON.stringify(reading), /probe-secret/);
+});
 // A process that ignores its stdin, and a child of its own that holds none of its pipes: both pids on one line
 const FAMILY = 'const { spawn } = require("node:child_process"); const held = "setInterval(() => undefined, 1000)"; '
   + 'const kid = spawn(process.execPath, ["-e", held], { stdio: "ignore" }); console.log(process.pid + " " + kid.pid); eval(held);';

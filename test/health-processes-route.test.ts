@@ -1,8 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import type { ProcessesSnapshot } from '../src/health/types.js';
+import type { Machine } from '../src/machine.js';
 import { createServer } from '../src/server.js';
-import { fakeLog } from './fakes.js';
+import { fakeMachine, fakeWsl, wslMachines } from './fake-machine.js';
+import { fakeLog, tempHive, withToplevel } from './fakes.js';
 import { asWorker, FakeHealthWorker } from './health-fake-worker.js';
+import { send, settingsBody } from './review-server.js';
 import { hiveFetch, SECRET } from './secret-client.js';
 import { tempDir } from './temp-dir.js';
 
@@ -30,4 +34,32 @@ test('GET /health/processes waits for the thread\'s table and answers it (#978)'
   const at = Date.now();
   worker.answerTable({ at, cores: 4, ram: 500, rows: [] });
   assert.deepEqual(await (await waiting).json(), { at, ram: 500, activities: [] });
+});
+
+test('GET /health/processes asks each distro of the saved workspaces once, and names it in the answer (#979)', async (t) => {
+  const { home, repo } = await tempHive(t);
+  const worker = new FakeHealthWorker();
+  const asked: unknown[] = [];
+  const X: Machine = {
+    ...fakeWsl('X'),
+    health: async (ids) => {
+      asked.push(ids);
+      return { memory: { used: 1, total: 2 }, table: { at: 5, cores: 2, ram: 200, bootId: 'boot-1', rows: [] } };
+    },
+  };
+  const exec = withToplevel(async () => ({ stdout: '' }));
+  const server = createServer({ home, log: fakeLog().log, secret: SECRET, exec, machines: wslMachines(fakeMachine({ exec }), { X }), healthWorker: () => asWorker(worker) });
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${await server.listen(undefined)}`;
+  const body = settingsBody(repo);
+  const onX = (name: string) => ({ ...body.workspaces[0], name, path: `/home/u/${name}`, machine: 'wsl:X' });
+  const saved = await send(base, 'POST', '/settings', { ...body, workspaces: [...body.workspaces, onX('site'), onX('api')] });
+  assert.equal(saved.status, 200, await saved.text());
+  const waiting = hiveFetch(`${base}/health/processes`);
+  while (worker.tables.length === 0) await new Promise((resolve) => { setTimeout(resolve, 10); });
+  const at = Date.now();
+  worker.answerTable({ at, cores: 4, ram: 500, rows: [] });
+  const answer = (await (await waiting).json()) as ProcessesSnapshot;
+  assert.deepEqual([answer.at, answer.ram, answer.activities, answer.distros?.map(({ machine, bootId }) => [machine, bootId])], [at, 700, [], [['wsl:X', 'boot-1']]]);
+  assert.deepEqual(asked.filter((ids) => ids !== undefined), [[]], 'two workspaces on one distro are one question');
 });

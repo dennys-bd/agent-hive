@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hiveRam, ptyOf } from '../src/health/attribution.js';
+import { hiveRam, ptyOf, tableOf } from '../src/health/attribution.js';
 import type { RawProcess } from '../src/health/types.js';
 
 const row = (pid: number, ppid: number, over: Partial<RawProcess> = {}): RawProcess =>
@@ -36,4 +36,14 @@ test('a loop of parents ends, and a parent younger than its child is a reused pi
 test('the Hive\'s total is the ptys\' processes and the daemon\'s tree, each pid once (#978)', () => {
   const rows = [row(1, 0, { ram: 1000 }), row(2, 1, { ram: 100 }), row(3, 2, { ram: 10 }), row(4, 3, { ram: 5, tag: 'A' }), row(5, 1, { ram: 3, tag: 'A' }), row(6, 1, { ram: 7777 })];
   assert.equal(hiveRam(rows, ptyOf(rows, [{ id: 'A', root: 3 }]), 2), 118);
+});
+
+test('tableOf holds the rows of the ptys asked about, each field named, and the Hive\'s total (#979)', () => {
+  const rows = [row(1, 0, { ram: 1000 }), row(10, 1, { ram: 5, tag: 'A' }), row(11, 10, { ram: 3 }), row(20, 1, { ram: 50, tag: 'foreign' }), row(30, 1, { ram: 100 })];
+  const withMore = rows.map((raw) => ({ ...raw, environ: 'PROBE_TOKEN=probe-secret' }));
+  const common = { name: 'x', cpuMs: 0, ptyId: 'A' };
+  assert.deepEqual(tableOf(withMore, [{ id: 'A' }], 30, 7000, 4), {
+    at: 7000, cores: 4, ram: 108,
+    rows: [{ pid: 10, ppid: 1, startKey: 's10', startedAt: 10, ram: 5, ...common }, { pid: 11, ppid: 10, startKey: 's11', startedAt: 11, ram: 3, ...common }],
+  });
 });

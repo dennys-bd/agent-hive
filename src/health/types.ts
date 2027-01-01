@@ -35,7 +35,12 @@ export interface HealthSnapshot {
   daemon: DaemonHealth;
   history: { cpu: HealthPoint[]; memory: HealthPoint[] }; // oldest first, at most 180 each; memory in bytes used
   notRunning?: { at: number; activities: { activityId: string; ram: number }[] }; // #978: only while pressure is high; largest first
+  distros?: DistroHealth[]; // #979: each connected WSL distro; absent when none is
 }
+
+/** A connected WSL distro (#979). An absent figure was not read. On WSL 2 they are the VM's, so two distros answer the same ones: never add them
+ *  to each other, nor to the machine's, which already holds them. On WSL 1 they are the Windows machine's. */
+export interface DistroHealth { machine: string; memory?: Usage; pressure?: Pressure } // machine: 'wsl:<distro>'
 
 /** GET /health/worktrees (#982): the .hive/worktrees folders of every workspace, summed. */
 export interface WorktreesSize {
@@ -106,11 +111,15 @@ export interface ActivityProcesses {
   processes: ProcessEntry[]; // a pty's own process before its children, then by start
 }
 
+/** A distro whose table is in the answer (#979). */
+export interface DistroTable { machine: string; at: number; bootId: string } // machine: 'wsl:<distro>'
+
 /** GET /health/processes. */
 export interface ProcessesSnapshot {
-  at?: number; // epoch ms of the table; absent: none could be read
-  ram?: number; // the Hive's total resident bytes
+  at?: number; // epoch ms of the host's table; absent: it could not be read
+  ram?: number; // the Hive's total resident bytes, each distro in `distros` included; absent without the host's, since a part would read as the whole
   activities: ActivityProcesses[]; // only those with a process
+  distros?: DistroTable[]; // #979: absent when none was read
 }
 
 /** A pty to look for. root: the pid of its wrapper, when the daemon knows it. */
@@ -128,8 +137,11 @@ export interface ProcessRow {
   ptyId: string;
 }
 
-/** ram: the Hive's total, the daemon and what it started included. */
-export interface ProcessTable { at: number; cores: number; ram: number; rows: ProcessRow[] }
+/** ram: the Hive's total, the daemon and what it started included. bootId: a distro's always has it (#979); the host's has none. */
+export interface ProcessTable { at: number; cores: number; ram: number; rows: ProcessRow[]; bootId?: string }
+
+/** What a distro's helper answers (#979). stalled: PSI's some avg60, absent on WSL 1 and on a kernel without PSI. */
+export interface DistroReading { memory?: Usage; stalled?: number; table?: ProcessTable } // no table: not asked for, or not read
 
 export type HealthQuestion = { kind: 'machine' } | { kind: 'processes'; ptys: PtyRef[] };
 export type HealthAnswer = { kind: 'machine'; reading: MachineReading } | { kind: 'processes'; table?: ProcessTable }; // no table: the read failed
@@ -148,3 +160,6 @@ export interface ProcessIo {
   cores(): number;
   now(): number;
 }
+
+/** The part of it that reads Linux's /proc: all a distro's helper has (#979). */
+export type ProcIo = Pick<ProcessIo, 'listProc' | 'readProc' | 'readLink' | 'cores' | 'now'>;
