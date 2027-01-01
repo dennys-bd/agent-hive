@@ -106,11 +106,15 @@ export interface ActivityProcesses {
   processes: ProcessEntry[]; // a pty's own process before its children, then by start
 }
 
+/** A distro whose table is in the answer (#979). */
+export interface DistroTable { machine: string; at: number; bootId: string } // machine: 'wsl:<distro>'
+
 /** GET /health/processes. */
 export interface ProcessesSnapshot {
-  at?: number; // epoch ms of the table; absent: none could be read
-  ram?: number; // the Hive's total resident bytes
+  at?: number; // epoch ms of the host's table; absent: it could not be read
+  ram?: number; // the Hive's total resident bytes, each distro in `distros` included; absent without the host's, since a part would read as the whole
   activities: ActivityProcesses[]; // only those with a process
+  distros?: DistroTable[]; // #979: absent when none was read
 }
 
 /** A pty to look for. root: the pid of its wrapper, when the daemon knows it. */
