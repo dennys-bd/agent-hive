@@ -18,6 +18,7 @@ function cpuBetween(before: ProcessTable | undefined, { at, cores }: ProcessTabl
 }
 
 const LAUNCHED = /^(?:ba)?sh$/;
+const SHELLS_PASSED = 2; // past root
 
 // The earliest of the rows with no parent among them
 function firstOf(rows: readonly ProcessRow[]): ProcessRow | undefined {
@@ -25,16 +26,22 @@ function firstOf(rows: readonly ProcessRow[]): ProcessRow | undefined {
   return rows.filter(({ ppid }) => !pids.has(ppid)).reduce<ProcessRow | undefined>((first, row) => (first === undefined || row.startedAt < first.startedAt ? row : first), undefined);
 }
 
-// The pty's own process, and its rows without the Hive's wrapper. On Windows that is two: root is Git's bin\sh.exe, a launcher, and the shell it
-// starts runs the line. Only that one is passed, since the next shell is the user's; while nothing else runs, it stays
+// The pty's own process, and its rows without the Hive's wrapper. On Windows that is up to three: root is Git's bin\sh.exe, a launcher; the shell it
+// starts runs the line; and when the line starts a native program on a console, that shell's fork waits for it. Each is the child of the one before. A
+// shell of the user's own is not: what a fork execs has lost its parent. While nothing else runs, the last shell stays
 function leadOf(rows: readonly ProcessRow[], { root, isLive }: PtyOwner, platform: NodeJS.Platform): { lead?: ProcessRow; rows: readonly ProcessRow[] } {
   const inner = rows.filter(({ pid }) => pid !== root);
   if (!isLive) return { rows: inner };
-  const lead = firstOf(inner);
-  if (platform !== 'win32' || lead === undefined || lead.ppid !== root || !LAUNCHED.test(lead.name)) return { lead, rows: inner };
-  const rest = inner.filter((row) => row !== lead);
-  const next = firstOf(rest);
-  return next === undefined ? { lead, rows: inner } : { lead: next, rows: rest };
+  let [lead, shown, parent] = [firstOf(inner), inner, root];
+  for (let passed = 0; platform === 'win32' && passed < SHELLS_PASSED; passed += 1) {
+    const shell = lead;
+    if (shell === undefined || shell.ppid !== parent || !LAUNCHED.test(shell.name)) break;
+    const rest = shown.filter((row) => row !== shell);
+    const next = firstOf(rest);
+    if (next === undefined) break;
+    [lead, shown, parent] = [next, rest, shell.pid];
+  }
+  return { lead, rows: shown };
 }
 
 function entriesOf(all: readonly ProcessRow[], owner: PtyOwner, cpuOf: CpuOf, platform: NodeJS.Platform): ProcessEntry[] {

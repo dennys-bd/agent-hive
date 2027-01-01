@@ -54,6 +54,8 @@ test('on Windows the lead is past the bash that Git\'s launcher starts, and a sh
   const rows = [...wrapper, row(13, 12, 'T', { name: 'bash' }), row(14, 13, 'T')];
   assert.deepEqual(shape(await rig(ptys, rows, 'win32').tables.read()), [['a', [[13, 'terminal', false], [14, 'terminal', true]]]]);
   assert.deepEqual(shape(await rig(ptys, [...wrapper, row(12, 11, 'T', { name: 'pwsh' })], 'win32').tables.read()), [['a', [[12, 'terminal', false]]]]);
+  const waiting = [...wrapper, row(12, 11, 'T', { name: 'bash' }), row(13, 12, 'T', { name: 'claude' }), row(14, 13, 'T', { name: 'bash' })];
+  assert.deepEqual(shape(await rig(ptys, waiting, 'win32').tables.read()), [['a', [[13, 'terminal', false], [14, 'terminal', true]]]], 'a fork waits for a native program');
   assert.deepEqual(shape(await rig(ptys, wrapper, 'win32').tables.read()), [['a', [[11, 'terminal', false]]]], 'nothing else runs yet');
 });
 
