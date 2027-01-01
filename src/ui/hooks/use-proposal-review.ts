@@ -51,12 +51,13 @@ function useHeld(workspace: string | undefined) {
       drop();
     };
   }, [workspace, drop]);
-  /** Answers whether the page is still on the visit it was on at the call. */
+  const renew = (): void => { visit.current = {}; }; // another proposal: an answer about the last one is not about it
+  /** Answers whether the page is still on the visit, and the proposal, it was on at the call. */
   const stay = (): (() => boolean) => {
     const own = visit.current;
     return () => own !== undefined && visit.current === own;
   };
-  return { review: held.workspace === workspace ? held.review : NEW_REVIEW, change, read, drop, stay };
+  return { review: held.workspace === workspace ? held.review : NEW_REVIEW, change, read, drop, renew, stay };
 }
 
 type Held = ReturnType<typeof useHeld>;
@@ -92,7 +93,6 @@ async function sendDiscard(workspace: string, shown: ShownProposal, held: Held):
   const isHere = held.stay();
   // stale: there is nothing left of it to discard, and the read shows what took its place
   await discardProposal(workspace, shown.id).catch((err: unknown) => { if (codeOf(err) !== 'stale_proposal') throw err; });
-  if (isHere()) held.change((last) => ({ ...last, isRereading: true }));
   reread(held, isHere);
 }
 
@@ -118,6 +118,7 @@ export function useProposalReview(workspace: string | undefined, applied: Applie
     isBusy: applied.isApplying || review.isRereading, ticked, problem: review.problem,
     toggle: (id) => change((last) => withToggle(last, id)),
     showNext: () => {
+      held.renew();
       change(withNext);
       if (review.next === undefined) void read(); // known by the summary only
     },

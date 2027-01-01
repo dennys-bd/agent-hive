@@ -114,6 +114,28 @@ test('a new command points at the rows of its workspace and its semaphore, one r
   assert.deepEqual([line?.workspace, line?.semaphore], [app.id, draft.commandSemaphores.find((s) => s.name === 'cpu')?.id]);
 });
 
+test('a list inside a row is merged by element: what was applied to one stays beside an edit of another (#1411)', () => {
+  const line = (workspace: string, command: string) => ({ workspace, command });
+  const config = configWith({ commands: [{ ...LINT, impls: [line('app', 'npm lint'), line('api', 'old api')] }] });
+  const saved = draftFrom(info(config));
+  const [app, api] = saved.workspaces;
+  const [lint] = saved.commands;
+  const typescript = { ...emptyLanguageDraft(), server: ['app', 'api'] };
+  const scoped = { ...saved, editor: { ...saved.editor, languages: { typescript } } };
+  const edited: SettingsDraft = {
+    ...scoped, workspaces: [{ ...app, nestedRepos: [...app.nestedRepos, { id: 'mine', path: 'mine' }, { id: 'twice', path: 'lib' }] }, api],
+    commands: [{ ...lint, impls: lint.impls.map((impl) => (impl.workspace === api.id ? { ...impl, command: 'new api' } : impl)) }],
+    editor: { ...saved.editor, languages: { typescript: { ...typescript, server: ['app', 'api', 'web'] } } },
+  };
+  const next = [
+    { kind: 'command', name: 'lint', value: { command: 'pnpm lint' } }, { kind: 'nestedRepo', value: 'site' }, { kind: 'nestedRepo', value: 'lib' },
+  ].reduce(applied, configWith({ commands: [{ ...LINT, impls: [line('app', 'npm lint'), line('api', 'old api')] }], editor: { ...config.editor, languages: { typescript: { server: { workspaces: ['api'] } } } } }));
+  const { draft } = withApplied(scoped, edited, info(next));
+  assert.deepEqual(draft.commands[0].impls.map((impl) => [impl.workspace, impl.command]), [[app.id, 'pnpm lint'], [api.id, 'new api']]);
+  assert.deepEqual(draft.workspaces[0].nestedRepos.map(({ path }) => path), ['docs', 'mine', 'lib', 'site'], 'one both added is there once');
+  assert.deepEqual(draft.editor.languages.typescript?.server, ['api', 'web']);
+});
+
 test('an answer with no config changes nothing, and no other draft key is touched (#1411)', () => {
   const config = configWith();
   const saved = draftFrom(info(config));

@@ -11,18 +11,19 @@ export interface AppliedSettings {
   settle(isUnchanged: boolean): void; // its answer. isUnchanged: nothing was written, so nothing is read
 }
 
+// An apply outlives the page that sent it: one opened meanwhile drew its form from before the apply, so it waits for the same answer
+let isRunning = false;
+const pages = new Set<(isUnchanged: boolean) => void>();
+
 /** Keeps the open form over what proposals write (#1411): after an apply of its own, and on every event of the state stream, since another window
  *  may have applied. App's `info` is not read again, since a new one drops the draft. */
 export function useAppliedSettings(form: SettingsForm, change: (next: SettingsForm) => void, reloadVariables: () => Promise<void>): AppliedSettings {
-  const [isApplying, setApplying] = useState(false);
+  const [isApplying, setApplying] = useState(isRunning);
   const [isReading, setReading] = useState(false);
-  const applying = useRef(false); // the state alone would let two calls of one render through
-  const isOpen = useRef(false);
   const giveUp = useRef<(() => void) | undefined>(undefined);
   const latest = useRef({ form, change });
   latest.current = { form, change };
   const read = useCallback((): void => {
-    if (!isOpen.current) return; // an answer that came after Settings closed: App reads the settings itself
     giveUp.current?.(); // only the latest read lands
     setReading(true);
     giveUp.current = readSettings((info) => {
@@ -34,24 +35,27 @@ export function useAppliedSettings(form: SettingsForm, change: (next: SettingsFo
     });
   }, [reloadVariables]);
   useEffect(() => {
-    isOpen.current = true;
+    const settled = (isUnchanged: boolean): void => {
+      setApplying(false);
+      if (!isUnchanged) read(); // in the same render, so the save is never free in between
+    };
+    pages.add(settled);
     const unhear = onProposalEvent(read);
     return () => {
-      isOpen.current = false;
+      pages.delete(settled);
       unhear();
       giveUp.current?.();
     };
   }, [read]);
   const begin = (): boolean => {
-    if (applying.current) return false;
-    applying.current = true;
+    if (isRunning) return false; // the state alone would let two calls of one render through
+    isRunning = true;
     setApplying(true);
     return true;
   };
   const settle = (isUnchanged: boolean): void => {
-    applying.current = false;
-    setApplying(false);
-    if (!isUnchanged) read(); // in the same render, so the save is never free in between
+    isRunning = false;
+    for (const settled of pages) settled(isUnchanged); // none with Settings closed: App reads the settings itself
   };
   return { isWaiting: isApplying || isReading, isApplying, begin, settle };
 }

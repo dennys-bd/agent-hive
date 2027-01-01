@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { ProposalBar } from '@/components/settings/ProposalBar';
+import { Settings } from '@/components/settings/Settings';
 import { setLanguage, t } from '@/i18n';
 import { resetProposals } from '@/lib/proposals';
 import { toast } from '@/lib/toast';
@@ -117,6 +118,36 @@ test('an answer that comes after the page was left is a toast when it failed, an
   await act(async () => { second.send(OK); });
   expect(toast.error).toHaveBeenCalledTimes(1);
   expect(toast.success).not.toHaveBeenCalled();
+});
+
+test('the answer of an apply never lands on the proposal that took its place (#1411)', async () => {
+  const user = userEvent.setup();
+  const sent = later();
+  const { put } = await openPage(shownOf([SETUP]), { [APPLY]: sent.reply });
+  await user.click(button('apply 1 item'));
+  await put(shownOf([{ ...TEST, id: 'setup' }], { id: 'p2', at: '2027-01-01T11:00:00.000Z' })); // ids count from one in every proposal
+  await user.click(await screen.findByRole('button', { name: 'see the new one' }));
+  await act(async () => { sent.send(refusal('item_refused', { item: 'setup' })); });
+  await waitFor(() => expect(toast.error).toHaveBeenCalledExactlyOnceWith('nothing was applied: worktree setup was refused · untick the item or ask for a fix in the session'));
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(button('apply 1 item')).toBeEnabled();
+});
+
+test('Settings closed and opened again during an apply still waits for it, then takes what it wrote (#1411)', async () => {
+  const user = userEvent.setup();
+  const sent = later();
+  const read = later();
+  const { asked, unmount } = await openPage(shownOf([SETUP, OLD]), { [APPLY]: sent.reply, 'GET /settings': read.reply });
+  await user.click(button('apply 1 item'));
+  unmount();
+  render(<Settings info={INFO} onSaved={vi.fn()} />);
+  await user.type(nameField(), '2');
+  expect(save()).toBeDisabled();
+  await act(async () => { sent.send(OK); });
+  await waitFor(() => expect(asked).toContain('GET /settings'));
+  expect(save()).toBeDisabled();
+  await act(async () => { read.send({ body: INFO }); });
+  await waitFor(() => expect(save()).toBeEnabled());
 });
 
 test('a save after an apply waits for the applied values and sends them (#1411)', async () => {
