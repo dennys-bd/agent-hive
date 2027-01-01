@@ -191,8 +191,8 @@ test('a captured session\'s exit frees what its run holds, as the terminal\'s ow
   await waitFor(() => server.getState()?.semaphores.memory?.runs.length === 0);
 });
 
-// hive.ts starts the server with its saved config and State, skipping configure(): the semaphores are created there too
-test('a Hive started with its config and State has its semaphores from the first request (#798)', async (t) => {
+// hive.ts starts the server with its saved config and State, skipping configure(): boot() creates the semaphores on both paths (#1429)
+test('a Hive started with its config and State has its semaphores once booted (#798, #1429)', async (t) => {
   const { home, repo } = await tempHive(t);
   const { factory } = fakeSourceFactory();
   const config = parseConfig(combConfig({ sources: [GITHUB_ENTRY], path: repo, commands: [TEST_COMMAND], commandSemaphores: [MEMORY] }));
@@ -200,6 +200,8 @@ test('a Hive started with its config and State has its semaphores from the first
   const server = createServer({ secret: SECRET, home, sourceFactory: factory, launchPty: spawn, exec: withToplevel(async () => ({ stdout: '' })), runtime: { config, sources: createSources(config, factory) }, state: { ...initialState(0), workspaces: [WORKSPACE] } });
   await server.listen(0);
   t.after(() => server.close());
+  assert.deepEqual(server.getState()?.semaphores, {}, 'none before the boot event: theirs would be reduced ahead of it');
+  await server.boot(initialState(0));
   await waitFor(() => isDeepStrictEqual(server.getState()?.semaphores, { memory: { runs: [], line: [] } }));
 });
 

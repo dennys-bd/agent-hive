@@ -1,10 +1,10 @@
 // Every load-time migration a hive.config.json may need: #511 (each workspace's run commands and its setup timeout in minutes), #513 (the
-// menuBar / stopOnClose pair), #515 (a stage's single onStart / onFinish action per source), #516 (the default agent), #924 (claudeArgs into agentArgs), #927 (agentArgs.codex), #873 (each agent record's copilot), #482 (each agent's default model and switch), #1129 (the tier table), #754 (the files tree's icons), #846 (where new tasks are created), #134 (comb.transitions from the stage list), #727 (retired keys) #564 (a flat comb as one main flow), #1173 (the global variables) and #1261 (the plan sidebar switch). readConfig reads a file through here, in memory only: the next save writes today's shape. Pure and
+// menuBar / stopOnClose pair), #515 (a stage's single onStart / onFinish action per source), #516 (the default agent), #924 (claudeArgs into agentArgs), #927 (agentArgs.codex), #873 (each agent record's copilot), #482 (each agent's default model and switch), #1129 (the tier table), #754 (the files tree's icons), #846 (where new tasks are created), #134 (comb.transitions from the stage list), #727 (retired keys) #564 (a flat comb as one main flow), #1173 (the global variables), #1261 (the plan sidebar switch) and #976 (the Linux pressure limit). readConfig reads a file through here, in memory only: the next save writes today's shape. Pure and
 // idempotent; malformed entries pass through untouched, so parseConfig still names their fault.
 
 import { MAIN_FLOW } from './flows.js';
 import { agentPrompt, hasFixedVerdicts } from './stage-agent.js';
-import { AGENT_IDS, END, FILE_ICONS_DEFAULTS, type SourceAction, type Stage, type Transition } from './types.js';
+import { AGENT_IDS, END, FILE_ICONS_DEFAULTS, LINUX_STALL_LIMIT_DEFAULT, type SourceAction, type Stage, type Transition } from './types.js';
 
 type Entry = Record<string, unknown>;
 
@@ -159,6 +159,9 @@ export const migrateClaudePlanSidebar = (raw: unknown): unknown => (isRecord(raw
 /** #1392: a file from before the key gets true, the default. A present key, a wrong one included, comes back as the same reference for the parser. */
 export const migrateKeepDeletedOut = (raw: unknown): unknown => (isRecord(raw) && raw.keepDeletedOut === undefined ? { ...raw, keepDeletedOut: true } : raw);
 
+/** #976: a file from before the key gets the default. A present key, a wrong one included, comes back as the same reference for the parser. */
+export const migrateLinuxStallLimit = (raw: unknown): unknown => (isRecord(raw) && raw.linuxStallLimit === undefined ? { ...raw, linuxStallLimit: LINUX_STALL_LIMIT_DEFAULT } : raw);
+
 /** #1262: a workspace from before the key gets false: nothing is published until the user turns the copy on. */
 export function migrateCopyDocuments(raw: unknown): unknown {
   if (!isRecord(raw) || !isRecord(raw.comb) || !Array.isArray(raw.comb.workspaces)) return raw;
@@ -257,4 +260,4 @@ export function migrateOnApprove(raw: unknown): unknown {
 }
 
 /** Every load-time migration, oldest first: readConfig's one entry point. */
-export const migrateConfig = (raw: unknown): unknown => migrateKeepDeletedOut(migrateWorkspaceValues(migrateCopyDocuments(migrateClaudePlanSidebar(migrateOnApprove(migrateVariableDefinitions(migrateGlobalVariables(migrateFlows(migrateAgentTiers(migrateCopilot(migrateAgentDefaults(migrateCreateIn(migrateRetiredKeys(migrateTransitions(migrateFileIcons(migrateCodexArgs(migrateAgentArgs(migrateDefaultAgent(migrateStageActions(migrateOnClose(migrateWorkspaces(raw)))))))))))))))))))));
+export const migrateConfig = (raw: unknown): unknown => migrateLinuxStallLimit(migrateKeepDeletedOut(migrateWorkspaceValues(migrateCopyDocuments(migrateClaudePlanSidebar(migrateOnApprove(migrateVariableDefinitions(migrateGlobalVariables(migrateFlows(migrateAgentTiers(migrateCopilot(migrateAgentDefaults(migrateCreateIn(migrateRetiredKeys(migrateTransitions(migrateFileIcons(migrateCodexArgs(migrateAgentArgs(migrateDefaultAgent(migrateStageActions(migrateOnClose(migrateWorkspaces(raw))))))))))))))))))))));

@@ -2,6 +2,7 @@ import { BoxesIcon, FlaskConicalIcon, KeyboardIcon, LayersIcon, type LucideIcon,
 import type { ReactNode } from 'react';
 import { useRunHive } from '@/components/benchmark/run-mode/run-hive';
 import type { CenterMode } from '@/hooks/use-activity';
+import { useHealth } from '@/hooks/use-health';
 import { type MessageKey, t } from '@/i18n';
 import { type PanelId, VIEW_SHORTCUTS } from '@/lib/dock-layout';
 import { openReport } from '@/lib/report-store';
@@ -38,21 +39,22 @@ const ACTIVE = 'text-foreground shadow-[inset_2px_0_0_var(--foreground)]';
 // ponytail: keys still reach the views; gate VIEW_SHORTCUTS on useRunHive if that matters.
 const OUTSIDE_RUN: ReadonlySet<PanelId> = new Set(['plugins', 'benchmark']);
 const IDLE = 'text-muted-foreground enabled:hover:text-foreground';
+const DOT = 'absolute top-2 right-2.5 size-1.5 rounded-full bg-waiting ring-2 ring-background';
 
 // Settings' ⌘, is a fixed key, not a rebindable shortcut, so binding() has no row for it: the title reads this platform's key
 const settingsKey = (): string | null => fixedKeys(fixedShortcut('settings'), isMac()).at(0) ?? null;
 
-interface RailButtonProps { Icon: LucideIcon; label: string; keys: string | null; isActive?: boolean; isDimmed?: boolean; disabled?: boolean; onClick?(): void; children?: ReactNode }
+interface RailButtonProps { Icon: LucideIcon; label: string; keys: string | null; isActive?: boolean; isDimmed?: boolean; disabled?: boolean; note?: string; onClick?(): void; children?: ReactNode }
 
 /** A control's title as the handoff writes it (#220, #221): the name, then its key as this platform reads it; the name alone when unbound. */
 export const keyTitle = (label: string, keys: string | null): string => (keys === null ? label : `${label} ${displayBinding(keys, isMac())}`);
 
-// A screen reader gets the name alone; the title carries the key
-function RailButton({ Icon, label, keys, isActive = false, isDimmed = false, disabled, onClick, children }: RailButtonProps) {
-  const title = keyTitle(label, keys);
+// A screen reader gets the name, not the key, which the title carries; a note (what a dot means) goes to both
+function RailButton({ Icon, label, keys, isActive = false, isDimmed = false, disabled, note, onClick, children }: RailButtonProps) {
+  const withNote = (text: string): string => (note === undefined ? text : `${text} · ${note}`);
   return (
     <button
-      type="button" aria-label={label} title={title} aria-current={isActive ? 'page' : undefined} disabled={disabled} onClick={onClick}
+      type="button" aria-label={withNote(label)} title={withNote(keyTitle(label, keys))} aria-current={isActive ? 'page' : undefined} disabled={disabled} onClick={onClick}
       className={`${CELL} ${isActive ? ACTIVE : IDLE} ${isDimmed ? 'opacity-35' : 'disabled:opacity-50'}`}
     >
       <Icon aria-hidden="true" className="size-[18px]" />
@@ -62,17 +64,20 @@ function RailButton({ Icon, label, keys, isActive = false, isDimmed = false, dis
 }
 
 /** The window's view rail (#220): the views, then report a problem, the shortcut map and Settings at the bottom. One dot on activities
- * while any session needs the user, whatever its status: the home lists which. */
+ * while any session needs the user, whatever its status: the home lists which. One on monitor while memory pressure is high (#983). */
 export function ViewRail({ center, onView, hasWaiting, onOpenShortcuts, onOpenSettings }: ViewRailProps) {
   const isRun = useRunHive() !== undefined;
+  const isPressureHigh = useHealth()?.machine.pressure === 'high';
   return (
     <nav aria-label={t('rail.label')} style={{ width: RAIL_WIDTH }} className="flex shrink-0 flex-col gap-1 border-r border-border py-1.5">
       {VIEW_SHORTCUTS.map(([panel, id]) => {
         const { Icon, label } = VIEW[panel as CenterMode];
         const isOutside = isRun && OUTSIDE_RUN.has(panel);
+        const hasPressureDot = panel === 'monitor' && isPressureHigh;
         return (
-          <RailButton key={panel} Icon={Icon} label={t(label)} keys={binding(id)} isActive={center === panel} disabled={isOutside} isDimmed={isOutside} onClick={() => onView(panel)}>
-            {panel === 'activities' && hasWaiting && <span data-waiting-dot="" aria-hidden="true" className="absolute top-2 right-2.5 size-1.5 rounded-full bg-waiting ring-2 ring-background" />}
+          <RailButton key={panel} note={hasPressureDot ? t('rail.memoryPressure') : undefined} Icon={Icon} label={t(label)} keys={binding(id)} isActive={center === panel} disabled={isOutside} isDimmed={isOutside} onClick={() => onView(panel)}>
+            {panel === 'activities' && hasWaiting && <span data-waiting-dot="" aria-hidden="true" className={DOT} />}
+            {hasPressureDot && <span data-health-dot="" aria-hidden="true" className={DOT} />}
           </RailButton>
         );
       })}

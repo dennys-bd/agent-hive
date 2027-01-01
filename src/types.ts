@@ -815,8 +815,8 @@ export interface Task {
   boardColumn: string; // where the Hive last saw or left it on the source; the poll compares against it
   outOfListing?: OutOfListing; // #568: started, and the source's last listing did not bring it; the reason item() last answered. 'gone' never clears (#879)
   enteredAt?: string; // ISO, when the task entered its current stage: what `after` counts from. Stamped by the next poll when absent (upgrade)
-  leaving?: true; // an archive / remove / delete is in flight on the source (#286): out of the fill, left unmarked by the poll, answered by closeTask or sourceActionFailed; never survives a boot
-  ending?: string; // #1393: the task reached the end and has not left: the transitionKey it came through, '' for finish outside the flow. Survives a boot; a move, leave-flow or a new run drops it
+  leaving?: true; // the task's end is in flight, its deletion included (#1429), or an archive / remove / delete is, on the source (#286): out of the fill, left unmarked by the poll, answered by closeTask, sourceActionFailed or deleteActivityFailed. A boot runs the end again when `ending` is there, else it is an error
+  ending?: string; // #1393: the task reached the end and has not left: the transitionKey it came through, '' for finish outside the flow. With leaving the end is in flight, without it the end failed (#1429). Survives a boot; a move, leave-flow or a new run drops it
   pinned?: true; // moved by hand: holds the position it occupies in its stage across polls. Dropped by resetOrder and by a stage change (#123)
   created?: true; // created in the Hive (#132, #573: was local): never written to a source; leaves only through remove
   placedByHand?: true; // #670: a move-to, a leave-flow or a transition set it; the task properties never place it again
@@ -1915,6 +1915,7 @@ export interface Config {
   gitlabHosts: string[]; // required, no default (#1044): the self-hosted GitLab hosts beside gitlab.com, matched exactly by repo-host.ts. Trimmed, lowercased, no duplicates, never gitlab.com or github.com
   shortcuts: Shortcuts; // required, no default (#449): only the user's changes to the keyboard shortcuts; {} = every default
   consoleLines: number; // required, no default (#353): the most lines a console channel keeps, summed over its runs; integer CONSOLE_LINES_MIN..CONSOLE_LINES_MAX
+  linuxStallLimit: number; // #976: the percentage of the last 60 s stalled on memory from which Linux's pressure is high; required, integer LINUX_STALL_LIMIT_MIN..LINUX_STALL_LIMIT_MAX; a file from before the key is migrated to the default
   /** Branch a new worker's worktree starts from (as origin/<branch>); absent = the remote's default (origin/HEAD), else main. */
   baseBranch?: string;
   agentArgs: Record<AgentId, string[]>; // #924: each agent's own arguments, after the Hive's flags and before the model and the session; required, every agent
@@ -2046,6 +2047,12 @@ export const APPROVAL_HOLD_MAX_MIN = 120;
 export const CONSOLE_LINES_DEFAULT = 5000;
 export const CONSOLE_LINES_MIN = 100;
 export const CONSOLE_LINES_MAX = 100_000;
+
+/** The percent of the last 60 s stalled on memory that makes Linux's pressure high (#975, #976): a first guess, to tune with real use. Here, not
+ * in health/, so the page can load it; the bounds are the parser's and the form's. */
+export const LINUX_STALL_LIMIT_DEFAULT = 10;
+export const LINUX_STALL_LIMIT_MIN = 1;
+export const LINUX_STALL_LIMIT_MAX = 100;
 
 export interface HookPayload {
   hook_event_name: string;
@@ -2456,6 +2463,8 @@ export interface SettingsBody {
   claudePlanSidebar?: boolean;
   /** #1392: same rules as agentEnabled; a first setup without it gets true. */
   keepDeletedOut?: boolean;
+  /** #976: same rules as agentEnabled; a first setup without it gets LINUX_STALL_LIMIT_DEFAULT. */
+  linuxStallLimit?: number;
   /** Same rules as onClose (#754). */
   fileIcons?: FileIcons;
   /** Same rules as onClose (#821). */

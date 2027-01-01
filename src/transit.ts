@@ -3,7 +3,7 @@ import { liveDefaultAgent, stageAgentIn, stageModelFor } from './agents.js';
 import { deletedAtEnd, endActions } from './end.js';
 import { withoutControls } from './pty-paste.js';
 import { forgetSession } from './record-kit.js';
-import { ensureActivity, type Reduced, settleEntries, sourceWrites, stoppedWork, withTask } from './reducer-kit.js';
+import { ensureActivity, hasColumn, none, type Reduced, settleEntries, sourceWrites, stoppedWork, withError, withoutLeaving, withTask } from './reducer-kit.js';
 import { renderPrompt, verdictsLine } from './spawn.js';
 import { stageSession } from './task-runs.js';
 import { forgetTerminals } from './terminal-runs.js';
@@ -192,7 +192,8 @@ export function atEnd(state: State, task: Task, key: string): Advanced {
 }
 
 // #1393: the end's deletion comes before its source writes, so a refusal by git writes nothing. The task waits in its stage, stopped so no
-// fill takes it; activityDeleted goes on with atEnd. A free session still open would lose its folder under it: the task stops instead
+// fill takes it; activityDeleted goes on with atEnd. A free session still open would lose its folder under it: the task stops instead. #1429:
+// leaving from here on, so a boot tells an end in flight from one that failed, which has ending alone
 function deletion(state: State, task: Task, live: Activity, key: string): Advanced {
   const ending: Task = { ...task, ending: key };
   if (workersOf(state, task).some((w) => w.freeSession && w.runId !== undefined)) {
@@ -203,7 +204,42 @@ function deletion(state: State, task: Task, live: Activity, key: string): Advanc
   const closed = forgetTerminals(state, state.terminals.filter((t) => t.activityId === live.id), () => slug); // #573: never git under one
   const { error: _error, ...clean } = activityOf(closed.state, taskId(task)) ?? live;
   const marked: Activity = { ...stoppedWork(clean), deleting: true };
-  return held(withActivity(closed.state, marked), ending, [...closed.effects, { type: 'deleteActivity', activity: marked, task: ending, scope: state.deleteActivity }]);
+  const leaving: Task = { ...ending, leaving: true };
+  return held(withActivity(closed.state, marked), leaving, [...closed.effects, { type: 'deleteActivity', activity: marked, task: leaving, scope: state.deleteActivity }]);
+}
+
+// The end from its first step (#1393): the activity first, when Settings has one deleted, then the source actions. One way in for a transition
+// and for a boot (#1429), so the order is the same after a restart
+function reachEnd(state: State, task: Task, key: string): Advanced {
+  const live = deletedAtEnd(task, state);
+  return live === undefined ? atEnd(state, task, key) : deletion(state, task, live, key);
+}
+
+// A leaving write in flight when the Hive died never answers (#286): the task carries this until the user starts it again or closes it
+const LEAVING_LOST = 'a ação na source não terminou';
+
+// #1429: sourceWrites moved boardColumn as it emitted the write, so the list run again skips a move the source may never have got. While the
+// write's mark is there no poll has shown it: written once more. Read as the file held it, so its column is checked
+function lostMove(task: Task, effects: readonly Effect[]): Effect[] {
+  const column: unknown = task.columnWrite?.column;
+  if (typeof column !== 'string' || !hasColumn(task) || effects.some((e) => e.type === 'setColumn')) return [];
+  return [{ type: 'setColumn', itemId: taskId(task), column }];
+}
+
+function resumed(state: State, task: Task): Reduced {
+  if (task.ending === undefined) return none(withError(state, task, LEAVING_LOST)); // no end to run: a leaving action between two stages
+  const { state: next, effects } = reachEnd(state, task, task.ending);
+  const isDeleting = effects.some((e) => e.type === 'deleteActivity'); // its moves come with activityDeleted, none was written yet
+  return { state: next, effects: isDeleting ? effects : [...lostMove(task, effects), ...effects] };
+}
+
+/** The tasks that were leaving when the Hive died (#1429), on the booted state: an end in flight runs again from its first step, every step
+ * being safe to repeat, and any other leaving action, which never answers, is an error. */
+export function resumeEnds(state: State, interrupted: readonly Task[]): Reduced {
+  return interrupted.reduce<Reduced>((acc, task) => {
+    const next = resumed(acc.state, withoutLeaving(task));
+    return { state: next.state, effects: [...acc.effects, ...next.effects] };
+  }, none(state));
 }
 
 // A transition past its count (#915: take's and a retry's): its sources written in order, as onFinish was (#286, #515), a leaving action
@@ -213,9 +249,7 @@ function pass(state: State, task: Task, transition: Transition, end: EndOf | und
   const { ending: _ending, ...fresh } = task; // #1393: this passage replaces an end that failed
   if (transition.to === END) {
     const key = transitionKey(transition);
-    const marked = routed(state, fresh, transition, tries);
-    const live = deletedAtEnd(fresh, marked);
-    return { ...(live === undefined ? atEnd(marked, fresh, key) : deletion(marked, fresh, live, key)), transition };
+    return { ...reachEnd(routed(state, fresh, transition, tries), fresh, key), transition };
   }
   const { task: written, effects } = sourceWrites(fresh, onSource(transition.sources, sourceOf(fresh)));
   const marked = routed(state, written, transition, tries);

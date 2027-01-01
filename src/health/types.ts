@@ -66,6 +66,8 @@ export interface MachineIo {
   freemem(): number;
   rss(): number;
   diskFree(): Promise<number>;
+  highMemory(): boolean; // Windows: whether its high-memory notification is set. Throws without the native library
+  pageFiles(): Usage[]; // Windows: one per page file, in bytes. Throws as highMemory does
 }
 
 // The process table (#978): GET /health/processes' wire types, then what the threads exchange.

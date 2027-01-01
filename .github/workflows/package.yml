@@ -32,11 +32,12 @@ on:
       - .github/workflows/package-win.yml
       - .github/workflows/package-mac.yml
       - .github/workflows/package-linux.yml
-      # the daemon the smokes boot from the package, the AppImage from a copy, and the native module it loads
+      # the daemon the smokes boot from the package, the AppImage from a copy, and the native modules it loads
       - src/run.ts
       - src/daemon.ts
       - src/daemon-appimage.ts
       - src/pty-spawn.ts
+      - src/health/native-win32.ts
       # Electron's main process: the files that import electron at run time
       - src/main.ts
       - src/detached-window.ts

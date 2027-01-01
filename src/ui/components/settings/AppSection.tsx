@@ -1,4 +1,5 @@
 import { CHILD, FIELD, FIELD_LABEL, FIELD_ROW } from '@/components/settings/field-row';
+import { HealthGroup, searchEntries as healthEntries } from '@/components/settings/HealthGroup';
 import { LogGroup, searchEntries as logEntries } from '@/components/settings/LogGroup';
 import { SettingSwitch } from '@/components/settings/SettingSwitch';
 import { SettingsGroup } from '@/components/settings/SettingsGroup';
@@ -178,6 +179,7 @@ export function AppSection({ draft, onChange, tours }: AppSectionProps) {
       <TrustedDomainsGroup hosts={draft.trustedDomains} onChange={(trustedDomains) => onChange({ trustedDomains })} />
       <SidebarsPerViewGroup value={draft.sidebarsPerView} onChange={(sidebarsPerView) => onChange({ sidebarsPerView })} />
       {tours && <ToursGroup {...tours} />}
+      <HealthGroup value={draft.linuxStallLimit} onChange={(linuxStallLimit) => onChange({ linuxStallLimit })} />
       <LogGroup value={draft.logLevel} onChange={(logLevel) => onChange({ logLevel })} />
       {tours?.telemetry && <TelemetryGroup telemetry={tours.telemetry} />}
     </div>
@@ -193,6 +195,7 @@ export function searchEntries(tours?: ToursProps): SettingEntry[] {
     settingEntry('settings.trustedDomains', 'app'),
     ...cardEntries('app', 'settings.sidebarsPerView', ['settings.sidebarsPerView.left', 'settings.sidebarsPerView.right', 'settings.sidebarsPerView.rightTab']),
     ...(tours === undefined ? [] : tourEntries(tours)),
+    ...healthEntries(),
     ...logEntries(),
     ...(tours?.telemetry === undefined ? [] : telemetryEntries(tours.telemetry)),
   ];

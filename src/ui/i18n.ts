@@ -29,6 +29,7 @@ const en = {
   'rail.plugins': 'plugins',
   'rail.benchmark': 'benchmark',
   'rail.monitor': 'monitor', // #963
+  'rail.memoryPressure': 'memory pressure is high', // #983: why monitor carries a dot
   'rail.shortcutMap': 'shortcut map',
   'rail.settings': 'settings',
   'rail.report': 'report a problem', // #736: above the shortcut map
@@ -1525,6 +1526,8 @@ const en = {
   'limits.github.none': 'no reading yet: the first GitHub source poll brings it',
   'settings.consoleLines': 'lines per channel',
   'settings.consoleLines.hint': 'in the console · 100 to 100,000; the oldest go first',
+  'settings.linuxStallLimit': 'Linux memory pressure limit (%)', // #976
+  'settings.linuxStallLimit.hint': '1 to 100 · how much of the last minute was stalled waiting for memory; from here on the pressure is high · only counts on Linux and in WSL 2 distros',
   'settings.logLevel': 'log level',
   'settings.logLevel.warn': 'writes only refusals and failures to hive.log',
   'settings.logLevel.info': 'also writes what the Hive did',
@@ -1631,6 +1634,7 @@ const en = {
   'settings.group.appearance': 'appearance',
   'settings.group.terminal': 'terminal',
   'settings.group.log': 'log',
+  'settings.group.health': 'health',
   'settings.group.window': 'window and menu bar',
   'settings.group.window.windows': 'window and notification area', 'settings.group.window.linux': 'window and system tray', // #649
   'settings.group.orphans': 'worktrees',
@@ -2178,6 +2182,7 @@ const en = {
   'settings.error.approvalMinutes': 'the approval window must be a whole number of minutes from 1 to 120',
   'settings.error.rateLimitWait': 'the plan limit wait must be a whole number of minutes from 1 to 10080',
   'settings.error.consoleLines': 'the console lines per channel must be a whole number from 100 to 100000',
+  'settings.error.linuxStallLimit': 'the Linux memory pressure limit must be a whole number from 1 to 100',
   'stage.empty': 'no tasks', // #914: an empty node's body
   'task.blockedBy': 'blocked by {ids}',
   'task.blockedVia': '{id} (via {via})', // #424: an inherited blocker and the ancestor that holds it
@@ -4771,6 +4776,7 @@ const pt: Record<MessageKey, string> = {
   'rail.plugins': 'plugins',
   'rail.benchmark': 'benchmark',
   'rail.monitor': 'monitor',
+  'rail.memoryPressure': 'memória em pressão alta',
   'rail.shortcutMap': 'mapa de atalhos',
   'rail.settings': 'configurações',
   'rail.report': 'reportar problema',
@@ -6258,6 +6264,8 @@ const pt: Record<MessageKey, string> = {
   'limits.github.none': 'nenhuma leitura ainda: a primeira leitura de uma source do GitHub traz a quota',
   'settings.consoleLines': 'linhas por canal',
   'settings.consoleLines.hint': 'no console · 100 a 100.000; as mais antigas saem primeiro',
+  'settings.linuxStallLimit': 'limite da pressão de memória no Linux (%)',
+  'settings.linuxStallLimit.hint': '1 a 100 · quanto do último minuto ficou parado à espera de memória; a partir daqui a pressão é alta · só vale no Linux e em distros WSL 2',
   'settings.logLevel': 'nível do log',
   'settings.logLevel.warn': 'grava no hive.log só recusas e falhas',
   'settings.logLevel.info': 'grava também o que o Hive fez',
@@ -6364,6 +6372,7 @@ const pt: Record<MessageKey, string> = {
   'settings.group.appearance': 'aparência',
   'settings.group.terminal': 'terminal',
   'settings.group.log': 'log',
+  'settings.group.health': 'saúde',
   'settings.group.window': 'janela e barra de menu',
   'settings.group.window.windows': 'janela e área de notificação', 'settings.group.window.linux': 'janela e bandeja do sistema',
   'settings.group.orphans': 'worktrees',
@@ -6908,6 +6917,7 @@ const pt: Record<MessageKey, string> = {
   'settings.error.approvalMinutes': 'a janela de aprovação precisa ser um número inteiro de minutos de 1 a 120',
   'settings.error.rateLimitWait': 'a espera pelo limite do plano precisa ser um número inteiro de minutos de 1 a 10080',
   'settings.error.consoleLines': 'as linhas do console por canal precisam ser um número inteiro de 100 a 100000',
+  'settings.error.linuxStallLimit': 'o limite da pressão de memória no Linux precisa ser um número inteiro de 1 a 100',
   'stage.empty': 'nenhuma tarefa',
   'task.blockedBy': 'bloqueada por {ids}',
   'task.blockedVia': '{id} (via {via})', // #424

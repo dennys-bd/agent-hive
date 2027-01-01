@@ -11,7 +11,7 @@ import type { HealthAnswer, HealthQuestion, MachineReading, ProcessRow, ProcessT
 import { posixShell } from '../src/posix-shell.js';
 import type { Exec } from '../src/types.js';
 import { listProcesses } from '../src/win-procs.js';
-import { NO_ENVIRON, ONLY_WIN32 } from './posix-only.js';
+import { NO_ENVIRON, ONLY_WIN32, ONLY_WIN32_X64 } from './posix-only.js';
 import { NO_PROCESS_LIST } from './process-list.js';
 import { gone, isAlive } from './process-probe.js';
 import { tempDir } from './temp-dir.js';
@@ -75,7 +75,7 @@ test('the real worker reads this lane\'s own machine, once per message (#975)', 
   assert.ok((first.rss ?? 0) > 0, 'rss');
   assert.ok((first.diskFree ?? 0) > 0, 'free disk');
   assert.ok(first.memory !== undefined && first.memory.used > 0 && first.memory.used < first.memory.total, `memory: ${JSON.stringify(first.memory)}`);
-  assert.equal(first.swap !== undefined, process.platform !== 'win32', 'swap: Windows has none until #977');
+  assert.ok(first.swap !== undefined && first.swap.used <= first.swap.total, `swap: ${JSON.stringify(first.swap)}`);
   assert.equal(first.stalled !== undefined, await hasPsi(), 'the stall figure, where the kernel has PSI');
   const second = await readingOf(worker);
   assert.ok((second.cpuTicks?.total ?? 0) >= (first.cpuTicks?.total ?? Number.POSITIVE_INFINITY), 'the ticks count since boot');
@@ -135,4 +135,14 @@ test('on the Windows lane the PowerShell of a terminated worker ends by its own 
   assert.ok(resident !== undefined, 'the resident PowerShell is up');
   await worker.terminate();
   assert.equal(await gone(resident.pid, 30_000), true);
+});
+
+test('on Windows the worker reads the pressure, and so does the one that replaces it (#977)', { skip: ONLY_WIN32_X64 }, async (t) => {
+  for (const which of ['first', 'second']) {
+    const worker = await startWorker(t);
+    const { pressure, swap } = await readingOf(worker);
+    assert.ok(pressure === 'normal' || pressure === 'high', `${which} worker's pressure: ${pressure}`);
+    assert.ok(swap !== undefined, `${which} worker's swap`);
+    await worker.terminate();
+  }
 });

@@ -403,6 +403,14 @@ test('parseConfig requires consoleLines, a whole number of lines from 100 to 100
   for (const bad of [undefined, 99, 100_001, 1.5, '5000', null]) assert.throws(() => parseConfig({ ...GITHUB, consoleLines: bad }), { message }, String(bad));
 });
 
+test('parseConfig requires linuxStallLimit, a whole percentage from 1 to 100, and names it otherwise (#976)', () => {
+  assert.equal(parseConfig(GITHUB).linuxStallLimit, 10, 'what combConfig writes');
+  assert.equal(parseConfig({ ...GITHUB, linuxStallLimit: 1 }).linuxStallLimit, 1);
+  assert.equal(parseConfig({ ...GITHUB, linuxStallLimit: 100 }).linuxStallLimit, 100);
+  const message = 'hive.config.json: "linuxStallLimit" must be an integer from 1 to 100';
+  for (const bad of [undefined, 0, 101, 7.5, '10', null]) assert.throws(() => parseConfig({ ...GITHUB, linuxStallLimit: bad }), { message }, String(bad));
+});
+
 test('parseConfig requires trustedDomains, an array of bare hosts, trimmed, lowercased and without duplicates; [] is every link asking (#404)', () => {
   assert.deepEqual(parseConfig(GITHUB).trustedDomains, [], 'what combConfig writes: the form default');
   assert.deepEqual(parseConfig({ ...GITHUB, trustedDomains: [' GitHub.com ', 'api.github.com', 'github.com'] }).trustedDomains, ['github.com', 'api.github.com']);

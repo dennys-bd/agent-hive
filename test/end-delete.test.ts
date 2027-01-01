@@ -28,7 +28,7 @@ test('the end deletes the activity first, its terminals before git; once git ans
   const terminal = { terminalId: 't1', activityId: activityIdOf(ID), startedAt: '2026-12-30T10:00:00.000Z' };
   const deleting = ended({ ...at(), terminals: [terminal] } as State);
   assert.deepEqual(types(deleting.effects), ['kill', 'dropTerminalFiles', 'deleteActivity'], 'no source write before git');
-  assert.deepEqual([deleting.state.tasks[0].stage, deleting.state.tasks[0].ending, deleting.state.tasks[0].leaving, live(deleting.state)?.deleting, live(deleting.state)?.stopped], ['Build', KEY, undefined, true, true]);
+  assert.deepEqual([deleting.state.tasks[0].stage, deleting.state.tasks[0].ending, deleting.state.tasks[0].leaving, live(deleting.state)?.deleting, live(deleting.state)?.stopped], ['Build', KEY, true, true, true], 'leaving from the deletion on: the end is in flight (#1429)');
   assert.deepEqual(deleting.state.terminals, []);
   const written = reduce(deleting.state, { type: 'activityDeleted', activityId: activityIdOf(ID) });
   assert.deepEqual(types(written.effects), ['sourceAction']);
@@ -61,6 +61,7 @@ test('a refused deletion keeps the task in its stage with git\'s error and the a
   const failed = reduce(ended(at()).state, { type: 'deleteActivityFailed', activityId: activityIdOf(ID), message: 'has changes' });
   assert.deepEqual([failed.state.tasks[0].stage, failed.state.tasks[0].ending, live(failed.state)?.error, live(failed.state)?.deleting, live(failed.state)?.worktree], ['Build', KEY, 'has changes', undefined, '/w']);
   assert.deepEqual(failed.effects, []);
+  assert.equal(failed.state.tasks[0].leaving, undefined, 'the end failed: no boot takes it for one in flight (#1429)');
 });
 
 test('a transition gone from the config while git ran adds nothing: the end\'s own actions still go (#1393)', () => {
@@ -72,6 +73,7 @@ test('a free session still running stops the end before any git (#1393)', () => 
   const free: Worker = { id: 'w9', status: 'working', freeSession: true, runId: 'p9', activityId: activityIdOf(ID) };
   const stopped = ended({ ...at(), workers: [free] });
   assert.deepEqual([stopped.effects, live(stopped.state)?.error, stopped.state.tasks[0].ending], [[], SESSION_RUNNING, KEY]);
+  assert.equal(stopped.state.tasks[0].leaving, undefined, 'no end is in flight (#1429)');
 });
 
 test('a local activity, a show epic and an activity with no worktree are not deleted by the end (#444, #30, #1393)', () => {
@@ -88,4 +90,16 @@ test('a move, leave-flow, a start and another transition drop an end that failed
   const on: State = { ...at(failed), ...flowed([BUILD, REVIEW], [{ from: 'Build', to: 'Review', when: 'done' }]) };
   const moved = ended(on).state.tasks[0];
   assert.deepEqual([moved.stage, moved.ending], ['Review', undefined]);
+});
+
+// The Review case is in "nothing moves the task while the end deletes"; here the save put the task in another delete-activity stage, whose
+// done exit advance would not take for a task still leaving
+test('a task a save moved into another delete-activity stage while git ran goes on from it (#1429)', () => {
+  const done: Stage = { name: 'Done', from: { board: ['Done'] }, action: 'deleteActivity' };
+  const exit: Transition = { from: 'Done', to: END, when: 'done', sources: { board: [{ type: 'archive' }] } };
+  const { state } = ended(at());
+  const on: State = { ...state, ...flowed([BUILD, done], [OUT, exit]), tasks: [enter(state.tasks[0], done)] };
+  const after = reduce(on, { type: 'activityDeleted', activityId: activityIdOf(ID) });
+  assert.deepEqual(after.effects.flatMap((e) => (e.type === 'sourceAction' ? [e.action.type] : [])), ['close', 'archive']);
+  assert.deepEqual([after.state.tasks[0].leaving, after.state.tasks[0].ending], [true, transitionKey(exit)]);
 });
