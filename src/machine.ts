@@ -6,6 +6,7 @@ import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import type { BigIntStats, CopyOptions, Dirent, MakeDirectoryOptions, Mode, RmOptions, Stats } from 'node:fs';
 import path from 'node:path';
 import type { AgentRun } from './agents/runner.js';
+import type { DistroReading } from './health/types.js';
 import type { PtyHost, PtyKeep } from './pty-host.js';
 import type { TerminalSize } from './terminal-wire.js';
 import type { Activity, AgentAvailability, AgentId, MachineId, PtyHandle, PtyHandlers } from './types.js';
@@ -185,6 +186,9 @@ export interface Machine {
   /** Waits until the machine can run something (#1314): a distro's waits for the Hive's Node on its way there, which every other call is
    *  refused for at once. Rejects as a call would. Absent on a machine with nothing to wait for. */
   whenReady?(): Promise<void>;
+  /** A distro's health (#979): with ptyIds, their processes too. Undefined when its helper is not connected; it never starts one. Absent on
+   *  every other machine. */
+  health?(ptyIds: readonly string[] | undefined, opts: { signal: AbortSignal }): Promise<DistroReading | undefined>;
 }
 
 /** The path flavour of a machine's platform (#927): a distro's disk needs / even when the Hive runs on Windows. */

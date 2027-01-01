@@ -8,6 +8,8 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { agentsOnPath } from '../agents.js';
 import { execFileInput } from '../exec-path.js';
+import { readDistro } from '../health/distro-reader.js';
+import { procIo } from '../health/proc-io.js';
 import { killTree, treeSpawnOptions } from '../kill-tree.js';
 import { type Machine, type MachineChild, type MachineInfo, type MachinePty, pathsOf } from '../machine.js';
 import { infoOf, localDisk } from '../machine-local-disk.js';
@@ -91,6 +93,7 @@ export function helperMachine(info: MachineInfo, env: NodeJS.ProcessEnv = proces
     process: (command, args, { cwd, env: added, windowsVerbatimArguments }) =>
       spawn(command, args, { cwd, env: { ...env, ...added }, windowsVerbatimArguments, ...treeSpawnOptions(process.platform) }),
     info: () => info, pty: refusingPty(),
+    health: (ptyIds) => readDistro(procIo, ptyIds, process.pid), // #979: a synchronous walk of a few ms, so the signal has nothing to stop
   };
 }
 
