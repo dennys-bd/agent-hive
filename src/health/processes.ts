@@ -67,6 +67,7 @@ function entriesOf(all: readonly ProcessRow[], owner: PtyOwner, cpuOf: CpuOf, pl
     return {
       pid: row.pid, startedAt: row.startedAt, name: row.name,
       ptyId: owner.id, role: owner.role, isChild: row !== lead, ...(cpu === undefined ? {} : { cpu }), ram: row.ram,
+      ...(row.ports === undefined ? {} : { ports: row.ports }),
     };
   };
   return rows.map(entry).sort((a, b) => Number(a.isChild) - Number(b.isChild) || a.startedAt - b.startedAt);

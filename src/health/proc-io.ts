@@ -4,7 +4,7 @@ import { cpus } from 'node:os';
 import type { ProcIo } from './types.js';
 
 // The process ended meanwhile, or is another user's
-function orGone(read: () => string): string | undefined {
+function orGone<T>(read: () => T): T | undefined {
   try {
     return read();
   } catch {
@@ -17,6 +17,7 @@ export const procIo: ProcIo = {
   listProc: () => readdirSync('/proc').filter((name) => /^\d+$/.test(name)),
   readProc: (path) => orGone(() => readFileSync(path, 'utf8')),
   readLink: (path) => orGone(() => readlinkSync(path)),
+  listFds: (pid) => orGone(() => readdirSync(`/proc/${pid}/fd`)) ?? [],
   cores: () => cpus().length,
   now: Date.now,
 };

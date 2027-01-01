@@ -295,6 +295,7 @@ test('the bundle is one file whose every import, re-export, dynamic import and r
   assert.ok(fromSpecifiers.length > 0, 'the bundle imports node: modules');
   assert.deepEqual([...fromSpecifiers, ...bareImports].filter((name) => !name.startsWith('node:')), []);
   assert.deepEqual(calls.filter((arg) => !/^["']node:/.test(arg)), []);
+  assert.doesNotMatch(text, /netstat/, 'the host\'s commands stay out of it (#980)');
 });
 
 test('the LSP mux\'s bundle is one file that imports only Node\'s own modules, and starts from a folder with no node_modules (#1348)', async (t) => {

@@ -36,6 +36,11 @@ test('the ids reach the machine and its whole answer comes back; without ids non
   assert.deepEqual(await ask(answering({})), {}, 'a distro that read nothing still answers');
 });
 
+test('a row\'s ports cross the mux, and a row with none has no key (#980)', async () => {
+  const reading = { table: { ...TABLE, rows: [{ ...ROW, ports: [1, 65_535] }, { ...ROW, pid: 11 }] } };
+  assert.deepEqual(await ask(answering(reading), ['P1']), reading);
+});
+
 test('an unknown field is dropped, at every level (#979)', async () => {
   const extra = { environ: 'probe-secret' };
   const wire = { ...READING, ...extra, memory: { used: 1, total: 2, ...extra }, table: { ...TABLE, ...extra, rows: [{ ...ROW, ...extra }] } };
@@ -54,6 +59,11 @@ const WRONG: Record<string, unknown> = {
   'a pty nobody asked about': { table: { ...TABLE, rows: [{ ...ROW, ptyId: 'P9' }] } },
   'a table with no boot id': { table: TABLE_WITHOUT_BOOT },
   'rows that are no list': { table: { ...TABLE, rows: {} } },
+  'ports that are no list': { table: { ...TABLE, rows: [{ ...ROW, ports: 3000 }] } },
+  'a port 0': { table: { ...TABLE, rows: [{ ...ROW, ports: [0] }] } },
+  'a port over 65535': { table: { ...TABLE, rows: [{ ...ROW, ports: [3000, 65_536] }] } },
+  'a port that is no integer': { table: { ...TABLE, rows: [{ ...ROW, ports: [1.5] }] } },
+  'a port as text': { table: { ...TABLE, rows: [{ ...ROW, ports: ['3000'] }] } },
 };
 
 test('an answer not of its shape is refused whole, and so is a table nobody asked for (#979)', async () => {
