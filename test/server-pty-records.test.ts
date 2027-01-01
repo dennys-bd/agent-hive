@@ -62,6 +62,20 @@ test('with no worktree of its own there is no branch, and a pty no activity hold
   assert.deepEqual(records.ended('local'), [{ id: 'R', machine: 'local', startedAt: NOW, exitedAt: NOW }]);
 });
 
+test('a task\'s first session gets its branch once its SessionStart wrote the worktree; a terminal opened before it does not (#981)', async (t) => {
+  const { worktree: _worktree, branch: _branch, ...fresh } = TASK;
+  const terminals = [{ terminalId: 'T', activityId: 'a', startedAt: '', cwd: '' }];
+  const { records, recorder, workers, start, state } = await rig(t, { activities: [fresh], terminals });
+  start('R');
+  start('T');
+  recorder.sync(state);
+  recorder.sync({ ...state, activities: [TASK] });
+  recorder.sync({ ...state, activities: [] }); // deleted: the record keeps what it learned
+  exit(workers, 0);
+  exit(workers, 1);
+  assert.deepEqual(records.ended('local').map(({ id, branch }) => [id, branch]), [['R', 'hive/1-x'], ['T', undefined]]);
+});
+
 test('a pty that never existed leaves no record (#981)', async (t) => {
   const home = await tempDir(t, 'records-');
   const records = createPtyRecords({ home, log: fakeLog().log, now: () => NOW });
@@ -83,9 +97,9 @@ test('a captured session ends when its worker leaves the state, and with its ter
   start('T');
   recorder.captured('C1', 'T');
   recorder.captured('C2', 'T');
-  recorder.sync(state.workers);
+  recorder.sync(state);
   assert.deepEqual(records.ended('local'), []);
-  recorder.sync(state.workers.filter(({ runId }) => runId !== 'C1'));
+  recorder.sync({ ...state, workers: state.workers.filter(({ runId }) => runId !== 'C1') });
   assert.deepEqual(records.ended('local'), [{ id: 'C1', machine: 'local', activityId: 'a', role: 'session', branch: 'hive/1-x', startedAt: NOW, exitedAt: NOW }]);
   exit(workers, 0);
   assert.deepEqual(records.ended('local').map(({ id }) => id).sort(), ['C1', 'C2', 'T']);

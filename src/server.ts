@@ -783,7 +783,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     // sources against the runtime this event actually reduced against, never whatever live.runtime holds by the time it runs.
     const runtime = live.runtime;
     live = { runtime, state: result.state };
-    ptyRecorder.sync(result.state.workers); // #981: the shim's exit report, a refused register and a Stop all end a captured run here
+    ptyRecorder.sync(result.state); // #981: the shim's exit report, a refused register and a Stop all end a captured run here; a SessionStart gives a session its branch
     if (event.type === 'exit' || event.type === 'spawnFailed') runAccounts.drop(event.ptyId); // #953: a run's accounts live as long as it does
     if (event.type === 'exit') semaphores?.ended(event.ptyId); // #798: a captured session ending inside its terminal frees what its run holds
     backoffs.sync(result.state.workers); // #805: a new wait arms its timer, a resumed or gone run's goes

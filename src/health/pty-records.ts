@@ -30,6 +30,7 @@ export type StartedPty = Pick<PtyRecord, 'id' | 'machine' | 'activityId' | 'role
 /** One start's own record: a terminal that wakes starts its id again. */
 export interface PtyRecordHandle {
   pid(pid: number, startedAt: number): void; // startedAt: just before the spawn itself
+  branch(branch: string): void; // known only once the agent's session started in its worktree
   exited(): void;
   dropped(): void; // the pty never existed
 }
@@ -120,6 +121,7 @@ export function createPtyRecords({ home, log, now }: { home: string; log: Pick<L
       change([...held, entry]);
       return {
         pid: (pid, startedAt) => edit(entry.key, (at) => ({ ...at, record: { ...at.record, pid, startedAt } })),
+        branch: (branch) => edit(entry.key, (at) => ({ ...at, record: { ...at.record, branch } })),
         exited: () => edit(entry.key, (at) => (at.isLive ? { ...at, isLive: false, record: { ...at.record, exitedAt: now() } } : at)),
         dropped: () => change(held.filter(({ key }) => key !== entry.key)),
       };
