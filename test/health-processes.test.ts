@@ -47,19 +47,19 @@ test('what a sleeping session or terminal left is listed as children (#978)', as
   assert.deepEqual(shape(await tables.read()), [['a', [[11, 'session', true]]]]);
 });
 
-test('on Windows the lead is past every sh.exe; elsewhere a shell named sh is a row (#978)', async () => {
-  const rows = [row(10, 1, 'T', { name: 'sh' }), row(11, 10, 'T', { name: 'sh' }), row(12, 11, 'T', { name: 'pwsh' })];
+// Git's bin\sh.exe starts a bash.exe that runs the Hive's line; what that bash execs names a parent that is gone
+test('on Windows the lead is past the bash that Git\'s launcher starts, and a shell of the user\'s own is the lead (#978)', async () => {
   const ptys = [owner('T', { root: 10, role: 'terminal' })];
-  assert.deepEqual(shape(await rig(ptys, rows, 'win32').tables.read()), [['a', [[12, 'terminal', false]]]]);
-  assert.deepEqual(shape(await rig(ptys, rows).tables.read()), [['a', [[11, 'terminal', false], [12, 'terminal', true]]]]);
+  const wrapper = [row(10, 1, 'T', { name: 'sh' }), row(11, 10, 'T', { name: 'bash' })];
+  const rows = [...wrapper, row(13, 12, 'T', { name: 'bash' }), row(14, 13, 'T')];
+  assert.deepEqual(shape(await rig(ptys, rows, 'win32').tables.read()), [['a', [[13, 'terminal', false], [14, 'terminal', true]]]]);
+  assert.deepEqual(shape(await rig(ptys, [...wrapper, row(12, 11, 'T', { name: 'pwsh' })], 'win32').tables.read()), [['a', [[12, 'terminal', false]]]]);
+  assert.deepEqual(shape(await rig(ptys, wrapper, 'win32').tables.read()), [['a', [[11, 'terminal', false]]]], 'nothing else runs yet');
 });
 
-test('on Windows a shell that sh.exe execed has lost its parent, and the lead is still past it (#978)', async () => {
-  const ptys = [owner('C', { root: 10, role: 'command' })];
-  const broken = [row(10, 1, 'C', { name: 'sh' }), row(11, 10, 'C', { name: 'sh' }), row(13, 12, 'C', { name: 'sh' }), row(15, 14, 'C')];
-  assert.deepEqual(shape(await rig(ptys, broken, 'win32').tables.read()), [['a', [[15, 'command', false]]]]);
-  const alone = broken.slice(0, 2);
-  assert.deepEqual(shape(await rig(ptys, alone, 'win32').tables.read()), [['a', [[11, 'command', false]]]]);
+test('elsewhere the root is the only wrapper: a shell under it is the lead (#978)', async () => {
+  const rows = [row(10, 1, 'T', { name: 'sh' }), row(11, 10, 'T', { name: 'bash' }), row(12, 11, 'T')];
+  assert.deepEqual(shape(await rig([owner('T', { root: 10, role: 'terminal' })], rows).tables.read()), [['a', [[11, 'terminal', false], [12, 'terminal', true]]]]);
 });
 
 test('cpu is the time used between two tables over the machine\'s, by pid and start (#978)', async () => {

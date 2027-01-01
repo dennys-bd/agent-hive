@@ -112,29 +112,33 @@ test('a detached child whose parent died is still its pty\'s (#978)', { skip: NO
   assert.notEqual(row.ppid, parent.pid);
 });
 
-test('on the Windows lane a node that a script execs is its pty\'s own process, past the parents sh.exe lost (#978)', { skip: ONLY_WIN32, timeout: 60_000 }, async (t) => {
-  const worker = await startWorker(t);
-  const dir = await tempDir(t, 'health-');
-  const node = process.execPath.replaceAll('\\', '/'); // sh.exe reads a doubled backslash as one
-  await writeFile(join(dir, 'child.cjs'), `require('node:fs').writeFileSync(process.argv[2], process.pid + ';'); ${IDLE}`);
-  await writeFile(join(dir, 'shim'), `#!/bin/sh\nexec "${node}" child.cjs child.pid\n`);
-  const shell = spawn(posixShell().shell, ['-c', 'sh -c ./shim; exit 0'], { cwd: dir, stdio: 'ignore', windowsHide: true, env: { ...process.env, HIVE_PTY_ID: 'health-shim' } });
-  t.after(() => { shell.kill(); });
-  const child = await pidIn(t, join(dir, 'child.pid'));
-  const row = await rowFor(worker, { id: 'health-shim', root: shell.pid }, ({ pid }) => pid === child);
-  assert.equal(row.name, 'node');
-  const owner = { id: 'health-shim', root: shell.pid, activityId: 'a', role: 'command', isLive: true } as const;
-  // A hidden spawn gets a console of its own, whose conhost.exe is the shell's child; a pty's console host is the daemon's
-  const withoutConsole = async (ptys: PtyRef[]): Promise<ProcessTable> => {
-    const table = await tableOf(worker, ptys);
-    return { ...table, rows: table.rows.filter(({ name }) => name !== 'conhost') };
-  };
-  const tables = createProcessTables({ ask: withoutConsole, owners: () => ({ ptys: [owner], running: new Set() }), platform: 'win32', now: Date.now });
-  const { activities } = await tables.read();
-  assert.deepEqual(activities[0]?.processes.map(({ pid, isChild }) => [pid, isChild]), [[child, false]], JSON.stringify(activities));
-  process.kill(child); // win32 keeps a running process's cwd from being removed
-  assert.equal(await gone(child), true);
-});
+// through a script, as an npm shim, and started by the line itself, as an agent
+for (const how of ['script', 'direct'] as const) {
+  test(`on the Windows lane a node is its pty's own process, past the shells that start it: ${how} (#978)`, { skip: ONLY_WIN32, timeout: 60_000 }, async (t) => {
+    const worker = await startWorker(t);
+    const dir = await tempDir(t, 'health-');
+    const run = `"${process.execPath.replaceAll('\\', '/')}" child.cjs child.pid`; // sh.exe reads a doubled backslash as one
+    await writeFile(join(dir, 'child.cjs'), `require('node:fs').writeFileSync(process.argv[2], process.pid + ';'); ${IDLE}`);
+    await writeFile(join(dir, 'shim'), `#!/bin/sh\nexec ${run}\n`);
+    const line = { script: './shim; exit 0', direct: `${run}; exit 0` }[how];
+    const shell = spawn(posixShell().shell, ['-c', line], { cwd: dir, stdio: 'ignore', windowsHide: true, env: { ...process.env, HIVE_PTY_ID: 'health-shim' } });
+    t.after(() => { shell.kill(); });
+    const child = await pidIn(t, join(dir, 'child.pid'));
+    const row = await rowFor(worker, { id: 'health-shim', root: shell.pid }, ({ pid }) => pid === child);
+    assert.equal(row.name, 'node');
+    const owner = { id: 'health-shim', root: shell.pid, activityId: 'a', role: 'command', isLive: true } as const;
+    // A hidden spawn gets a console of its own, whose conhost.exe is the shell's child; a pty's console host is the daemon's
+    const withoutConsole = async (ptys: PtyRef[]): Promise<ProcessTable> => {
+      const table = await tableOf(worker, ptys);
+      return { ...table, rows: table.rows.filter(({ name }) => name !== 'conhost') };
+    };
+    const tables = createProcessTables({ ask: withoutConsole, owners: () => ({ ptys: [owner], running: new Set() }), platform: 'win32', now: Date.now });
+    const { activities } = await tables.read();
+    assert.deepEqual(activities[0]?.processes.map(({ pid, isChild }) => [pid, isChild]), [[child, false]], JSON.stringify(activities));
+    process.kill(child); // win32 keeps a running process's cwd from being removed
+    assert.equal(await gone(child), true);
+  });
+}
 
 test('on the Windows lane the PowerShell of a terminated worker ends by its own limit (#978)', { skip: ONLY_WIN32, timeout: 90_000 }, async (t) => {
   const worker = await startWorker(t, 10_000);

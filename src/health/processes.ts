@@ -17,27 +17,24 @@ function cpuBetween(before: ProcessTable | undefined, { at, cores }: ProcessTabl
   };
 }
 
-const earliest = (rows: readonly ProcessRow[]): ProcessRow | undefined =>
-  rows.reduce<ProcessRow | undefined>((first, row) => (first === undefined || row.startedAt < first.startedAt ? row : first), undefined);
+const LAUNCHED = /^(?:ba)?sh$/;
 
-// The pty's own process, and its rows without the Hive's wrapper. On Windows sh.exe starts another sh.exe, which is a wrapper as much
+// The earliest of the rows with no parent among them
+function firstOf(rows: readonly ProcessRow[]): ProcessRow | undefined {
+  const pids = new Set(rows.map(({ pid }) => pid));
+  return rows.filter(({ ppid }) => !pids.has(ppid)).reduce<ProcessRow | undefined>((first, row) => (first === undefined || row.startedAt < first.startedAt ? row : first), undefined);
+}
+
+// The pty's own process, and its rows without the Hive's wrapper. On Windows that is two: root is Git's bin\sh.exe, a launcher, and the shell it
+// starts runs the line. Only that one is passed, since the next shell is the user's; while nothing else runs, it stays
 function leadOf(rows: readonly ProcessRow[], { root, isLive }: PtyOwner, platform: NodeJS.Platform): { lead?: ProcessRow; rows: readonly ProcessRow[] } {
   const inner = rows.filter(({ pid }) => pid !== root);
   if (!isLive) return { rows: inner };
-  const pids = new Set(inner.map(({ pid }) => pid));
-  const tops = inner.filter(({ ppid }) => !pids.has(ppid));
-  const wrappers = new Set<number>();
-  let lead = earliest(tops);
-  while (platform === 'win32' && lead?.name === 'sh') {
-    const shell = lead.pid;
-    const isNext = ({ pid }: ProcessRow): boolean => pid !== shell && !wrappers.has(pid);
-    // what sh.exe execs names a parent that is gone (#971), so with no child the next of the rows without a parent is it
-    const next = earliest(inner.filter((row) => row.ppid === shell && isNext(row))) ?? earliest(tops.filter(isNext));
-    if (next === undefined) break;
-    wrappers.add(shell);
-    lead = next;
-  }
-  return { lead, rows: inner.filter(({ pid }) => !wrappers.has(pid)) };
+  const lead = firstOf(inner);
+  if (platform !== 'win32' || lead === undefined || lead.ppid !== root || !LAUNCHED.test(lead.name)) return { lead, rows: inner };
+  const rest = inner.filter((row) => row !== lead);
+  const next = firstOf(rest);
+  return next === undefined ? { lead, rows: inner } : { lead: next, rows: rest };
 }
 
 function entriesOf(all: readonly ProcessRow[], owner: PtyOwner, cpuOf: CpuOf, platform: NodeJS.Platform): ProcessEntry[] {
