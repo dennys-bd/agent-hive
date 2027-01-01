@@ -37,6 +37,10 @@ export interface HealthSnapshot {
   notRunning?: { at: number; activities: { activityId: string; ram: number }[] }; // #978: only while pressure is high; largest first
 }
 
+/** A connected WSL distro (#979). An absent figure was not read. On WSL 2 they are the VM's, so two distros answer the same ones: never add them
+ *  to each other, nor to the machine's, which already holds them. On WSL 1 they are the Windows machine's. */
+export interface DistroHealth { machine: string; memory?: Usage; pressure?: Pressure } // machine: 'wsl:<distro>'
+
 /** GET /health/worktrees (#982): the .hive/worktrees folders of every workspace, summed. */
 export interface WorktreesSize {
   size?: number; // bytes on disk; absent until the first measure ends, and when that measure read no folder
