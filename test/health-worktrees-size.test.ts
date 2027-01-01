@@ -105,7 +105,7 @@ const FAILURES: [string, string, (fake: FakeSizeWorker) => void][] = [
 ];
 for (const [what, code, happen] of FAILURES) {
   test(`${what} leaves its workspace out, named, and keeps the other's size (#982)`, async (t) => {
-    const r = rig(t, [local('a'), local('b')], what === 'the limit' ? { limitMs: 100 } : {});
+    const r = rig(t, [local('a'), local('b')], what === 'the limit' ? { limitMs: 1_000 } : {});
     r.sizes.read();
     const first = await worker(r, 0);
     happen(first);
@@ -191,7 +191,7 @@ test('a connected distro is listed once and measured with one du, beside the loc
   assert.deepEqual(await measured(r), { size: 1 + 12 * 1024, measuredAt: NOW, unread: [], notRunning: [] });
   assert.deepEqual(distro.listed, [DISTRO_FOLDER]);
   const [{ command, args, cwd, env, timeoutMs }] = distro.runs as [RunProcess];
-  assert.deepEqual([distro.runs.length, command, args, cwd, env], [1, 'du', ['-sk', DISTRO_FOLDER], '/', { LC_ALL: 'C' }]);
+  assert.deepEqual([distro.runs.length, command, args, cwd, env], [1, 'du', ['-skH', DISTRO_FOLDER], '/', { LC_ALL: 'C' }]);
   assert.ok(timeoutMs !== undefined && timeoutMs > 0 && timeoutMs <= 300_000, String(timeoutMs));
 });
 

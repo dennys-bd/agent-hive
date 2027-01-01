@@ -50,7 +50,7 @@ function topEntries(folder: string): Dirent[] | undefined {
   }
 }
 
-/** Bytes on the disk, as `du -s` counts them. Throws when the folder itself cannot be listed. Follows no symbolic link and no junction. */
+/** Bytes on the disk, as `du -s` counts them. Throws when the folder itself cannot be listed. Follows no symbolic link and no junction inside it. */
 export function folderSize(folder: string): number {
   const top = topEntries(folder);
   if (top === undefined) return 0;

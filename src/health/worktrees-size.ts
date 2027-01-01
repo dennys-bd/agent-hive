@@ -86,8 +86,9 @@ async function readOnDistro({ machine, folder }: Place, limitMs: number, signal:
     if (!isConnected()) return NOT_RUNNING;
     await machine.fs.readdir(folder); // du says "missing" and "shut" with one exit code
     if (!isConnected()) return NOT_RUNNING;
+    // -H: a worktrees folder that is itself a link is followed, as the local walk does; no link inside it is
     const timeoutMs = Math.max(1, Math.round(limitMs - (performance.now() - startedAt)));
-    const { stdout, code } = await machine.run({ command: 'du', args: ['-sk', folder], cwd: '/', env: { LC_ALL: 'C' }, timeoutMs, signal });
+    const { stdout, code } = await machine.run({ command: 'du', args: ['-skH', folder], cwd: '/', env: { LC_ALL: 'C' }, timeoutMs, signal });
     return totalOf(stdout.toString('utf8'), code);
   } catch (err) {
     const code = codeOf(err);
