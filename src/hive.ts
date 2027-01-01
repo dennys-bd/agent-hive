@@ -45,10 +45,10 @@ export interface BootedHive {
   server: HiveServer;
 }
 
-/** What run.ts injects into the server (`onStop` ends the daemon, `spawnPty` is node-pty, #251, `healthWorker` the sampling thread, #975); the rest of the picked ones only the
+/** What run.ts injects into the server (`onStop` ends the daemon, `spawnPty` is node-pty, #251, `healthWorker` the sampling thread, #975, `sizeWorker` the one that measures the worktrees, #982); the rest of the picked ones only the
  * tests (a fake that opens nothing, a machine that is not this one, a source that needs no gh, a Windows without Git, #1319, a host with no
  * login, #1329). */
-export interface BootOptions extends Pick<ServerDeps, 'readPlanLimits' | 'launchPty' | 'spawnPty' | 'healthWorker' | 'onStop' | 'detected' | 'sourceFactory' | 'findShell' | 'exec' | 'machines' | 'githubAccount' | 'winget'> {
+export interface BootOptions extends Pick<ServerDeps, 'readPlanLimits' | 'launchPty' | 'spawnPty' | 'healthWorker' | 'sizeWorker' | 'onStop' | 'detected' | 'sourceFactory' | 'findShell' | 'exec' | 'machines' | 'githubAccount' | 'winget'> {
   locale?: string; // Electron's app.getLocale(); absent (run.js) → the Node process locale
 }
 
