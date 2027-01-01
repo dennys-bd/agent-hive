@@ -1,0 +1,31 @@
+name: probe-977
+on:
+  push:
+    branches: [probe/977-koffi]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+      - run: npm init -y && npm install --no-audit --no-fund @koromix/koffi-win32-x64@3.6.0 electron@38.8.6
+        working-directory: probe
+      - run: node probe.cjs
+        working-directory: probe
+      - name: Electron as Node, piped so PowerShell waits for it
+        shell: pwsh
+        working-directory: probe
+        run: |
+          $env:ELECTRON_RUN_AS_NODE = '1'
+          & node_modules\electron\dist\electron.exe probe.cjs 2>&1 | Out-Host
+          exit $LASTEXITCODE
+      - name: What Windows itself says of the page file
+        shell: pwsh
+        run: Get-CimInstance Win32_PageFileUsage | Format-List Name, AllocatedBaseSize, CurrentUsage
