@@ -3,6 +3,7 @@ import { toast } from '@/lib/toast';
 import { DecompositionHost } from '@/components/DecompositionDialog';
 import { CopyToastHost } from '@/components/CopyToastHost';
 import { MergeToastHost } from '@/components/MergeToastHost';
+import { ProposalToastHost } from '@/components/ProposalToast';
 import { NewWorkspaceHost } from '@/components/new-workspace/NewWorkspaceHost';
 import { ReportHost } from '@/components/ReportDialog';
 import { Toaster } from '@/components/ui/sonner';
@@ -171,6 +172,7 @@ export function App() {
       <DecompositionHost state={state} />
       <MergeToastHost state={state} openTask={openTask} />
       <CopyToastHost state={state} />
+      <ProposalToastHost connected={connected} openSettings={openSettings} />
       <NewWorkspaceHost
         workspaces={info.config?.comb.workspaces ?? []} onOpen={openWorkspace} onAddFolder={(folder) => openSettings({ section: 'workspaces', folder })} onOpenAccounts={() => openSettings({ section: 'execution' })}
         onSaved={() => { if (!settingsOpen) reload().catch((err: Error) => { toast.error(err.message); }); }}

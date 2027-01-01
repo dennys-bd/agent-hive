@@ -6,8 +6,10 @@ import { runRefusalToast } from '@/components/run-refusal-toast';
 import { setLanguage, t } from '@/i18n';
 import { loadViewState, resetViewState } from '@/lib/view-state';
 import { emitMachineInstall } from '@/lib/machine-events';
+import { emitProposalEvent, resetProposals } from '@/lib/proposals';
 import { toast } from '@/lib/toast';
 import { answerOf, LOCAL } from './machines-fixtures';
+import { READY } from './proposal-kit';
 import type { DevToolsInfo, Stage, SettingsInfo, Worker, State } from '../../src/types';
 import { APPROVAL_MINUTES_DEFAULT, SIGNALS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, AGENT_TIERS_DEFAULT, EDITOR_DEFAULTS, REVIEWER_DEFAULTS, MCP_DEFAULTS, SHUTDOWN_IDLE_DEFAULT } from '../../src/types';
 import { activityIdOf, withPointedWork, type WithWork } from '../fixtures/work';
@@ -466,3 +468,27 @@ test('a refused terminal\'s toast opens Settings on workspaces, also over an ope
   await user.click(screen.getByRole('button', { name: t('settings.section.app') }));
   expect(screen.getByLabelText(t('settings.terminalFont'))).toHaveValue('x');
 });
+
+test('a proposal\'s toast opens Settings on its page, over an open page too, whose unsaved edit stays (#1410)', async () => {
+  const user = userEvent.setup();
+  const route = '/workspaces/proposals';
+  let workspaces: unknown[] = [{ workspace: 'hive' }];
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => new Response(String(input) === route ? JSON.stringify({ workspaces }) : '[]', { status: 200, headers: { 'content-type': 'application/json' } }));
+  vi.stubGlobal('fetch', fetchMock);
+  setupInfoBox.info = savableSetupInfo;
+  const select = stubBridge();
+  currentState = state([], worker());
+  render(<App />);
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(route));
+  select({ view: 'settings' });
+  await user.click(screen.getByRole('button', { name: t('settings.section.app') }));
+  await user.type(screen.getByLabelText(t('settings.terminalFont')), 'x');
+  workspaces = [{ workspace: 'hive', proposal: READY }];
+  await act(async () => { emitProposalEvent('hive'); });
+  const SLOW_FIND_MS = 4000; // as #1342's: a role lookup over the whole app is slow on a CI runner
+  fireEvent.click(await screen.findByRole('button', { name: 'revisar' }, { timeout: SLOW_FIND_MS }));
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('proposta para hive');
+  await user.click(screen.getByRole('button', { name: t('settings.section.app') }));
+  expect(screen.getByLabelText(t('settings.terminalFont'))).toHaveValue('x');
+  resetProposals();
+}, 15_000);
