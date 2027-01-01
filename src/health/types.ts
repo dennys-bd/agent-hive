@@ -125,6 +125,9 @@ export interface ProcessesSnapshot {
 /** A pty to look for. root: the pid of its wrapper, when the daemon knows it. */
 export interface PtyRef { id: string; root?: number }
 
+/** A pty that ended (#981). span: Windows only, and only with a recorded exit: what its direct children are found by. */
+export interface EndedPty { id: string; span?: { pid: number; from: number; to: number } }
+
 /** A row that crosses between the threads: a process of a pty asked about. */
 export interface ProcessRow {
   pid: number;
@@ -135,6 +138,7 @@ export interface ProcessRow {
   cpuMs: number; // used since it started
   ram: number;
   ptyId: string;
+  tag?: string; // #981: its own HIVE_PTY_ID, when it is one asked about: off Windows, what proves the process
 }
 
 /** ram: the Hive's total, the daemon and what it started included. bootId: a distro's always has it (#979); the host's has none. */
