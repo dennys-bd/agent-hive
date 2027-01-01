@@ -35,20 +35,24 @@ type Outcome = DistroReading | typeof FAILED | typeof NOT_CONNECTED;
 type Call = (ptyIds?: readonly string[]) => Promise<Outcome>;
 interface Distro { sample(): Promise<void>; health(): DistroHealth | undefined; tables(): ProcessTables }
 
-// Logged once until the question that failed is answered: a table that keeps failing between samples that answer is one failure. Never the
-// error's message, which may hold what the distro wrote
+// Logged once until the question that failed is answered: a table that keeps failing between samples that answer is one failure. The memory's is
+// logged beside a table's, which nobody may ask for again; a table's beside the memory's says nothing new. Never the error's message, which may
+// hold what the distro wrote
 function callTo(machine: Machine, { log, limitMs = DISTRO_TIMEOUT_MS }: DistrosDeps): Call {
-  let failing: 'memory' | 'table' | undefined;
+  const failing = new Set<'memory' | 'table'>();
   return async (ptyIds) => {
     const question = ptyIds === undefined ? 'memory' : 'table';
     const signal = AbortSignal.timeout(limitMs);
     try {
       const reading = await machine.health?.(ptyIds, { signal });
-      if (failing === question) failing = undefined;
+      if (reading === undefined) failing.clear(); // its helper ended: what the next one fails is new
+      failing.delete(question);
       return reading ?? NOT_CONNECTED;
     } catch (err) {
-      if (failing === undefined) log.warn(`health: ${machine.id} did not answer: ${signal.aborted ? TIMEOUT : codeOf(err)}`);
-      failing ??= question;
+      if (!failing.has(question) && !failing.has('memory')) {
+        log.warn(`health: ${machine.id} did not answer: ${signal.aborted ? TIMEOUT : codeOf(err)}`);
+        failing.add(question);
+      }
       return FAILED;
     }
   };

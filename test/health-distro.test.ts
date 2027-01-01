@@ -84,6 +84,27 @@ test('a distro whose table alone keeps failing is logged once, whatever its samp
   assert.deepEqual(lines, ['WARN health: wsl:X did not answer: bad_frame']);
 });
 
+test('a failed table never silences a later failure of the memory, nor one after the distro came back (#979)', async () => {
+  const next: { table: 'fails' | 'off'; memory: 'fails' | 'answers' } = { table: 'fails', memory: 'answers' };
+  const { distros, lines } = rig([distro('wsl:X', (ids) => {
+    if (ids !== undefined && next.table === 'off') return undefined;
+    if (ids !== undefined || next.memory === 'fails') throw new MachineError('no', { code: 'bad_frame' });
+    return { memory: MEMORY };
+  })]);
+  const line = 'WARN health: wsl:X did not answer: bad_frame';
+  await distros.read();
+  await distros.sample();
+  next.memory = 'fails';
+  await distros.sample();
+  await distros.sample();
+  assert.deepEqual(lines, [line, line], 'nobody asked for a table meanwhile');
+  next.table = 'off';
+  await distros.read(); // its helper ended: the next one's failures are new
+  next.table = 'fails';
+  await distros.read();
+  assert.deepEqual(lines, [line, line, line]);
+});
+
 // As the mux does: an aborted request rejects at once, whatever the far side is doing
 const hanging = (id: string): Machine => ({
   ...fakeMachine({ id }),
