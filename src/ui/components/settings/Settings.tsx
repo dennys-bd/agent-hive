@@ -19,6 +19,7 @@ import { getJson, postJson } from '@/lib/api';
 import type { NewSource } from '@/lib/flow-sources';
 import { WorkspaceColorsContext } from '@/lib/workspace-color';
 import { withMemoryCap } from '@/lib/memory-cap';
+import { offerAfterSave } from '@/lib/proposals';
 import { columnNames, isClickupChosen, isClickupColumns, nestedProblem } from '@/lib/settings-clickup';
 import { holdSettings } from '@/lib/open-workspace';
 import { landOn } from '@/lib/settings-jump';
@@ -32,7 +33,7 @@ import { isRecording } from '@/lib/shortcut-bindings';
 import { SETTINGS_CHROME } from '@/lib/window-chrome';
 import type { FilterOptions, GithubAuthStatus, ProjectSummary, SettingsInfo, SettingsResult, State } from '../../../types';
 
-interface SettingsProps { info: SettingsInfo; state?: State; newSource?: NewSource; view?: SettingsView; tours?: ToursProps; onSaved(result: SettingsResult): Promise<void>; onCancel?(): void }
+interface SettingsProps { info: SettingsInfo; state?: State; newSource?: NewSource; view?: SettingsView; tours?: ToursProps; onSaved(result: SettingsResult, added: readonly string[]): Promise<void>; onCancel?(): void }
 
 const without = <T,>(record: Record<string, T>, key: string): Record<string, T> => Object.fromEntries(Object.entries(record).filter(([k]) => k !== key));
 
@@ -311,7 +312,8 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
       const result = await postJson<SettingsResult>('/settings', body);
       // the viewer re-reads the menu bar settings now (#198); the save already went through, so a failure here is only a toast
       void window.hive?.settingsChanged().catch((err: Error) => toast.error(err.message));
-      await onSaved(result);
+      offerAfterSave(draft.workspaces); // #1410: before onSaved, which may show the page again on the offer
+      await onSaved(result, draft.workspaces.flatMap((w) => (w.savedName === '' ? [w.name.trim()] : [])));
     }
     catch (err) { setSaveError((err as Error).message); }
     finally { setSaving(false); }
