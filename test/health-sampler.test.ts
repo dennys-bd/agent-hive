@@ -1,11 +1,13 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { parseConfig } from '../src/config.js';
+import type { Config } from '../src/types.js';
 import type { LoopStats } from '../src/health/daemon-stats.js';
 import { healthOptions } from '../src/health/options.js';
 import { createSampler, type HealthWorker, type Sampler, startHealthWorker } from '../src/health/sampler.js';
 import type { MachineReading } from '../src/health/types.js';
-import { fakeLog } from './fakes.js';
+import { combConfig, fakeLog, LOCAL_STAGES } from './fakes.js';
 import { asWorker, FakeHealthWorker } from './health-fake-worker.js';
 import { tempDir } from './temp-dir.js';
 
@@ -175,8 +177,31 @@ test('with no way to start a thread nothing starts, and the snapshot still answe
   assert.deepEqual([sampler.snapshot().machine, lines], [{ platform: 'darwin' }, []]);
 });
 
-test('the Linux limit is 10 until Settings has one (#975)', () => {
+const configOf = (linuxStallLimit: number): Config => parseConfig(combConfig({ stages: LOCAL_STAGES, linuxStallLimit }));
+
+test('the Linux limit is the config\'s, and 10 while there is no config (#976)', () => {
+  assert.deepEqual(healthOptions(configOf(25)), { linuxStallLimit: 25 });
   assert.deepEqual(healthOptions(undefined), { linuxStallLimit: 10 });
+});
+
+test('a saved limit is what the next sample reads the pressure against, with no new worker (#976)', (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: NOW });
+  const fake = new FakeHealthWorker();
+  let starts = 0;
+  let config = configOf(10);
+  const startWorker = (): HealthWorker => {
+    starts += 1;
+    return asWorker(fake);
+  };
+  const sampler = createSampler({ home: 'home', platform: 'linux', startWorker, options: () => healthOptions(config), log: fakeLog().log, now: () => Date.now() });
+  t.after(() => sampler.stop());
+  sampler.start();
+  fake.answer({ ...READING, stalled: 12 });
+  assert.equal(sampler.snapshot().machine.pressure, 'high');
+  config = configOf(25); // what a save does to the live config
+  t.mock.timers.tick(EVERY);
+  fake.answer({ ...LATER, stalled: 12 });
+  assert.deepEqual([sampler.snapshot().machine.pressure, starts], ['normal', 1]);
 });
 
 test('the sampler gets its first figures from the real thread (#975)', async (t) => {

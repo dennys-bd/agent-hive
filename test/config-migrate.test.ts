@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { loadConfig, parseConfig } from '../src/config.js';
-import { migrateConfig, migrateRetiredKeys, migrateTransitions, migrateDefaultAgent, migrateAgentArgs, migrateCodexArgs, migrateCopilot, migrateAgentTiers, migrateAgentDefaults, migrateFileIcons, migrateGlobalVariables, migrateVariableDefinitions, migrateFlows, migrateOnApprove, migrateClaudePlanSidebar, migrateKeepDeletedOut, migrateCopyDocuments, migrateOnClose, migrateStageActions, migrateWorkspaces, migrateCreateIn, migrateWorkspaceValues, transitionsOf } from '../src/config-migrate.js';
+import { migrateConfig, migrateRetiredKeys, migrateTransitions, migrateDefaultAgent, migrateAgentArgs, migrateCodexArgs, migrateCopilot, migrateAgentTiers, migrateAgentDefaults, migrateFileIcons, migrateGlobalVariables, migrateVariableDefinitions, migrateFlows, migrateOnApprove, migrateClaudePlanSidebar, migrateKeepDeletedOut, migrateCopyDocuments, migrateOnClose, migrateStageActions, migrateWorkspaces, migrateCreateIn, migrateWorkspaceValues, transitionsOf, migrateLinuxStallLimit } from '../src/config-migrate.js';
 import { combConfig, FILTER, LOCAL_STAGES } from './fakes.js';
 import { tempDir } from './temp-dir.js';
 import { AGENT_TIERS_DEFAULT } from '../src/types.js';
@@ -384,6 +384,17 @@ test('a file from before #1392 gets keepDeletedOut true; one that has it, a wron
   assert.equal(migrateKeepDeletedOut(wrong), wrong, "a wrong key is the parser's to name");
   assert.equal(migrateKeepDeletedOut('x'), 'x');
   assert.equal(parseConfig(migrateConfig(bare)).keepDeletedOut, true);
+});
+
+test('a file from before #976 gets linuxStallLimit 10; one that has it, a wrong value included, comes back as the same reference; migrateConfig runs it', () => {
+  const file = combConfig({ stages: LOCAL_STAGES });
+  const { linuxStallLimit: _limit, ...bare } = file;
+  assert.deepEqual(migrateLinuxStallLimit(bare), { ...bare, linuxStallLimit: 10 });
+  assert.equal(migrateLinuxStallLimit(file), file);
+  const wrong = { ...bare, linuxStallLimit: 'x' };
+  assert.equal(migrateLinuxStallLimit(wrong), wrong, "a wrong key is the parser's to name");
+  assert.equal(migrateLinuxStallLimit('x'), 'x');
+  assert.equal(parseConfig(migrateConfig(bare)).linuxStallLimit, 10);
 });
 
 test('a workspace from before #1262 gets copyDocuments false; one that has it, a wrong value included, is kept; migrateConfig runs it', () => {
