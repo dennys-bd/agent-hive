@@ -79,6 +79,11 @@ export function patchedWorker(worker: Worker, changes: Partial<Worker>): Worker 
 
 export const withTask = (state: State, task: Task): State => ({ ...state, tasks: state.tasks.map((c) => (taskId(c) === taskId(task) ? task : c)) });
 
+/** The task with no end or leaving action in flight (#1429). */
+export function withoutLeaving({ leaving: _leaving, ...task }: Task): Task {
+  return task;
+}
+
 /** The task's stage run let go of its activity (#629): the activity's workerId dropped. */
 export function dropWorker(state: State, task: Task): State {
   const live = activityOf(state, taskId(task));

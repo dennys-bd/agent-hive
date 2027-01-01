@@ -28,7 +28,7 @@ import { advance, atEnd, clearedRun, dismissError, type EndOf, keepsRun, retry, 
 import { exitOf, transitionByKey } from './transitions.js';
 import { leaveFlow } from './leave-flow.js';
 import { finishTask } from './finish.js';
-import { beingDeleted, clearedError, deletingOf, continueInPlace, dropActivity, dropWorker, ensureActivity, emptyWorker, takeWorker, releaseWorker, liveWorker, none, occupiedCount, occupy, workerCount, patch, type Reduced, releaseRun, settleEntries, shouldWrite, slugTaken, unmarked, withError, withTask } from './reducer-kit.js';
+import { beingDeleted, clearedError, deletingOf, continueInPlace, dropActivity, dropWorker, ensureActivity, emptyWorker, takeWorker, releaseWorker, liveWorker, none, occupiedCount, occupy, workerCount, patch, type Reduced, releaseRun, settleEntries, shouldWrite, slugTaken, unmarked, withError, withoutLeaving, withTask } from './reducer-kit.js';
 import { clearLocalSession, copySession, dropCopiesAtBoot, forgetFailedLocal, forgetUnforked, forgetUnopenedLocal, newLocalSession, openLocalSession, settleCopy, withLocalTurn } from './session-copy.js';
 import { clearSession, renameSession } from './session-clear.js';
 import { canContinue, continueIntoHeld, fill, gateOf, startHeldRun } from './fill.js';
@@ -711,9 +711,12 @@ function activityDeleted(state: State, activityId: string): Reduced {
     const out = atEnd(clearedError(deleteWork(state, task, activity), task), task, task.ending);
     return runActions(out.state, out.effects);
   }
+  // #1429: a save that moved the task dropped its ending, not the mark of that end: left on, nothing could move the task again
+  const here = withoutLeaving(task);
+  const deleted = deleteWork(withTask(state, here), here, activity);
   // #1393: put in another stage while git ran (a save that moved it): that stage did not end
-  if (stageOf(state.stages, task.stage)?.action !== 'deleteActivity') return none(deleteWork(state, task, activity));
-  const { state: advanced, effects } = advance(deleteWork(state, task, activity), task, { trigger: 'done' });
+  if (stageOf(state.stages, here.stage)?.action !== 'deleteActivity') return none(deleted);
+  const { state: advanced, effects } = advance(deleted, here, { trigger: 'done' });
   return runActions(advanced, effects);
 }
 
@@ -724,7 +727,8 @@ function deleteActivityFailed(state: State, activityId: string, message: string)
   const task = activity && taskOfActivity(state, activity.id);
   if (!activity || !task) return none(state);
   const { deleting: _deleting, ...rest } = activity;
-  return none({ ...withActivity(state, { ...rest, error: message }), error: message });
+  const kept = withTask(state, withoutLeaving(task)); // #1429: an end git refused failed: with the mark, every boot would try it again
+  return none({ ...withActivity(kept, { ...rest, error: message }), error: message });
 }
 
 // The source refused the stage's action (#286), a delete without admin rights or a close on a draft: the task carries the adapter's words,

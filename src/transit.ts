@@ -192,7 +192,8 @@ export function atEnd(state: State, task: Task, key: string): Advanced {
 }
 
 // #1393: the end's deletion comes before its source writes, so a refusal by git writes nothing. The task waits in its stage, stopped so no
-// fill takes it; activityDeleted goes on with atEnd. A free session still open would lose its folder under it: the task stops instead
+// fill takes it; activityDeleted goes on with atEnd. A free session still open would lose its folder under it: the task stops instead. #1429:
+// leaving from here on, so a boot tells an end in flight from one that failed, which has ending alone
 function deletion(state: State, task: Task, live: Activity, key: string): Advanced {
   const ending: Task = { ...task, ending: key };
   if (workersOf(state, task).some((w) => w.freeSession && w.runId !== undefined)) {
@@ -203,7 +204,8 @@ function deletion(state: State, task: Task, live: Activity, key: string): Advanc
   const closed = forgetTerminals(state, state.terminals.filter((t) => t.activityId === live.id), () => slug); // #573: never git under one
   const { error: _error, ...clean } = activityOf(closed.state, taskId(task)) ?? live;
   const marked: Activity = { ...stoppedWork(clean), deleting: true };
-  return held(withActivity(closed.state, marked), ending, [...closed.effects, { type: 'deleteActivity', activity: marked, task: ending, scope: state.deleteActivity }]);
+  const leaving: Task = { ...ending, leaving: true };
+  return held(withActivity(closed.state, marked), leaving, [...closed.effects, { type: 'deleteActivity', activity: marked, task: leaving, scope: state.deleteActivity }]);
 }
 
 // A transition past its count (#915: take's and a retry's): its sources written in order, as onFinish was (#286, #515), a leaving action
