@@ -5,10 +5,10 @@ import type { AskedPtys, Machine } from '../machine.js';
 import { codeOf } from './folder-size.js';
 import { linuxPressure } from './machine-linux.js';
 import type { HealthOptions } from './options.js';
-import { createProcessTables, type ProcessTables } from './processes.js';
+import { askedOf, createProcessTables, type ProcessTables } from './processes.js';
 import type { HealthRecords } from './pty-records.js';
 import { type HealthOwners, ownersOn } from './pty-owners.js';
-import type { Asked, DistroHealth, DistroReading, ProcessesSnapshot, ProcessTable } from './types.js';
+import { type Asked, type DistroHealth, type DistroReading, END_TIMEOUT_MS, type EndOutcome, type EndTarget, type ProcessesSnapshot, type ProcessTable } from './types.js';
 
 export const DISTRO_TIMEOUT_MS = 3_000; // the round trip was measured at about 1 ms: a route must not wait on a dead link
 const TIMEOUT = 'timeout';
@@ -24,6 +24,7 @@ export interface DistrosDeps {
   log: Pick<Logger, 'warn'>;
   now(): number;
   limitMs?: number; // DISTRO_TIMEOUT_MS; a test's is short
+  endLimitMs?: number; // END_TIMEOUT_MS; a test's is short
 }
 
 export interface Distros {
@@ -31,11 +32,18 @@ export interface Distros {
   read(): Promise<ProcessesSnapshot[]>; // one per distro, with no `at` for one whose table could not be read
   latest(): ProcessesSnapshot[]; // the last tables of the distros connected at the last sample
   health(): DistroHealth[] | undefined; // those distros; undefined: none
+  end(machine: string, target: EndTarget): Promise<EndOutcome>; // #981: failed for one not connected, or that no workspace uses
 }
 
 type Outcome = DistroReading | typeof FAILED | typeof NOT_CONNECTED;
 type Call = (asked?: AskedPtys) => Promise<Outcome>;
-interface Distro { sample(): Promise<void>; health(): DistroHealth | undefined; tables(): ProcessTables }
+interface Distro {
+  id: string;
+  sample(): Promise<void>;
+  health(): DistroHealth | undefined;
+  tables(): ProcessTables;
+  end(target: EndTarget): Promise<EndOutcome>;
+}
 
 // Logged once until the question that failed is answered: a table that keeps failing between samples that answer is one failure. The memory's is
 // logged beside a table's, which nobody may ask for again; a table's beside the memory's says nothing new. Never the error's message, which may
@@ -90,6 +98,17 @@ function createDistro(machine: Machine, deps: DistrosDeps): Distro {
   let tables = newTables();
   let health: DistroHealth | undefined; // undefined: not connected at the last sample
   return {
+    id,
+    end: async (target) => {
+      try {
+        const asked = idsOf(askedOf(ownersOn(deps.owners(), id), deps.records.ended(id)));
+        return (await machine.endProcess?.(target, asked, { signal: AbortSignal.timeout(deps.endLimitMs ?? END_TIMEOUT_MS) })) ?? FAILED;
+      } catch {
+        return FAILED; // the sampler logs every outcome; the message may hold what the distro wrote
+      } finally {
+        tables.expire();
+      }
+    },
     health: () => health,
     tables: () => tables,
     sample: async () => {
@@ -113,6 +132,7 @@ export function createDistros(deps: DistrosDeps): Distros {
   };
   const all = (): Distro[] => deps.machines().map(distroOf);
   return {
+    end: async (machine, target) => (await all().find(({ id }) => id === machine)?.end(target)) ?? FAILED,
     sample: async () => { await Promise.all(all().map((distro) => distro.sample())); },
     read: () => Promise.all(all().map((distro) => distro.tables().read())),
     latest: () => all().filter((distro) => distro.health() !== undefined).flatMap((distro) => distro.tables().latest() ?? []),

@@ -6,10 +6,10 @@ import { createDistros, type Distros } from './distro.js';
 import { append } from './history.js';
 import { linuxPressure } from './machine-linux.js';
 import type { HealthOptions } from './options.js';
-import { createProcessTables, joined, type ProcessTables } from './processes.js';
+import { askedOf, createProcessTables, joined, type ProcessTables } from './processes.js';
 import { type HealthOwners, ownersOn } from './pty-owners.js';
 import type { HealthRecords } from './pty-records.js';
-import { type CpuTicks, type EventLoopDelay, type HealthPoint, type HealthSnapshot, type MachineHealth, type MachineReading, type ProcessesSnapshot, TABLE_TTL_MS } from './types.js';
+import { type CpuTicks, type EndOutcome, type EndTarget, type EventLoopDelay, type HealthPoint, type HealthSnapshot, type MachineHealth, type MachineReading, type ProcessesSnapshot, TABLE_TTL_MS } from './types.js';
 import { createThread, type HealthThread, SAMPLE_MS, type StartHealthWorker } from './thread.js';
 
 export { type HealthWorker, type StartHealthWorker, startHealthWorker } from './thread.js';
@@ -29,11 +29,15 @@ export interface SamplerDeps {
   now(): number;
 }
 
+/** not_orphan (#981): no ended pty of that machine has the id, or an activity owns it. */
+export type EndAnswer = EndOutcome | 'not_orphan';
+
 export interface Sampler {
   start(): void;
   stop(): Promise<void>;
   snapshot(): HealthSnapshot; // from memory: a request never causes a read
   processes(): Promise<ProcessesSnapshot>; // #978: a request reads a table, or gets the last one while it is fresh
+  end(machine: string, target: EndTarget): Promise<EndAnswer>; // #981: ends a process without an activity, read again first
 }
 
 /** What the samples so far leave: the last one's figures, its ticks for the next difference, the history, and the cores last counted. */
@@ -99,19 +103,49 @@ function allTables(host: ProcessTables, distros: Distros): AllTables {
   };
 }
 
-interface Host { tables: ProcessTables; prune(): void } // prune: takes one table when the host's records are due for it
+interface Host {
+  tables: ProcessTables;
+  prune(): void; // takes one table when the host's records are due for it
+  end(target: EndTarget): Promise<EndOutcome>;
+}
 
 // The host's processes (#978). Each reading also prunes the host's records (#981)
 function hostOf(thread: HealthThread, { owners, records, platform, now }: Pick<SamplerDeps, 'owners' | 'records' | 'platform' | 'now'>): Host {
+  const mine = (): HealthOwners => ownersOn(owners(), LOCAL_MACHINE);
   const tables = createProcessTables({
     ask: async (asked) => {
       const table = await thread.askTable(asked);
       records.prune(LOCAL_MACHINE, table);
       return table;
     },
-    owners: () => ownersOn(owners(), LOCAL_MACHINE), records: () => records.ended(LOCAL_MACHINE), platform, now,
+    owners: mine, records: () => records.ended(LOCAL_MACHINE), platform, now,
   });
-  return { tables, prune: () => { if (records.isDue(LOCAL_MACHINE)) void tables.read(); } };
+  return {
+    tables,
+    prune: () => { if (records.isDue(LOCAL_MACHINE)) void tables.read(); },
+    end: async (target) => {
+      const outcome = await thread.end(target, askedOf(mine(), records.ended(LOCAL_MACHINE)));
+      tables.expire();
+      return outcome;
+    },
+  };
+}
+
+// One end at a time (#981). Each is checked when its turn comes: one may take 20 s, and a terminal may wake in the id meanwhile
+function endsOf({ owners, records, log }: Pick<SamplerDeps, 'owners' | 'records' | 'log'>, host: Host, distros: Distros): Sampler['end'] {
+  let last: Promise<unknown> = Promise.resolve();
+  const end = async (machine: string, target: EndTarget): Promise<EndAnswer> => {
+    const has = ({ id }: { id: string }): boolean => id === target.ptyId;
+    if (!records.ended(machine).some(has) || owners().ptys.some(has)) return 'not_orphan';
+    const outcome = await (machine === LOCAL_MACHINE ? host.end(target) : distros.end(machine, target));
+    log.info(`health: end of pid ${target.pid} on ${machine}: ${outcome}`); // a machine with a record, so never a client's own text
+    return outcome;
+  };
+  return (machine, target) => {
+    const next = last.then(() => end(machine, target));
+    last = next.catch(() => undefined);
+    return next;
+  };
 }
 
 /** The daemon's health (#975): asks the thread for a reading every 10 s and keeps what comes of it, in this process's memory only. */
@@ -160,5 +194,6 @@ export function createSampler({ home, platform, startWorker, options, owners, re
       notRunning: notRunningIn(tables.since(highSince), owners), distros: distros.health(),
     }),
     processes: () => tables.read(),
+    end: endsOf({ owners, records, log }, host, distros),
   };
 }

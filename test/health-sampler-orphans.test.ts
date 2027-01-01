@@ -21,13 +21,14 @@ const LIVE: PtyOwner = { id: 'L', machine: 'local', activityId: 'a', role: 'sess
 
 interface Rig {
   sampler: Sampler; worker: FakeHealthWorker; asked: (AskedPtys | undefined)[]; pruned: unknown[][]; booted: string[][]; due: Set<string>;
-  far: { isOff: boolean; tableFails: boolean }; tick(): void;
+  ends: unknown[][]; far: { isOff: boolean; tableFails: boolean }; tick(): void;
 }
 function rig(t: TestContext, platform: NodeJS.Platform = 'linux'): Rig {
   t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: NOW });
   const worker = new FakeHealthWorker();
   const [asked, pruned, booted, due] = [[] as (AskedPtys | undefined)[], [] as unknown[][], [] as string[][], new Set<string>()];
   const far = { isOff: false, tableFails: false };
+  const ends: unknown[][] = [];
   const records: HealthRecords = noRecords({
     ended: (machine) => {
       if (machine === 'local') return [record('E', 'local', { pid: 7 }), record('L', 'local')];
@@ -44,13 +45,17 @@ function rig(t: TestContext, platform: NodeJS.Platform = 'linux'): Rig {
       if (far.isOff) return undefined;
       return { bootId: 'boot-1', ...(of === undefined || far.tableFails ? {} : { table: table([row(20, 'D', 30)], 'boot-1') }) };
     },
+    endProcess: async (target, of) => {
+      ends.push([target, of]);
+      return far.isOff ? undefined : 'ended';
+    },
   };
   const sampler = createSampler({
     home: 'home', platform, startWorker: () => asWorker(worker), options: () => ({ linuxStallLimit: 10 }), records, distros: () => [distro], log: fakeLog().log, now: () => Date.now(),
     owners: () => ({ ptys: [LIVE], running: new Set(), worktrees: new Set() }),
   });
   t.after(() => sampler.stop());
-  return { sampler, worker, asked, pruned, booted, due, far, tick: () => t.mock.timers.tick(EVERY) };
+  return { sampler, worker, asked, pruned, booted, due, ends, far, tick: () => t.mock.timers.tick(EVERY) };
 }
 const settled = (): Promise<void> => new Promise((resolve) => { setImmediate(resolve); });
 
@@ -120,4 +125,57 @@ test('a machine that is due gets one table at a tick, with nobody asking; a dist
     await settled();
   }
   assert.deepEqual([worker.tables.length, tables()], [1, 1]);
+});
+
+const TARGET = { pid: 10, startKey: 's10', ptyId: 'E' };
+
+test('an end goes to its machine with the ptys to look for, and the next list is a new table (#981)', async (t) => {
+  const { sampler, worker, asked, ends } = rig(t);
+  let answered = 0;
+  const read = async (): Promise<void> => {
+    const reading = sampler.processes();
+    if (worker.tables.length > answered) { answered += 1; worker.answerTable(table([row(10, 'E', 10)])); }
+    await reading;
+  };
+  sampler.start();
+  await read();
+  await read();
+  assert.equal(worker.tables.length, 1, 'fresh');
+  const ending = sampler.end('local', TARGET);
+  await settled();
+  worker.answerEnd('ended');
+  assert.deepEqual([await ending, worker.ends], ['ended', [TARGET]]);
+  await read();
+  const distroTables = asked.filter((of) => of !== undefined).length;
+  assert.deepEqual([worker.tables.length, distroTables], [2, 1], 'only the host\'s expired');
+  const far = { pid: 20, startKey: 's20', ptyId: 'D', bootId: 'boot-1' };
+  assert.equal(await sampler.end(X, far), 'ended');
+  assert.deepEqual(ends, [[far, { ptyIds: [], endedIds: ['D'] }]]);
+  await read();
+  assert.equal(asked.filter((of) => of !== undefined).length, 2);
+});
+
+test('an id an activity owns, a live one and one of another machine are refused before anything is asked (#981)', async (t) => {
+  const { sampler, worker, ends } = rig(t);
+  sampler.start();
+  for (const [machine, ptyId] of [['local', 'L'], ['local', 'D'], [X, 'E'], ['wsl:Y', 'D']]) {
+    assert.equal(await sampler.end(machine, { ...TARGET, ptyId }), 'not_orphan', `${machine} ${ptyId}`);
+  }
+  assert.deepEqual([worker.ends, ends], [[], []]);
+});
+
+test('ends run one at a time, and a distro not connected fails its own (#981)', async (t) => {
+  const { sampler, worker, far } = rig(t);
+  far.isOff = true;
+  sampler.start();
+  const [first, second] = [sampler.end('local', TARGET), sampler.end('local', { ...TARGET, pid: 12 })];
+  const third = sampler.end(X, { ...TARGET, ptyId: 'D', bootId: 'boot-1' });
+  await settled();
+  assert.equal(worker.ends.length, 1);
+  worker.answerEnd('failed');
+  assert.equal(await first, 'failed');
+  await settled();
+  assert.deepEqual(worker.ends.map(({ pid }) => pid), [10, 12]);
+  worker.answerEnd('ended');
+  assert.deepEqual([await second, await third], ['ended', 'failed']);
 });

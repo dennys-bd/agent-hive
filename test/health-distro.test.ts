@@ -155,3 +155,16 @@ test('latest() has the tables of the distros still listed: one that disconnected
   await distros.sample();
   assert.deepEqual([distros.latest(), distros.health()?.length], [[], 1], 'what it ran before the restart is not what runs now');
 });
+
+test('an end that throws or passes its time is failed, and so is one on a distro nobody uses (#981)', async (t) => {
+  const alive = setInterval(() => undefined, 1000);
+  t.after(() => clearInterval(alive));
+  const target = { pid: 11, startKey: 's', ptyId: 'E', bootId: 'boot-1' };
+  const X: Machine = { ...fakeMachine({ id: 'wsl:X' }), endProcess: async () => { throw new MachineError('probe-secret', { code: 'machine_unavailable' }); } };
+  const Y: Machine = {
+    ...fakeMachine({ id: 'wsl:Y' }),
+    endProcess: (_target, _asked, { signal }) => new Promise((_resolve, reject) => { signal.addEventListener('abort', () => reject(new MachineError('cancelled', { code: 'ABORT_ERR' }))); }),
+  };
+  const { distros } = rig([X, Y], { endLimitMs: 20 });
+  assert.deepEqual([await distros.end('wsl:X', target), await distros.end('wsl:Y', target), await distros.end('wsl:Z', target)], ['failed', 'failed', 'failed']);
+});
