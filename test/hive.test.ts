@@ -23,6 +23,7 @@ import { USAGE_FILE } from '../src/usage-store.js';
 import type { AgentAvailability, RateLimits, SettingsInfo, Source, SourceItem, SourceSpec, Task } from '../src/types.js';
 import { APPROVAL_MINUTES_DEFAULT, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, SHUTDOWN_IDLE_DEFAULT, SIDEBARS_PER_VIEW_DEFAULTS, SIGNALS_DEFAULTS, VIEWER_DEFAULTS, MCP_DEFAULTS } from '../src/types.js';
 import { AUTH, GITHUB_ENTRY, LOCAL_STAGES, STAGES, combConfig, fakeSourceFactory, tempHive, claudePlan } from './fakes.js';
+import { asWorker, FakeHealthWorker } from './health-fake-worker.js';
 import { settingsBody } from './review-server.js';
 import { tempDir, type AfterHost } from './temp-dir.js';
 
@@ -103,6 +104,18 @@ test('bootHive falls back to setup mode when the configured source is unusable',
   assert.deepEqual(info.config?.comb.sources, [GITHUB_ENTRY]); // the form reopens prefilled with what was saved
   assert.equal(info.error, `source board: ${UNREADABLE}`);
   assert.equal(info.proposedWorkspace, undefined, 'a saved config prefills the form: nothing is proposed');
+});
+
+test('bootHive hands the server the health thread, on the home it booted (#975)', async (t) => {
+  const { home } = await hiveWithConfig(t, {});
+  const worker = new FakeHealthWorker();
+  const homes: string[] = [];
+  const { server, port } = await bootHive(home, { healthWorker: (of) => { homes.push(of); return asWorker(worker); } });
+  t.after(() => server.close());
+  assert.deepEqual([homes, worker.asked > 0], [[home], true]);
+  worker.answer({ cores: 4 });
+  const res = await fetch(`http://127.0.0.1:${port}/health`, { headers: asClient(home) });
+  assert.equal(((await res.json()) as { machine: { cores?: number } }).machine.cores, 4);
 });
 
 test('bootHive opens the read model before the boot adapters and hands it to each; a fallback to setup mode keeps it for the next save (#190, #401)', async (t) => {

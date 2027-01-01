@@ -1,0 +1,192 @@
+import { test, type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { setTimeout as sleep } from 'node:timers/promises';
+import type { LoopStats } from '../src/health/daemon-stats.js';
+import { healthOptions } from '../src/health/options.js';
+import { createSampler, type HealthWorker, type Sampler, startHealthWorker } from '../src/health/sampler.js';
+import type { MachineReading } from '../src/health/types.js';
+import { fakeLog } from './fakes.js';
+import { asWorker, FakeHealthWorker } from './health-fake-worker.js';
+import { tempDir } from './temp-dir.js';
+
+const NOW = 1_800_000_000_000;
+const EVERY = 10_000;
+const FIGURES = { cores: 4, diskFree: 700, memory: { used: 600, total: 1000 }, swap: { used: 0, total: 0 } };
+const READING: MachineReading = { ...FIGURES, cpuTicks: { busy: 100, total: 400 }, rss: 50, stalled: 9.99 };
+const LATER: MachineReading = { ...READING, cpuTicks: { busy: 150, total: 600 } }; // 50 busy of the 200 since
+
+interface Rig { sampler: Sampler; workers: FakeHealthWorker[]; lines: string[]; limit: { value: number }; refuse: { next: boolean }; tick(): void }
+
+function rig(t: TestContext): Rig {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: NOW });
+  const workers: FakeHealthWorker[] = [];
+  const { log, lines } = fakeLog();
+  const limit = { value: 10 };
+  const refuse = { next: false };
+  const startWorker = (): HealthWorker => {
+    if (refuse.next) throw new Error('no thread');
+    const fake = new FakeHealthWorker();
+    workers.push(fake);
+    return asWorker(fake);
+  };
+  const sampler = createSampler({ home: 'home', platform: 'linux', startWorker, options: () => ({ linuxStallLimit: limit.value }), log, now: () => Date.now() });
+  t.after(() => sampler.stop());
+  return { sampler, workers, lines, limit, refuse, tick: () => t.mock.timers.tick(EVERY) };
+}
+
+const newest = (workers: FakeHealthWorker[]): FakeHealthWorker => {
+  const last = workers.at(-1);
+  assert.ok(last !== undefined, 'a worker was started');
+  return last;
+};
+const warnings = (lines: string[]): string[] => lines.filter((line) => line.startsWith('WARN'));
+
+test('before the first answer there is no figure, but the daemon\'s own are there (#975)', (t) => {
+  const { sampler, workers } = rig(t);
+  sampler.start();
+  assert.equal(newest(workers).asked, 1, 'asked at once, not after 10 s');
+  assert.equal(newest(workers).listenersAtUnref, 3, 'unref comes after the listeners, or the message one holds the process');
+  const { machine, daemon, history } = sampler.snapshot();
+  assert.deepEqual([machine, history], [{ platform: 'linux' }, { cpu: [], memory: [] }]);
+  assert.equal(daemon.pid, process.pid);
+  assert.ok(daemon.uptime > 0);
+  assert.equal(daemon.rss, undefined);
+});
+
+test('the first sample has no cpu, since the average since boot would be a wrong number; the second has it (#975)', (t) => {
+  const { sampler, workers, tick } = rig(t);
+  sampler.start();
+  const worker = newest(workers);
+  worker.answer(READING);
+  const first = sampler.snapshot();
+  assert.deepEqual(first.machine, { platform: 'linux', ...FIGURES, cpu: undefined, pressure: 'normal' });
+  assert.equal(first.daemon.rss, 50);
+  assert.deepEqual(first.history, { cpu: [], memory: [{ at: NOW, value: 600 }] });
+  tick();
+  assert.equal(worker.asked, 2);
+  worker.answer(LATER);
+  const second = sampler.snapshot();
+  assert.equal(second.machine.cpu, 25);
+  assert.deepEqual(second.history, { cpu: [{ at: NOW + EVERY, value: 25 }], memory: [{ at: NOW, value: 600 }, { at: NOW + EVERY, value: 600 }] });
+  tick();
+  worker.answer(LATER); // the same ticks: no cpu, never NaN
+  assert.equal(sampler.snapshot().machine.cpu, undefined);
+  assert.equal(sampler.snapshot().history.cpu.length, 1);
+});
+
+test('the pressure is the system\'s own word, or the stall figure against the limit of that sample (#975)', (t) => {
+  const { sampler, workers, limit, tick } = rig(t);
+  sampler.start();
+  const pressureOf = (reading: MachineReading): string | undefined => {
+    newest(workers).answer(reading);
+    const { pressure } = sampler.snapshot().machine;
+    tick();
+    return pressure;
+  };
+  assert.equal(pressureOf(READING), 'normal');
+  assert.equal(pressureOf({ ...READING, stalled: 10 }), 'high');
+  limit.value = 5; // a saved setting counts at the next sample
+  assert.equal(pressureOf(READING), 'high');
+  assert.equal(pressureOf({ ...READING, stalled: undefined }), undefined);
+  assert.equal(pressureOf({ ...READING, stalled: undefined, pressure: 'high' }), 'high');
+});
+
+test('a worker that does not answer is replaced at the next tick, its figures dropped and the history kept (#975)', (t) => {
+  const { sampler, workers, lines, tick } = rig(t);
+  sampler.start();
+  const first = newest(workers);
+  first.answer(READING);
+  tick();
+  tick(); // the second question had no answer
+  assert.equal(workers.length, 2);
+  assert.equal(first.ended, true);
+  const { machine, history } = sampler.snapshot();
+  assert.deepEqual([machine, history.memory.length], [{ platform: 'linux' }, 1], 'an old pressure is never served');
+  first.answer(READING);
+  assert.equal(sampler.snapshot().machine.memory, undefined, 'a late answer of the replaced worker counts for nothing');
+  newest(workers).answer(LATER);
+  assert.deepEqual([sampler.snapshot().machine.cpu, sampler.snapshot().history.memory.length], [25, 2]);
+  assert.deepEqual(lines, ['WARN health: the sampling thread failed: no answer in 10 s', 'INFO health: the sampling thread answers again']);
+});
+
+test('an error or an exit drops the figures at once, and the next tick starts a new worker (#975)', (t) => {
+  const { sampler, workers, lines, tick } = rig(t);
+  sampler.start();
+  newest(workers).answer(READING);
+  newest(workers).fail('boom');
+  assert.equal(sampler.snapshot().machine.memory, undefined);
+  assert.equal(workers.length, 1);
+  tick();
+  assert.equal(workers.length, 2);
+  newest(workers).leave(3);
+  tick();
+  assert.equal(workers.length, 3);
+  assert.deepEqual(warnings(lines), ['WARN health: the sampling thread failed: boom'], 'only the first of a row is logged');
+  newest(workers).answer(READING);
+  newest(workers).leave(3);
+  assert.equal(warnings(lines).at(-1), 'WARN health: the sampling thread failed: it exited (3)');
+  assert.equal(sampler.snapshot().history.memory.length, 2);
+});
+
+test('a thread that cannot start is the same failure, tried again every 10 s (#975)', (t) => {
+  const { sampler, workers, lines, refuse, tick } = rig(t);
+  refuse.next = true;
+  sampler.start();
+  tick();
+  assert.deepEqual([workers.length, warnings(lines)], [0, ['WARN health: the sampling thread failed: no thread']]);
+  refuse.next = false;
+  tick();
+  newest(workers).answer(READING);
+  assert.equal(sampler.snapshot().machine.cores, 4);
+});
+
+test('stop ends the timer and the worker, and its exit is no failure; twice, or before a start, it does nothing (#975)', async (t) => {
+  const { sampler, workers, lines, tick } = rig(t);
+  await sampler.stop();
+  sampler.start();
+  const worker = newest(workers);
+  await sampler.stop();
+  await sampler.stop();
+  tick();
+  assert.deepEqual([worker.ended, worker.asked, workers.length, lines], [true, 1, 1, []]);
+});
+
+test('the event loop\'s figures are the last window\'s: none before the first tick, one take per tick, and stop ends the monitor (#975)', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const calls: string[] = [];
+  const loopStats = (): LoopStats => ({ take: () => { calls.push('take'); return { mean: calls.length, p99: 9 }; }, stop: () => { calls.push('stop'); } });
+  const sampler = createSampler({ home: 'home', platform: 'linux', startWorker: () => asWorker(new FakeHealthWorker()), options: () => healthOptions(undefined), loopStats, log: fakeLog().log, now: () => NOW });
+  sampler.start();
+  assert.equal(sampler.snapshot().daemon.eventLoop, undefined);
+  t.mock.timers.tick(EVERY);
+  assert.deepEqual(sampler.snapshot().daemon.eventLoop, { mean: 1, p99: 9 });
+  t.mock.timers.tick(EVERY);
+  assert.deepEqual(sampler.snapshot().daemon.eventLoop, { mean: 2, p99: 9 });
+  await sampler.stop();
+  assert.deepEqual(calls, ['take', 'take', 'stop']);
+});
+
+test('with no way to start a thread nothing starts, and the snapshot still answers (#975)', (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { log, lines } = fakeLog();
+  const sampler = createSampler({ home: 'home', platform: 'darwin', startWorker: undefined, options: () => healthOptions(undefined), log, now: () => NOW });
+  sampler.start();
+  t.mock.timers.tick(EVERY);
+  assert.deepEqual([sampler.snapshot().machine, lines], [{ platform: 'darwin' }, []]);
+});
+
+test('the Linux limit is 10 until Settings has one (#975)', () => {
+  assert.deepEqual(healthOptions(undefined), { linuxStallLimit: 10 });
+});
+
+test('the sampler gets its first figures from the real thread (#975)', async (t) => {
+  const { log, lines } = fakeLog();
+  const sampler = createSampler({ home: await tempDir(t, 'health-'), platform: process.platform, startWorker: startHealthWorker, options: () => healthOptions(undefined), log, now: Date.now });
+  t.after(() => sampler.stop());
+  sampler.start();
+  const deadline = Date.now() + 9000; // under the 10 s of a second question
+  while (sampler.snapshot().machine.cores === undefined && Date.now() < deadline) await sleep(20);
+  const { machine, daemon, history } = sampler.snapshot();
+  assert.ok(machine.memory !== undefined && machine.diskFree !== undefined && daemon.rss !== undefined, JSON.stringify({ machine, lines }));
+  assert.equal(history.memory.length, 1);
+});
