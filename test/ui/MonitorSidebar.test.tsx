@@ -19,7 +19,7 @@ beforeEach(() => {
 afterEach(() => { resetMonitorFocus(); vi.unstubAllGlobals(); });
 
 const SLOT: Omit<MonitorSlotProps, 'isShown' | 'activities'> = { // #964, #966: what every slot gets
-  sideTab: 'files', isSideOpen: false, workers: [], fontFamily: 'ui-monospace, monospace', fileLinks: false, showTask: () => {},
+  sideTab: 'files', isSideOpen: false, isSidebarOpen: true, workers: [], fontFamily: 'ui-monospace, monospace', fileLinks: false, showTask: () => {},
   openActivity: () => {}, openRun: () => {}, ops: { holdRun: () => {}, replaceRun: () => {}, releaseRun: () => {} },
 };
 function show(activities: readonly Activity[] = MONITOR_ACTIVITIES): void {

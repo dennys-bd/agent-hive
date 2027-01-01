@@ -89,7 +89,7 @@ const DropLine = ({ side }: { side: 'before' | 'after' }) => (
   <span aria-hidden="true" data-drop-line={side} className={`pointer-events-none absolute inset-y-0 w-0.5 rounded-full bg-primary ${side === 'before' ? '-left-[7px]' : '-right-[7px]'}`} />
 );
 
-interface PanelsProps extends Omit<MonitorSlotProps, 'isShown' | 'activities' | 'sideTab' | 'isSideOpen'> { panels: readonly GridPanel[]; cells: PackedGrid['cells']; expanded?: string; commandRuns: CommandRuns; organize?: OrganizeGrid }
+interface PanelsProps extends Omit<MonitorSlotProps, 'isShown' | 'activities' | 'sideTab' | 'isSideOpen' | 'syncs' | 'isSidebarOpen'> { panels: readonly GridPanel[]; cells: PackedGrid['cells']; expanded?: string; commandRuns: CommandRuns; organize?: OrganizeGrid }
 
 // Keyed by activity, never by filter: a panel two filters show keeps its terminal. The expanded one (#966) hides the others and unmounts none, or each
 // ⌃N would connect and replay a terminal again. `hidden` takes the place of `grid`: together the later class in the sheet would win
@@ -115,7 +115,7 @@ const gridStyle = (columns: number, rows: number) => ({
   gridTemplateRows: `repeat(${rows}, ${rows > MAX_SHARED_ROWS ? `${ROW_HEIGHT}px` : 'minmax(0, 1fr)'})`,
 });
 
-interface ShownGridProps extends Omit<MonitorSlotProps, 'isShown' | 'sideTab' | 'isSideOpen'> { commandRuns: CommandRuns }
+interface ShownGridProps extends Omit<MonitorSlotProps, 'isShown' | 'sideTab' | 'isSideOpen' | 'syncs' | 'isSidebarOpen'> { commandRuns: CommandRuns }
 
 // Mounted only while the monitor shows, so coming back settles the order again
 function ShownGrid({ activities, ...slot }: ShownGridProps) {
@@ -165,7 +165,7 @@ function ShownGrid({ activities, ...slot }: ShownGridProps) {
 /** The monitor's centre (#963): mounted under every view, drawing nothing while hidden; the focus store's list stays as it was. Shown, the bar and
  * the filter's panels in their grid, or its empty state (#965). The command runs are read here, once for every panel, so the failures already seen
  * outlive a switch of view (#973). */
-export function MonitorGrid({ isShown, sideTab: _sideTab, isSideOpen: _isSideOpen, ...slot }: MonitorSlotProps) {
+export function MonitorGrid({ isShown, sideTab: _sideTab, isSideOpen: _isSideOpen, syncs: _syncs, isSidebarOpen: _isSidebarOpen, ...slot }: MonitorSlotProps) {
   const commandRuns = useCommandRuns();
   return isShown ? <ShownGrid {...slot} commandRuns={commandRuns} /> : null;
 }

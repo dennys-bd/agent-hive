@@ -87,7 +87,7 @@ export function tearDownPanels(): void {
 const nothing = (): void => undefined;
 /** What the monitor's slots hand a panel beyond its activity, all of it doing nothing (#966). */
 export const SLOT: Omit<MonitorSlotProps, 'isShown' | 'activities' | 'sideTab'> = {
-  isSideOpen: false, workers: [], fontFamily: 'ui-monospace, monospace', fileLinks: false, showTask: nothing,
+  isSideOpen: false, isSidebarOpen: false, workers: [], fontFamily: 'ui-monospace, monospace', fileLinks: false, showTask: nothing,
   openActivity: nothing, openRun: nothing, ops: { holdRun: nothing, replaceRun: nothing, releaseRun: nothing },
 };
 export const noActions: PanelActions = { open: nothing, toggleExpand: nothing, isWaking: false, dialog: null };
