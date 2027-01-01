@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
 import type { HealthWorker } from '../src/health/sampler.js';
-import type { MachineReading } from '../src/health/types.js';
+import type { FolderReading, MachineReading } from '../src/health/types.js';
+import type { SizeWorker } from '../src/health/worktrees-size.js';
 
 /** A sampling thread that reads nothing (#975): the test answers for it. */
 export class FakeHealthWorker extends EventEmitter {
@@ -22,3 +23,11 @@ export class FakeHealthWorker extends EventEmitter {
 }
 
 export const asWorker = (fake: FakeHealthWorker): HealthWorker => fake as unknown as HealthWorker;
+
+/** A folder's thread that walks nothing (#982): the test answers for it. */
+export class FakeSizeWorker extends FakeHealthWorker {
+  constructor(readonly folder: string) { super(); }
+  read(reading: FolderReading): void { this.emit('message', reading); }
+}
+
+export const asSizeWorker = (fake: FakeSizeWorker): SizeWorker => fake as unknown as SizeWorker;
