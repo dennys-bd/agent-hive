@@ -49,3 +49,6 @@ export const NO_HANGUP: string | false = process.platform === 'win32' && 'win32 
 
 // #971: the distro's stop reads /proc and its test starts a setsid child; macOS has neither, and the wsl-* lanes run it in a real distro
 export const ONLY_LINUX: string | false = process.platform !== 'linux' && 'Linux only: the script reads /proc, and the test starts a setsid child';
+
+// #977: koffi's binary package is installed on Windows x64 alone, so the real reads run on the Windows lane
+export const ONLY_WIN32_X64: string | false = (process.platform !== 'win32' || process.arch !== 'x64') && 'Windows x64 only: the native library of the health reads is installed nowhere else (#977)';
