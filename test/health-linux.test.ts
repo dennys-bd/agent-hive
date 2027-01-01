@@ -32,6 +32,13 @@ test('parseMeminfo: memory used is what MemAvailable leaves, never MemFree (#975
   assert.deepEqual(parseMeminfo(without('SwapFree')), { memory: MEMORY, swap: undefined });
 });
 
+test('MemFree stands for a missing MemAvailable only where it is allowed: a distro on WSL 1, never a Linux host (#979)', async () => {
+  const wsl1 = without('MemAvailable');
+  assert.deepEqual(parseMeminfo(wsl1, true).memory, { used: (16_373_452 - 812_340) * KB, total: 16_373_452 * KB });
+  assert.deepEqual(parseMeminfo(MEMINFO, true).memory, MEMORY, 'MemAvailable wins where the kernel has it');
+  assert.equal((await readLinux(fakeIo({ readText: reads({ '/proc/meminfo': wsl1 }) }))).memory, undefined);
+});
+
 test('parseMeminfo: a machine with no swap has 0 of 0, not an unknown one (#975)', () => {
   assert.deepEqual(parseMeminfo('SwapTotal:             0 kB\nSwapFree:              0 kB\n').swap, { used: 0, total: 0 });
 });

@@ -148,3 +148,6 @@ export interface ProcessIo {
   cores(): number;
   now(): number;
 }
+
+/** The part of it that reads Linux's /proc: all a distro's helper has (#979). */
+export type ProcIo = Pick<ProcessIo, 'listProc' | 'readProc' | 'readLink' | 'cores' | 'now'>;

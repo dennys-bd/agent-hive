@@ -1,6 +1,6 @@
 // The process table on macOS and Linux (#978). Only types are imported: a WSL distro's helper will load this file too (#979).
 // Both readers see every environment of the user's processes, and macOS's every argument: what they answer holds the tag asked about and nothing else of them.
-import type { ProcessIo, RawProcess } from './types.js';
+import type { ProcessIo, ProcIo, RawProcess } from './types.js';
 
 const KB = 1024;
 const MS = 1000;
@@ -41,13 +41,13 @@ export async function readDarwinProcesses(io: ProcessIo, ids: ReadonlySet<string
 
 // Node names its main thread MainThread, and the kernel shows that as the process's name. A title a program gave itself is its name here too, and may
 // hold its arguments: only the first word is kept, and one that is a path gives way to the executable's name
-function linuxName(io: ProcessIo, pid: string, comm: string): string {
+function linuxName(io: ProcIo, pid: string, comm: string): string {
   const word = comm.split(' ')[0];
   if (word !== 'MainThread' && !word.includes('/')) return word;
   return io.readLink(`/proc/${pid}/exe`)?.replace(/ \(deleted\)$/, '').split('/').at(-1) ?? word.split('/')[0];
 }
 
-function linuxProcess(io: ProcessIo, pid: string, bootAt: number, ids: ReadonlySet<string>): RawProcess[] {
+function linuxProcess(io: ProcIo, pid: string, bootAt: number, ids: ReadonlySet<string>): RawProcess[] {
   const stat = io.readProc(`/proc/${pid}/stat`);
   const status = io.readProc(`/proc/${pid}/status`);
   if (stat === undefined || status === undefined) return []; // it ended meanwhile
@@ -64,7 +64,7 @@ function linuxProcess(io: ProcessIo, pid: string, bootAt: number, ids: ReadonlyS
 }
 
 /** Synchronous under its promise: over a thousand async reads would queue on the thread pool the daemon shares. */
-export async function readLinuxProcesses(io: ProcessIo, ids: ReadonlySet<string>): Promise<RawProcess[]> {
+export async function readLinuxProcesses(io: ProcIo, ids: ReadonlySet<string>): Promise<RawProcess[]> {
   const uptime = Number.parseFloat(io.readProc('/proc/uptime') ?? '');
   if (Number.isNaN(uptime)) throw new Error('no /proc/uptime');
   const bootAt = io.now() - uptime * MS;
