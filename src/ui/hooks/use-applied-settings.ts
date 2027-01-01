@@ -6,7 +6,7 @@ import { VARIABLES_CHANGED } from '@/lib/workspace-values';
 
 export interface AppliedSettings {
   isWaiting: boolean; // the form's save waits: the draft may hold what an apply replaced
-  isApplying: boolean; // an apply of this page is on its way, whatever shows
+  isApplying: boolean; // an apply of any page is on its way, whatever shows
   begin(): boolean; // false: one is already on its way
   settle(isUnchanged: boolean): void; // its answer. isUnchanged: nothing was written, so nothing is read
 }
@@ -20,6 +20,7 @@ const pages = new Set<(isUnchanged: boolean) => void>();
 export function useAppliedSettings(form: SettingsForm, change: (next: SettingsForm) => void, reloadVariables: () => Promise<void>): AppliedSettings {
   const [isApplying, setApplying] = useState(isRunning);
   const [isReading, setReading] = useState(false);
+  const wasRunning = useRef(isApplying); // as the first render saw it
   const giveUp = useRef<(() => void) | undefined>(undefined);
   const latest = useRef({ form, change });
   latest.current = { form, change };
@@ -40,6 +41,8 @@ export function useAppliedSettings(form: SettingsForm, change: (next: SettingsFo
       if (!isUnchanged) read(); // in the same render, so the save is never free in between
     };
     pages.add(settled);
+    if (wasRunning.current && !isRunning) settled(false); // the answer came between that render and this
+    wasRunning.current = false;
     const unhear = onProposalEvent(read);
     return () => {
       pages.delete(settled);
