@@ -67,13 +67,13 @@ function RailButton({ Icon, label, keys, isActive = false, isDimmed = false, dis
  * while any session needs the user, whatever its status: the home lists which. One on monitor while memory pressure is high (#983). */
 export function ViewRail({ center, onView, hasWaiting, onOpenShortcuts, onOpenSettings }: ViewRailProps) {
   const isRun = useRunHive() !== undefined;
-  const isPressed = useHealth()?.machine.pressure === 'high';
+  const isPressureHigh = useHealth()?.machine.pressure === 'high';
   return (
     <nav aria-label={t('rail.label')} style={{ width: RAIL_WIDTH }} className="flex shrink-0 flex-col gap-1 border-r border-border py-1.5">
       {VIEW_SHORTCUTS.map(([panel, id]) => {
         const { Icon, label } = VIEW[panel as CenterMode];
         const isOutside = isRun && OUTSIDE_RUN.has(panel);
-        const hasPressureDot = panel === 'monitor' && isPressed;
+        const hasPressureDot = panel === 'monitor' && isPressureHigh;
         return (
           <RailButton key={panel} note={hasPressureDot ? t('rail.memoryPressure') : undefined} Icon={Icon} label={t(label)} keys={binding(id)} isActive={center === panel} disabled={isOutside} isDimmed={isOutside} onClick={() => onView(panel)}>
             {panel === 'activities' && hasWaiting && <span data-waiting-dot="" aria-hidden="true" className={DOT} />}
