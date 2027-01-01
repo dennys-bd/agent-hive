@@ -227,9 +227,11 @@ export function createWslMachine(distro: string, deps: WslMachineDeps): WslMachi
     starting = undefined;
     throw closing.signal.aborted ? unavailable(id, CLOSED, err) : asUnavailable(id, err);
   };
+  const open = (): Live | undefined => (current !== undefined && !current.link.isEnded() ? current : undefined);
   const ready = (): Promise<Live> => {
     if (closing.signal.aborted) return Promise.reject(unavailable(id, CLOSED));
-    if (current !== undefined && !current.link.isEnded()) return Promise.resolve(current);
+    const live = open();
+    if (live !== undefined) return Promise.resolve(live);
     const held = node.held(); // #1314: its Node is on its way, or could not be brought: nothing is probed
     if (held !== undefined) return Promise.reject(unavailable(id, held));
     starting ??= startLive({ id, deps: { ...deps, distro }, stable, closing: closing.signal, node, bundle: readBundle }).then(adopt, drop);
@@ -245,7 +247,8 @@ export function createWslMachine(distro: string, deps: WslMachineDeps): WslMachi
       throw unavailable(id, STARTING);
     },
     wslVersion: () => lastVersion, // never starts the helper: a caller that needs it fresh makes a call first (#946 decision 6)
-    isConnected: () => current !== undefined && !current.link.isEnded(),
+    isConnected: () => open() !== undefined,
+    health: async (ptyIds, opts) => open()?.machine.health?.(ptyIds, opts), // #979: never ready(), which would start the distro for a sample
     whenReady: () => node.whenReady(ready),
     hiveNode: () => (lastProbe?.isHiveNode ? lastProbe.nodeVersion : undefined),
     readTools: async () => {
