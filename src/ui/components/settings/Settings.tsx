@@ -12,6 +12,7 @@ import { ClickupScopesContext, useClickupScopesStore } from '@/hooks/use-clickup
 import { type JiraLoad, useJiraSourceOptions } from '@/hooks/use-jira-source-options';
 import { useAppliedSettings } from '@/hooks/use-applied-settings';
 import { useCreatedWorkspaces } from '@/hooks/use-created-workspaces';
+import { useProposalReview } from '@/hooks/use-proposal-review';
 import { useProtocol } from '@/hooks/use-protocol';
 import { useVariableForms } from '@/hooks/use-variable-forms';
 import { useVariables } from '@/hooks/use-variables';
@@ -20,7 +21,7 @@ import { getJson, postJson } from '@/lib/api';
 import type { NewSource } from '@/lib/flow-sources';
 import { WorkspaceColorsContext } from '@/lib/workspace-color';
 import { withMemoryCap } from '@/lib/memory-cap';
-import { offerAfterSave, useProposalSummaries } from '@/lib/proposals';
+import { offerAfterSave } from '@/lib/proposals';
 import { columnNames, isClickupChosen, isClickupColumns, nestedProblem } from '@/lib/settings-clickup';
 import { holdSettings } from '@/lib/open-workspace';
 import { landOn } from '@/lib/settings-jump';
@@ -116,12 +117,9 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
     const anchor = cardAnchor(next, draft.workspaces);
     if (anchor !== undefined) land(anchor); // #1392
   };
-  // #1410: a proposal that closed takes its page out of the view, or the workspace's next one would replace the list under the user
-  const summaries = useProposalSummaries();
-  const isProposalClosed = view.proposal !== undefined && summaries !== undefined && summaries.find((s) => s.workspace === view.proposal)?.proposal === undefined;
-  useEffect(() => {
-    if (isProposalClosed) setView(({ proposal: _closed, ...rest }) => rest);
-  }, [isProposalClosed]);
+  // #1411: a workspace a save renamed or removed has no page, and its view reads as the list
+  const proposal = info.config?.comb.workspaces.some((w) => w.name === view.proposal) ? view.proposal : undefined;
+  const review = useProposalReview(proposal, applied, (workspace) => openWithin({ section: 'workspaces', workspace }));
   // #1342: a toast's or a notice's link pressed with the page already open asks for another view, by a new object; the draft stays
   const opened = useRef(opening);
   // biome-ignore lint/correctness/useExhaustiveDependencies: only another view moves the page, never a render or an edit
@@ -362,7 +360,7 @@ export function Settings({ info, state, newSource, view: opening, tours: givenTo
             <OpenSettingsContext.Provider value={openWithin}>
             <LeaveSettingsContext.Provider value={requestLeave}>
             <SectionContent
-              key={revision} proposal={view.proposal} onOpenWorkspaces={() => setView({ section: 'workspaces' })} onOpenRules={() => setView({ section: 'rules' })} section={view.section} protocol={protocol} variables={variables} forms={forms} onSection={(section) => setView({ section })} language={view.language} machine={view.machine} onLanguage={(language) => setView({ section: 'editor', language })} draft={draft} info={info} state={state} tours={tours} error={error} source={source} onChange={applyEdit} onCapSaved={capSaved}
+              key={revision} proposal={proposal} review={review} onOpenWorkspaces={() => setView({ section: 'workspaces' })} onOpenRules={() => setView({ section: 'rules' })} section={view.section} protocol={protocol} variables={variables} forms={forms} onSection={(section) => setView({ section })} language={view.language} machine={view.machine} onLanguage={(language) => setView({ section: 'editor', language })} draft={draft} info={info} state={state} tours={tours} error={error} source={source} onChange={applyEdit} onCapSaved={capSaved}
               flow={{
                 newFlow: view.newFlow === true,
                 // #565: by the saved draft's id, so a flow renamed in the draft still counts its saved tasks; a new one counts none
