@@ -76,6 +76,11 @@ test('a reply cut before its end, a silent child and one that cannot start are f
   await assert.rejects(residentTable(() => spawn('hive-no-such-program', [], { stdio: ['pipe', 'pipe', 'ignore'] }))());
 });
 
+test('a reply past its size is a failed read (#978)', async () => {
+  const flood = (): TableChild => spawn(process.execPath, ['-e', "process.stdin.once('data', () => { process.stdout.write('x'.repeat(5000)); setInterval(() => {}, 1000); })"], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+  await assert.rejects(residentTable(flood, 15_000, 1000)(), { message: 'the table is too long' });
+});
+
 test('on the Windows lane one PowerShell answers two tables with this process in them, and ends by itself when idle (#978)', { skip: ONLY_WIN32, timeout: 60_000 }, async (t) => {
   const children: TableChild[] = [];
   const winTable = residentTable(() => {

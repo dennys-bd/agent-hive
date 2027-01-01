@@ -9,12 +9,15 @@ const TICK_MS = 10; // USER_HZ is 100 on every Linux the Hive runs on
 const PS = '/bin/ps';
 // lstart follows the locale and the time zone. 64 MB: with the environments, a Mac in use prints half of execFile's default
 const PS_OPTIONS = { env: { LC_ALL: 'C', TZ: 'UTC' }, timeout: 5000, maxBuffer: 64 * KB * KB };
-const PS_ROW = /^\s*(\d+)\s+(\d+)\s+(\w{3}\s+\w{3}\s+\d+\s+[\d:]+\s+\d{4})\s+(\d+)\s+([\d:.]+)\s+(.+)$/;
+const PS_ROW = /^\s*(\d+)\s+(\d+)\s+(\w{3}\s+\w{3}\s+\d+\s+[\d:]+\s+\d{4})\s+(\d+)\s+([\d:.]+) (.{16}) (.+)$/; // ucomm is padded to its 16
 const TAG = 'HIVE_PTY_ID=';
 
-// A path may hold spaces; anything else is a title the program set, whose later words may be its arguments
-const programOf = (text: string): string =>
-  (text.startsWith('/') ? text.slice(text.lastIndexOf('/') + 1) : text.split(' ')[0]).replace(/^-/, '');
+const baseOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1).replace(/^-/, '');
+
+// A program may replace its command line with a title of its own, whose words may be its arguments: what it runs is read from a line only when the
+// line still names the program the system started. name: the system's own, cut to 15 or 16 characters
+const scriptOf = (name: string, program: string, argv: readonly string[]): string | undefined =>
+  (baseOf(program).slice(0, name.length).toLowerCase() === name.toLowerCase() ? scriptName(name, argv) : undefined);
 
 const secondsOf = (time: string): number => time.split(':').reduce((sum, part) => sum * 60 + Number(part), 0);
 
@@ -35,31 +38,31 @@ const linesByPid = (stdout: string): ReadonlyMap<number, string> => new Map(stdo
 
 export async function readDarwinProcesses(io: ProcessIo, ids: ReadonlySet<string>): Promise<RawProcess[]> {
   const [table, environments] = await Promise.all([
-    io.exec(PS, ['-axo', 'pid=,ppid=,lstart=,rss=,time=,comm='], PS_OPTIONS),
+    io.exec(PS, ['-axo', 'pid=,ppid=,lstart=,rss=,time=,ucomm=,comm='], PS_OPTIONS),
     io.exec(PS, ['-axEww', '-o', 'pid=,command='], PS_OPTIONS),
   ]);
   const lines = linesByPid(environments.stdout);
   return table.stdout.split('\n').flatMap((line): RawProcess[] => {
     const match = PS_ROW.exec(line);
     if (match === null) return [];
-    const [, pid, ppid, startKey, rss, time, comm] = match;
-    const name = programOf(comm);
+    const [, pid, ppid, startKey, rss, time, ucomm, comm] = match;
+    const name = ucomm.trimEnd(); // comm follows the program's title, ucomm never does
     const { argv, tag } = seenIn(lines.get(Number(pid)) ?? '', comm, ids);
     return [{
-      pid: Number(pid), ppid: Number(ppid), startKey, startedAt: Date.parse(`${startKey} UTC`), name, script: scriptName(name, argv),
+      pid: Number(pid), ppid: Number(ppid), startKey, startedAt: Date.parse(`${startKey} UTC`), name, script: scriptOf(name, comm, argv),
       cpuMs: Math.round(secondsOf(time) * MS), ram: Number(rss) * KB, tag,
     }];
   });
 }
 
-// Node names its main thread MainThread, and the kernel shows that as the process's name: the program is then in its arguments. cmdline is read for
-// those and for an interpreter, and for no other process. A title a program set is its name here too, so only its first word is kept
-const READS_ARGV = /^(?:MainThread$|node|bun|deno|python|ruby|perl)/i;
+// Node names its main thread MainThread, and the kernel shows that as the process's name: the program is then its executable's. cmdline is read for
+// an interpreter and for no other process. A title may be the kernel's name here, so only its first word, its program, is kept
+const READS_ARGV = /^(?:node|bun|deno|python|ruby|perl)/i;
 function linuxProgram(io: ProcessIo, pid: string, comm: string): Pick<RawProcess, 'name' | 'script'> {
-  if (!READS_ARGV.test(comm)) return { name: programOf(comm), script: undefined };
+  const name = comm === 'MainThread' ? baseOf((io.readLink(`/proc/${pid}/exe`) ?? comm).replace(/ \(deleted\)$/, '')) : baseOf(comm.split(' ')[0]);
+  if (!READS_ARGV.test(name)) return { name, script: undefined };
   const [program, ...argv] = (io.readProc(`/proc/${pid}/cmdline`) ?? '').split('\0');
-  const name = comm === 'MainThread' && program !== '' ? programOf(program) : programOf(comm);
-  return { name, script: scriptName(name, argv) };
+  return { name, script: scriptOf(name, program, argv) };
 }
 
 function linuxProcess(io: ProcessIo, pid: string, bootAt: number, ids: ReadonlySet<string>): RawProcess[] {

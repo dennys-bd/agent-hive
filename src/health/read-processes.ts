@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, readlinkSync } from 'node:fs';
 import { cpus } from 'node:os';
 import { promisify } from 'node:util';
 import { findPosixShell } from '../posix-shell.js';
@@ -21,17 +21,21 @@ async function msysTags(): Promise<string> {
   return stdout;
 }
 
+// The process ended meanwhile, or is another user's
+function orGone(read: () => string): string | undefined {
+  try {
+    return read();
+  } catch {
+    return undefined;
+  }
+}
+
 /** The real reads, for the worker thread alone (#978): a child and a walk of /proc would hold the main loop. */
 export const processIo = (tableIdleMs: number): ProcessIo => ({
   exec: (file, args, opts) => execFileAsync(file, args, opts),
   listProc: () => readdirSync('/proc').filter((name) => /^\d+$/.test(name)),
-  readProc: (path) => {
-    try {
-      return readFileSync(path, 'utf8');
-    } catch {
-      return undefined; // it ended meanwhile, or is another user's
-    }
-  },
+  readProc: (path) => orGone(() => readFileSync(path, 'utf8')),
+  readLink: (path) => orGone(() => readlinkSync(path)),
   winTable: residentTable(() => startTablePowerShell(tableIdleMs)),
   msysTags,
   cores: () => cpus().length,

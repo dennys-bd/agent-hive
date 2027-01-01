@@ -133,6 +133,7 @@ export interface ProcessIo {
   exec(file: string, args: string[], opts: { env: Record<string, string>; timeout: number; maxBuffer: number }): Promise<{ stdout: string }>;
   listProc(): string[]; // /proc's pids
   readProc(path: string): string | undefined; // undefined: gone, or not ours to read
+  readLink(path: string): string | undefined; // as readProc
   winTable(): Promise<string>; // the resident PowerShell's reply
   msysTags(): Promise<string>; // rejects without Git
   cores(): number;

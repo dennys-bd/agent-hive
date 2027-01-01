@@ -12,7 +12,9 @@ export type TableChild = ChildProcessByStdio<Writable, Readable, null>;
 const TABLE_TIMEOUT_MS = 15_000; // a cold 5.1 on a loaded machine, as win-procs.ts bounds it
 const MS_PER_MINUTE = 60_000;
 const UNITS_PER_MS = 10_000; // Win32_Process counts cpu in 100 ns
+const TABLE_MAX_CHARS = 64 * 1024 * 1024; // as win-procs.ts: command lines can be long
 const END = /(?:^|\n)end\r?\n$/;
+const END_TAIL = 8; // longer than the end line, so each chunk tests the tail alone
 
 /** One table per line read, closed by an `end` line. The stream's own reader: [Console]::In has no asynchronous read in 5.1. No cmdlet (#970). */
 export const tableScript = (idleMs: number): string[] => [
@@ -38,7 +40,7 @@ export function startTablePowerShell(idleMs: number): TableChild {
 }
 
 // One question to one child. It settles once; what fails ends the child, whose next reply could not be told from this one's rest
-function exchange(child: TableChild, timeoutMs: number): Promise<string> {
+function exchange(child: TableChild, timeoutMs: number, maxChars: number): Promise<string> {
   return new Promise((resolve, reject) => {
     let text = '';
     const settle = (finish: () => void): void => {
@@ -54,7 +56,8 @@ function exchange(child: TableChild, timeoutMs: number): Promise<string> {
     });
     const onData = (chunk: string): void => {
       text += chunk;
-      if (END.test(text)) settle(() => resolve(text));
+      if (END.test(text.slice(-END_TAIL))) settle(() => resolve(text));
+      else if (text.length > maxChars) fail('the table is too long');
     };
     const onClose = (): void => fail('the table ended early');
     const onError = (): void => fail('the table could not start');
@@ -67,7 +70,7 @@ function exchange(child: TableChild, timeoutMs: number): Promise<string> {
 }
 
 /** Asks one child table after table, starting it with the first and again after it ended. One question at a time, which thread.ts sees to. */
-export function residentTable(start: () => TableChild, timeoutMs = TABLE_TIMEOUT_MS): () => Promise<string> {
+export function residentTable(start: () => TableChild, timeoutMs = TABLE_TIMEOUT_MS, maxChars = TABLE_MAX_CHARS): () => Promise<string> {
   let child: TableChild | undefined;
   const connect = (): TableChild => {
     const started = start();
@@ -82,7 +85,7 @@ export function residentTable(start: () => TableChild, timeoutMs = TABLE_TIMEOUT
     child ??= connect();
     const asked = child;
     try {
-      return await exchange(asked, timeoutMs);
+      return await exchange(asked, timeoutMs, maxChars);
     } catch (err) {
       if (child === asked) child = undefined;
       throw err;
