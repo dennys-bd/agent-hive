@@ -34,6 +34,7 @@ export interface HealthSnapshot {
   machine: MachineHealth;
   daemon: DaemonHealth;
   history: { cpu: HealthPoint[]; memory: HealthPoint[] }; // oldest first, at most 180 each; memory in bytes used
+  notRunning?: { at: number; activities: { activityId: string; ram: number }[] }; // #978: only while pressure is high; largest first
 }
 
 /** Summed over the cores, since boot. */
@@ -65,4 +66,73 @@ export interface MachineIo {
   freemem(): number;
   rss(): number;
   diskFree(): Promise<number>;
+}
+
+// The process table (#978): GET /health/processes' wire types, then what the threads exchange.
+
+export const TABLE_TTL_MS = 3_000; // the page asks every 5 s: each of its requests gets a new table
+export const TABLE_IDLE_MS = 30_000; // with no request for this long the PowerShell ends, and an older table is no cpu baseline
+
+export type PtyRole = 'session' | 'terminal' | 'command';
+
+export interface ProcessEntry {
+  pid: number;
+  startedAt: number; // epoch ms
+  name: string;
+  script?: string; // what an interpreter runs ("vitest"); never the command line
+  ptyId: string;
+  role: PtyRole; // of its pty
+  isChild: boolean; // false: the session's agent, the terminal's shell or the command itself
+  cpu?: number; // 0 to 100 of the whole machine; absent in a first table
+  ram: number; // resident bytes
+}
+
+export interface ActivityProcesses {
+  activityId: string;
+  cpu?: number; // the sum of its rows'; absent when no row has one
+  ram: number;
+  processes: ProcessEntry[]; // a pty's own process before its children, then by start
+}
+
+/** GET /health/processes. */
+export interface ProcessesSnapshot {
+  at?: number; // epoch ms of the table; absent: none could be read
+  ram?: number; // the Hive's total resident bytes
+  activities: ActivityProcesses[]; // only those with a process
+}
+
+/** A pty to look for. root: the pid of its wrapper, when the daemon knows it. */
+export interface PtyRef { id: string; root?: number }
+
+/** A row that crosses between the threads: a process of a pty asked about. */
+export interface ProcessRow {
+  pid: number;
+  ppid: number;
+  startKey: string; // the system's own text for the start: with the pid, it identifies the process
+  startedAt: number;
+  name: string;
+  script?: string;
+  cpuMs: number; // used since it started
+  ram: number;
+  ptyId: string;
+}
+
+/** ram: the Hive's total, the daemon and what it started included. */
+export interface ProcessTable { at: number; cores: number; ram: number; rows: ProcessRow[] }
+
+export type HealthQuestion = { kind: 'machine' } | { kind: 'processes'; ptys: PtyRef[] };
+export type HealthAnswer = { kind: 'machine'; reading: MachineReading } | { kind: 'processes'; table?: ProcessTable }; // no table: the read failed
+
+/** One process as a reader sees it; never posted. tag: its HIVE_PTY_ID, when it is one asked about. */
+export interface RawProcess extends Omit<ProcessRow, 'ptyId'> { tag?: string }
+
+/** What the process readers read through: the worker's real one, or a test's recorded text. */
+export interface ProcessIo {
+  exec(file: string, args: string[], opts: { env: Record<string, string>; timeout: number; maxBuffer: number }): Promise<{ stdout: string }>;
+  listProc(): string[]; // /proc's pids
+  readProc(path: string): string | undefined; // undefined: gone, or not ours to read
+  winTable(): Promise<string>; // the resident PowerShell's reply
+  msysTags(): Promise<string>; // rejects without Git
+  cores(): number;
+  now(): number;
 }
