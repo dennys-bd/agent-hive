@@ -29,6 +29,7 @@ const en = {
   'rail.plugins': 'plugins',
   'rail.benchmark': 'benchmark',
   'rail.monitor': 'monitor', // #963
+  'rail.memoryPressure': 'memory pressure is high', // #983: why monitor carries a dot
   'rail.shortcutMap': 'shortcut map',
   'rail.settings': 'settings',
   'rail.report': 'report a problem', // #736: above the shortcut map
@@ -4775,6 +4776,7 @@ const pt: Record<MessageKey, string> = {
   'rail.plugins': 'plugins',
   'rail.benchmark': 'benchmark',
   'rail.monitor': 'monitor',
+  'rail.memoryPressure': 'memória em pressão alta',
   'rail.shortcutMap': 'mapa de atalhos',
   'rail.settings': 'configurações',
   'rail.report': 'reportar problema',
