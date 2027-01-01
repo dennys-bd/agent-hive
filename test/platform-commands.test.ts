@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, win32 } from 'node:path';
 import { promisify } from 'node:util';
-import { devToolsCheckCommand, devToolsPaneCommand, devToolsRequestCommand, devToolsResetCommand, HIVE_APP_ID, keepAwakeCommand, revealCommand, shutdownCommand, trashCommand, type PlatformCommand } from '../src/platform-commands.js';
+import { devToolsCheckCommand, devToolsPaneCommand, devToolsRequestCommand, devToolsResetCommand, HIVE_APP_ID, keepAwakeCommand, netstatCommand, revealCommand, shutdownCommand, trashCommand, type PlatformCommand } from '../src/platform-commands.js';
 import { tempDir } from './temp-dir.js';
 
 const POWERSHELL = /^[A-Za-z]:\\.*\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe$/;
@@ -26,6 +26,12 @@ test('shutdownCommand is osascript on macOS, systemctl poweroff on Linux and shu
   assert.match(file, /^[A-Za-z]:\\.*\\System32\\shutdown\.exe$/);
   assert.ok(win32.isAbsolute(file));
   assert.deepEqual(args, ['/s', '/t', '0']);
+});
+
+test('netstatCommand is Windows\' own netstat.exe, never through PATH, with both address families (#980)', () => {
+  const [file, args] = netstatCommand();
+  assert.match(file, /^[A-Za-z]:\\.*\\System32\\netstat\.exe$/);
+  assert.deepEqual(args, ['-ano']);
 });
 
 test('revealCommand is open -R on macOS and xdg-open on Linux, and a path with spaces stays one argv element (#629, #658)', () => {

@@ -8,6 +8,9 @@ export type PlatformCommand = readonly [file: string, args: readonly string[]];
 const windowsDir = (): string => process.env.SystemRoot ?? 'C:\\Windows';
 const system32 = (...parts: string[]): string => win32.join(windowsDir(), 'System32', ...parts);
 
+/** Every connection with its pid (#980). Not -p TCP, which leaves IPv6 out. */
+export const netstatCommand = (): PlatformCommand => [system32('netstat.exe'), ['-ano']];
+
 /** A PowerShell single-quoted literal: inside one only a quote is special, and PowerShell reads the curly ones as quotes too. */
 const psLiteral = (value: string): string => `'${value.replace(/['\u2018\u2019\u201A\u201B]/g, '$&$&')}'`;
 
