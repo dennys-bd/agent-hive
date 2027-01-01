@@ -31,7 +31,7 @@ export async function readDarwinProcesses(io: ProcessIo, ids: ReadonlySet<string
   return table.stdout.split('\n').flatMap((line): RawProcess[] => {
     const match = PS_ROW.exec(line);
     if (match === null) return [];
-    const [, pid, ppid, startKey, rss, time, name] = match; // ucomm, since comm follows a title the program gave itself
+    const [, pid, ppid, startKey, rss, time, name] = match; // ucomm, cut to 16 characters, since comm follows a title the program gave itself
     return [{
       pid: Number(pid), ppid: Number(ppid), startKey, startedAt: Date.parse(`${startKey} UTC`), name,
       cpuMs: Math.round(secondsOf(time) * MS), ram: Number(rss) * KB, tag: tags.get(Number(pid)),

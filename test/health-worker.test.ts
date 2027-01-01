@@ -124,7 +124,12 @@ test('on the Windows lane a node that a script execs is its pty\'s own process, 
   const row = await rowFor(worker, { id: 'health-shim', root: shell.pid }, ({ pid }) => pid === child);
   assert.equal(row.name, 'node');
   const owner = { id: 'health-shim', root: shell.pid, activityId: 'a', role: 'command', isLive: true } as const;
-  const tables = createProcessTables({ ask: (ptys) => tableOf(worker, ptys), owners: () => ({ ptys: [owner], running: new Set() }), platform: 'win32', now: Date.now });
+  // A hidden spawn gets a console of its own, whose conhost.exe is the shell's child; a pty's console host is the daemon's
+  const withoutConsole = async (ptys: PtyRef[]): Promise<ProcessTable> => {
+    const table = await tableOf(worker, ptys);
+    return { ...table, rows: table.rows.filter(({ name }) => name !== 'conhost') };
+  };
+  const tables = createProcessTables({ ask: withoutConsole, owners: () => ({ ptys: [owner], running: new Set() }), platform: 'win32', now: Date.now });
   const { activities } = await tables.read();
   assert.deepEqual(activities[0]?.processes.map(({ pid, isChild }) => [pid, isChild]), [[child, false]], JSON.stringify(activities));
   process.kill(child); // win32 keeps a running process's cwd from being removed
