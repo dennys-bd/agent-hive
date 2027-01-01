@@ -172,6 +172,7 @@ import { healthOptions } from './health/options.js';
 import { NO_OWNERS, ptyOwners } from './health/pty-owners.js';
 import { createSampler, type StartHealthWorker } from './health/sampler.js';
 import { registerHealthRoute } from './server-health.js';
+import { registerHealthProcessesRoute } from './server-health-processes.js';
 import { registerUiErrorRoutes } from './server-ui-errors.js';
 import { NO_TELEMETRY, type Telemetry } from './telemetry.js';
 import { registerHoldingsRoute } from './server-holdings.js';
@@ -1684,6 +1685,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   registerDevToolsRoutes(app, { devTools: deps.devTools, log });
   registerTelemetryRoutes(app, { telemetry, log }); // #761: outside requireLive, as the tour asks in setup mode too
   registerHealthRoute(app, { sampler }); // #975: outside requireLive, as the machine's health needs no config
+  registerHealthProcessesRoute(app, { sampler }); // #978
   // The plugins view's items (#315): the catalogue and the custom store under <home>/custom/. onChange is #316's per-workspace render, a no-op until it lands
   const customStore = createCustomStore({ home, pluginSource: shippedPlugin, workspaces: () => live?.runtime.config.comb.workspaces ?? [], onChange: (workspaces) => { if (live) void pluginRender.write(live.runtime.config, workspaces); }, log });
   registerPluginRoutes(app, { requireLive, store: customStore, home, pluginSource: shippedPlugin, hive: hiveVariables, log });
