@@ -51,7 +51,7 @@ test('before the first answer there is no figure, but the daemon\'s own are ther
   assert.equal(newest(workers).asked, 1, 'asked at once, not after 10 s');
   assert.equal(newest(workers).listenersAtUnref, 3, 'unref comes after the listeners, or the message one holds the process');
   const { machine, daemon, history } = sampler.snapshot();
-  assert.deepEqual([machine, history], [{ platform: 'linux' }, { cpu: [], memory: [] }]);
+  assert.deepEqual([machine, history], [{ platform: 'linux' }, { cpu: [], memory: [], swap: [] }]);
   assert.equal(daemon.pid, process.pid);
   assert.ok(daemon.uptime > 0);
   assert.equal(daemon.rss, undefined);
@@ -65,17 +65,33 @@ test('the first sample has no cpu, since the average since boot would be a wrong
   const first = sampler.snapshot();
   assert.deepEqual(first.machine, { platform: 'linux', ...FIGURES, cpu: undefined, pressure: 'normal' });
   assert.equal(first.daemon.rss, 50);
-  assert.deepEqual(first.history, { cpu: [], memory: [{ at: NOW, value: 600 }] });
+  assert.deepEqual(first.history, { cpu: [], memory: [{ at: NOW, value: 600 }], swap: [{ at: NOW, value: 0 }] });
   tick();
   assert.equal(worker.asked, 2);
   worker.answer(LATER);
   const second = sampler.snapshot();
   assert.equal(second.machine.cpu, 25);
-  assert.deepEqual(second.history, { cpu: [{ at: NOW + EVERY, value: 25 }], memory: [{ at: NOW, value: 600 }, { at: NOW + EVERY, value: 600 }] });
+  assert.deepEqual(second.history, {
+    cpu: [{ at: NOW + EVERY, value: 25 }], memory: [{ at: NOW, value: 600 }, { at: NOW + EVERY, value: 600 }], swap: [{ at: NOW, value: 0 }, { at: NOW + EVERY, value: 0 }],
+  });
   tick();
   worker.answer(LATER); // the same ticks: no cpu, never NaN
   assert.equal(sampler.snapshot().machine.cpu, undefined);
   assert.equal(sampler.snapshot().history.cpu.length, 1);
+});
+
+test('swap has a history of its own, with no point for a reading without swap (#984)', (t) => {
+  const { sampler, workers, tick } = rig(t);
+  sampler.start();
+  const worker = newest(workers);
+  worker.answer({ ...READING, swap: { used: 30, total: 100 } });
+  tick();
+  worker.answer({ ...LATER, swap: undefined });
+  assert.deepEqual(sampler.snapshot().history.swap, [{ at: NOW, value: 30 }]);
+  assert.equal(sampler.snapshot().history.memory.length, 2);
+  tick();
+  worker.answer({ ...LATER, swap: { used: 50, total: 100 } });
+  assert.deepEqual(sampler.snapshot().history.swap, [{ at: NOW, value: 30 }, { at: NOW + 2 * EVERY, value: 50 }]);
 });
 
 test('the pressure is the system\'s own word, or the stall figure against the limit of that sample (#975)', (t) => {

@@ -16,7 +16,7 @@ test('GET /health answers with no thread at all: the daemon\'s own figures, no o
   const res = await hiveFetch(`http://127.0.0.1:${port}/health`);
   assert.equal(res.status, 200);
   const { machine, daemon, history } = (await res.json()) as HealthSnapshot;
-  assert.deepEqual([machine, history], [{ platform: process.platform }, { cpu: [], memory: [] }]);
+  assert.deepEqual([machine, history], [{ platform: process.platform }, { cpu: [], memory: [], swap: [] }]);
   assert.deepEqual([Object.keys(daemon).sort(), daemon.pid], [['pid', 'uptime'], process.pid]);
   const stranger = await fetch(`http://127.0.0.1:${port}/health`);
   await stranger.body?.cancel();
