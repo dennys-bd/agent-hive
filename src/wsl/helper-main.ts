@@ -10,6 +10,7 @@ import { agentsOnPath } from '../agents.js';
 import { execFileInput } from '../exec-path.js';
 import { endInDistro, readDistro } from '../health/distro-reader.js';
 import { procIo } from '../health/proc-io.js';
+import { createPorts, linuxPorts } from '../health/ports.js';
 import { killTree, treeSpawnOptions } from '../kill-tree.js';
 import { type Machine, type MachineChild, type MachineInfo, type MachinePty, pathsOf } from '../machine.js';
 import { infoOf, localDisk } from '../machine-local-disk.js';
@@ -88,12 +89,13 @@ export const overOwnEnv = (exec: Exec, own: NodeJS.ProcessEnv): Exec => (file, a
  *  createLocalMachine, whose pty half is a native module. env: what a call's env lays over, for exec, run and process alike: each one's
  *  env is as whole as execFile's. A process (#1345) leads a group of its own, so the helper's end reaches what it started (endTree). */
 export function helperMachine(info: MachineInfo, env: NodeJS.ProcessEnv = process.env): Machine {
+  const ports = createPorts(linuxPorts(procIo), procIo.now); // #980: it ends with the helper, so no port outlives a restart of the distro
   return {
     id: LOCAL_MACHINE, ...localDisk(overOwnEnv(execFileInput, env)), run: (p) => runDetached({ ...p, env: { ...env, ...p.env } }), watch: localWatch, paths: pathsOf(info.platform),
     process: (command, args, { cwd, env: added, windowsVerbatimArguments }) =>
       spawn(command, args, { cwd, env: { ...env, ...added }, windowsVerbatimArguments, ...treeSpawnOptions(process.platform) }),
     info: () => info, pty: refusingPty(),
-    health: (asked) => readDistro(procIo, asked, process.pid), // #979: a synchronous walk of a few ms, so the signal has nothing to stop
+    health: (asked) => readDistro(procIo, asked, process.pid, ports), // #979: a synchronous walk of a few ms, so the signal has nothing to stop
     endProcess: (target, asked, { signal }) => endInDistro(procIo, target, asked, { helperPid: process.pid, signal }), // #981
   };
 }

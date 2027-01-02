@@ -9,7 +9,7 @@ import { emitMachineInstall } from '@/lib/machine-events';
 import { emitProposalEvent, openOffers, resetProposals } from '@/lib/proposals';
 import { toast } from '@/lib/toast';
 import { answerOf, LOCAL } from './machines-fixtures';
-import { READY } from './proposal-kit';
+import { READY, SETUP, shownOf, summaryOf } from './proposal-kit';
 import type { DevToolsInfo, Stage, SettingsInfo, Worker, State } from '../../src/types';
 import { APPROVAL_MINUTES_DEFAULT, SIGNALS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, AGENT_TIERS_DEFAULT, EDITOR_DEFAULTS, REVIEWER_DEFAULTS, MCP_DEFAULTS, SHUTDOWN_IDLE_DEFAULT } from '../../src/types';
 import { activityIdOf, withPointedWork, type WithWork } from '../fixtures/work';
@@ -533,3 +533,44 @@ test('a save that added a workspace leaves Settings open on its card with the of
   expect(screen.getAllByText('ajustar ao repositório')).toHaveLength(2);
   resetProposals();
 }, 15_000);
+
+test('a save made from the proposal page shows it again, ready to apply (#1411)', async () => {
+  const user = userEvent.setup();
+  const shown = shownOf([SETUP]);
+  const bodies: Record<string, unknown> = {
+    '/settings': { ok: true }, '/machines': answerOf([LOCAL], { wsl: false, defaultDistro: undefined }),
+    '/workspaces/proposals': { workspaces: [summaryOf(shown)] }, '/workspaces/hive/proposal': { proposal: shown },
+  };
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => new Response(JSON.stringify(bodies[String(input)] ?? []), { status: 200, headers: { 'content-type': 'application/json' } })));
+  setupInfoBox.info = savableSetupInfo;
+  const select = stubBridge();
+  currentState = state([], worker());
+  render(<App />);
+  select({ view: 'settings' });
+  const SLOW_FIND_MS = 4000; // as #1342's: a role lookup over the whole app is slow on a CI runner
+  await user.click(screen.getByRole('button', { name: t('settings.section.app') }));
+  await user.type(screen.getByLabelText(t('settings.terminalFont')), 'x');
+  await user.click(screen.getByRole('button', { name: t('settings.section.workspaces') }));
+  await user.click(await screen.findByRole('button', { name: 'revisar' }, { timeout: SLOW_FIND_MS }));
+  expect(await screen.findByText(/ · salve ou cancele antes de aplicar a proposta$/)).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: t('settings.save') }));
+  expect(await screen.findByRole('button', { name: 'aplicar 1 item' }, { timeout: SLOW_FIND_MS })).toBeEnabled();
+  expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('proposta para hive');
+  resetProposals();
+}, 15_000);
+
+test('a proposal applied with Settings closed brings the settings up to date; an open page takes it by itself (#1411)', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } })));
+  setupInfoBox.info = savableSetupInfo;
+  const select = stubBridge();
+  currentState = state([], worker());
+  render(<App />);
+  const reloads = (): number => setupInfoBox.reload.mock.calls.length;
+  const before = reloads();
+  await act(async () => { emitProposalEvent('hive'); });
+  expect(reloads()).toBe(before + 1);
+  select({ view: 'settings' });
+  await act(async () => { emitProposalEvent('hive'); });
+  expect(reloads()).toBe(before + 1);
+  resetProposals();
+});

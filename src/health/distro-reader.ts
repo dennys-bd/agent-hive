@@ -4,6 +4,7 @@ import { tableOf } from './attribution.js';
 import { endIo } from './end-io.js';
 import { type EndIo, endProcess } from './end-process.js';
 import { parseMeminfo, parsePsi } from './machine-linux.js';
+import type { Ports } from './ports.js';
 import { readLinuxProcesses } from './processes-posix.js';
 import { type DistroReading, END_TIMEOUT_MS, type EndOutcome, type EndTarget, type ProcessTable, type ProcIo } from './types.js';
 
@@ -27,15 +28,15 @@ async function tableIn(io: ProcIo, { ptyIds, endedIds }: AskedPtys, helperPid: n
 }
 
 /** The distro's memory, its PSI figure, its boot id and, with ids, the processes of those ptys; each fails alone. The helper stands for the daemon,
- *  so the total holds the ptys and everything the helper started. */
-export async function readDistro(io: ProcIo, asked: AskedPtys | undefined, helperPid: number): Promise<DistroReading> {
+ *  so the total holds the ptys and everything the helper started. ports: the helper's own (#980), kept from one call to the next. */
+export async function readDistro(io: ProcIo, asked: AskedPtys | undefined, helperPid: number, ports: Ports): Promise<DistroReading> {
   const { memory } = parseMeminfo(io.readProc(MEMINFO) ?? '', true);
   const stalled = parsePsi(io.readProc(PSI) ?? '');
   const bootId = bootIdIn(io);
   const table = asked === undefined ? undefined : await tableIn(io, asked, helperPid);
   return {
     ...(memory === undefined ? {} : { memory }), ...(stalled === undefined ? {} : { stalled }), ...(bootId === undefined ? {} : { bootId }),
-    ...(table === undefined ? {} : { table }),
+    ...(table === undefined ? {} : { table: await ports.addTo(table) }),
   };
 }
 

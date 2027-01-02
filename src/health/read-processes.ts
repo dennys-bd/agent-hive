@@ -23,7 +23,7 @@ async function msysTags(): Promise<string> {
 /** The real reads, for the worker thread alone (#978): a child and a walk of /proc would hold the main loop. */
 export const processIo = (tableIdleMs: number): ProcessIo => ({
   ...procIo,
-  exec: (file, args, opts) => execFileAsync(file, args, opts),
+  exec: (file, args, opts) => execFileAsync(file, args, { ...opts, windowsHide: true }), // #980: netstat.exe would open a console window
   winTable: residentTable(() => startTablePowerShell(tableIdleMs)),
   msysTags,
 });

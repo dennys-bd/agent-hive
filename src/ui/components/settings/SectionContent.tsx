@@ -12,6 +12,7 @@ import { ADD_VARIABLE, VariablesSection, searchEntries as variablesEntries } fro
 import { WorkspacesSection, searchEntries as workspacesEntries } from '@/components/settings/WorkspacesSection';
 import { WorktreesTab, searchEntries as maintenanceEntries } from '@/components/settings/WorktreesTab';
 import { Button } from '@/components/ui/button';
+import type { ProposalReview } from '@/hooks/use-proposal-review';
 import type { Protocol } from '@/hooks/use-protocol';
 import type { VariableForms } from '@/hooks/use-variable-forms';
 import type { Variables } from '@/hooks/use-variables';
@@ -31,7 +32,7 @@ interface SectionContentProps {
   onOpenWorkspaces(): void; // #803: the semaphores card's link to workspaces › commands
   onOpenRules(): void; // #804: the commands card's link to rules › Command Semaphores
   tours?: ToursProps; // #937: app's tour and tips card
-  proposal?: string; // #1410: the saved workspace whose proposal page shows
+  proposal?: string; review: ProposalReview; // #1410, #1411: the saved workspace whose proposal page shows, and that page's state
 }
 
 // The breadcrumb over a source's detail page (#514), or today's heading + description on any list page, with the section's action on its right.
@@ -62,12 +63,12 @@ function SectionHeading({ section, source, action, onBack }: { section: Settings
   );
 }
 
-export function SectionContent({ section, error, source, proposal, ...props }: SectionContentProps) {
+export function SectionContent({ section, error, source, proposal, review, ...props }: SectionContentProps) {
   const summaries = useProposalSummaries();
-  if (proposal !== undefined && props.info.config?.comb.workspaces.some((w) => w.name === proposal)) {
+  if (proposal !== undefined) {
     if (summaries === undefined) return null; // the list would show for the moment before the first read
     const pending = summaries.find((s) => s.workspace === proposal)?.proposal;
-    if (pending !== undefined) return <ProposalPage workspace={proposal} proposal={pending} state={props.state} />;
+    if (pending !== undefined) return <ProposalPage workspace={proposal} proposal={pending} review={review} state={props.state} />;
   }
   return (
     <div className="flex max-w-5xl flex-col gap-6">
@@ -92,7 +93,7 @@ function headingAction(section: SettingsSection, { draft, info, onChange, variab
 }
 
 // One component per section (#510); #511–#516 swap these one by one. flow carries what only the flow section needs (#514).
-function body(section: SettingsSection, source: SourceDraft | undefined, { draft, info, state, protocol, variables, forms, onSection, flow, language, machine, onLanguage, onChange, onCapSaved, onOpenWorkspaces, onOpenRules, tours }: Omit<SectionContentProps, 'section' | 'error' | 'source'>): ReactNode {
+function body(section: SettingsSection, source: SourceDraft | undefined, { draft, info, state, protocol, variables, forms, onSection, flow, language, machine, onLanguage, onChange, onCapSaved, onOpenWorkspaces, onOpenRules, tours }: Omit<SectionContentProps, 'section' | 'error' | 'source' | 'review'>): ReactNode {
   switch (section) {
     case 'workspaces': return <WorkspacesSection draft={draft} state={state} saved={info.config?.comb.workspaces ?? []} onChange={onChange} onCapSaved={onCapSaved} onOpenRules={onOpenRules} />;
     case 'flow': return <FlowSection draft={draft} source={source} flow={flow} agents={offeredAgents(info.agents, draft.agentEnabled)} launchWorkspace={info.config?.comb.workspaces[0]?.name} state={state} onChange={onChange} />;

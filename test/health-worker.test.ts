@@ -1,6 +1,6 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFile, spawn } from 'node:child_process';
+import { type ChildProcess, execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -97,6 +97,36 @@ test('the real worker finds a child by its HIVE_PTY_ID, or under its root on Win
   const table = await tableOf(worker, [pty]);
   assert.ok(table.ram >= process.memoryUsage.rss() / 2, 'the total holds the daemon, here this process');
   assert.ok(!JSON.stringify(table).includes('probe-secret'));
+});
+
+// netstat on macOS and Windows, /proc on Linux: this lane's own
+test('the real worker lists the port a child listens on, and none for a process that listens on nothing (#980)', { skip: process.platform !== 'win32' && NO_PROCESS_LIST, timeout: 60_000 }, async (t) => {
+  const worker = await startWorker(t);
+  const script = join(await tempDir(t, 'health-'), 'listen.cjs');
+  await writeFile(script, "const server = require('node:net').createServer().listen(0, '127.0.0.1', () => { console.log(server.address().port); });\n");
+  const start = (args: string[], id: string): ChildProcess => {
+    const child = spawn(process.execPath, args, { stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, HIVE_PTY_ID: id } });
+    t.after(() => { child.kill(); });
+    return child;
+  };
+  const ptyOf = (child: ChildProcess, id: string): PtyRef => ({ id, ...(process.platform === 'win32' ? { root: child.pid } : {}) });
+  const quiet = start(['-e', IDLE], 'health-quiet');
+  const server = start([script], 'health-ports');
+  const [printed] = (await once(server.stdout ?? assert.fail('no stdout'), 'data')) as [Buffer];
+  const port = Number(printed.toString());
+  const ptys = [ptyOf(server, 'health-ports'), ptyOf(quiet, 'health-quiet')];
+  const deadline = Date.now() + WAIT_MS; // the ports are kept 10 s: a child not yet up at the first read has to wait for the next
+  for (;;) {
+    const { rows } = await tableOf(worker, ptys);
+    const listening = rows.find(({ pid }) => pid === server.pid);
+    const silent = rows.find(({ pid }) => pid === quiet.pid);
+    if (listening?.ports !== undefined && silent !== undefined) {
+      assert.deepEqual([listening.ports, silent.ports], [[port], undefined]);
+      return;
+    }
+    if (Date.now() > deadline) assert.fail(`port ${port} not listed: ${JSON.stringify(rows)}`);
+    await sleep(POLL_MS);
+  }
 });
 
 test('a detached child whose parent died is still its pty\'s (#978)', { skip: NO_PROCESS_LIST || NO_ENVIRON, timeout: 60_000 }, async (t) => {

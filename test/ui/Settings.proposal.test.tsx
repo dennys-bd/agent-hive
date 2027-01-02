@@ -9,7 +9,7 @@ import type { SettingsView } from '@/lib/settings-sections';
 import type { ProposalSummary, State } from '../../src/types';
 import { taskPairOf } from '../fixtures/work';
 import { serve } from './machines-fixtures';
-import { hiveState, KEPT, READY } from './proposal-kit';
+import { hiveState, KEPT, READY, SETUP, shownOf } from './proposal-kit';
 import { infoWith, ws } from './settings-info-fixture';
 
 // The proposal page, a member of Settings' own view (#1410): its header, its ways back and its session
@@ -21,7 +21,9 @@ const onCancel = vi.fn();
 const page = (view: SettingsView, state: State = hiveState([], [KEPT])) =>
   <><Settings info={INFO} state={state} view={view} onSaved={vi.fn()} onCancel={onCancel} /><Target /></>;
 async function withSummaries(...workspaces: ProposalSummary[]): Promise<void> {
-  serve({ 'GET /workspaces/proposals': { body: { workspaces } } });
+  const pending = workspaces.find((each) => each.workspace === 'hive')?.proposal;
+  const proposal = pending && shownOf([SETUP], { id: pending.id, at: pending.at, session: pending.session });
+  serve({ 'GET /workspaces/proposals': { body: { workspaces } }, 'GET /workspaces/hive/proposal': { body: { proposal } } });
   await act(() => refreshProposals());
 }
 beforeEach(() => { setLanguage('en'); onCancel.mockClear(); });

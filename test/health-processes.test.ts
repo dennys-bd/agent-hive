@@ -38,6 +38,12 @@ test('an activity lists its agent, its shell and its command before their childr
   assert.deepEqual(asked, [[{ id: 'S', root: 10 }, { id: 'T', root: 20 }, { id: 'C', root: 30 }, { id: 'B' }]]);
 });
 
+test('an entry carries its row\'s ports, and no key when the row has none (#980)', async () => {
+  const { tables } = rig([owner('S')], [row(11, 1, 'S', { ports: [3000, 5173] }), row(12, 11, 'S')]);
+  const [{ processes }] = (await tables.read()).activities;
+  assert.deepEqual(processes.map((entry) => ('ports' in entry ? entry.ports : 'no key')), [[3000, 5173], 'no key']);
+});
+
 test('the capture shim is its terminal\'s child, and the agent it started leads its own pty (#978)', async () => {
   const { tables } = rig([owner('T', { root: 10, role: 'terminal' }), owner('S')], [row(10, 1, 'T'), row(11, 10, 'T', { name: 'zsh' }), row(12, 11, 'T', { name: 'sh' }), row(13, 12, 'S', { name: 'claude' })]);
   assert.deepEqual(shape(await tables.read()), [['a', [[11, 'terminal', false], [12, 'terminal', true], [13, 'session', false]]]]);

@@ -74,6 +74,22 @@ test('a run\'s processes come with the distro\'s pids, starts, ram and then cpu,
   assert.ok((rows.find(({ pid }) => pid === lead.pid)?.cpu ?? 0) > 0, `cpu: ${JSON.stringify(rows)}`);
 });
 
+test('a run\'s node is listed with the port it listens on, as the distro has it, on WSL 2; on WSL 1 with none (#980)', async (t) => {
+  const { machine, freshDir } = realWsl(t);
+  const ptyId = 'wsl980port';
+  const line = `node -e "require('node:net').createServer().listen(0, '127.0.0.1', function () { console.log('port=' + this.address().port); })"`;
+  const run = await openPty(t, machine, command(ptyId, await freshDir(), line));
+  const portIn = (): number => Number(/port=(\d+)/.exec(run.output())?.[1] ?? 0);
+  await within(WAIT_MS, async () => portIn() > 0, 'the server\'s port', run.output);
+  const distros = distrosOf(t, machine, ptyId);
+  let node: ProcessEntry | undefined;
+  await within(WAIT_MS, async () => {
+    node = (await distros.read())[0]?.activities[0]?.processes.find(({ name }) => name === 'node');
+    return node !== undefined;
+  }, 'the node in the table');
+  assert.deepEqual(node?.ports, machine.wslVersion() === 1 ? undefined : [portIn()]);
+});
+
 test('on WSL 1 no process of the distro descends from the Hive\'s in Windows\' own table, so none is counted twice (#979)', async (t) => {
   const { machine, freshDir } = realWsl(t);
   const cwd = await freshDir();

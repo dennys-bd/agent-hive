@@ -1,5 +1,6 @@
 // A distro's health as it comes back from its helper (#979), rebuilt field by field: a wrong one is refused, an unknown one dropped. Free of
 // node: like the rest of src/remote/.
+import { isPort } from '../health/ports.js';
 import { type DistroReading, END_OUTCOMES, type EndOutcome, type ProcessRow, type ProcessTable, type Usage } from '../health/types.js';
 import type { AskedPtys } from '../machine.js';
 import { isRecord, isString } from './frames.js';
@@ -22,6 +23,11 @@ function textOf(wire: unknown): string {
   return wire;
 }
 
+function portsOf(wire: unknown): number[] {
+  if (!Array.isArray(wire) || !wire.every(isPort)) throw badAnswer(WHAT);
+  return [...wire];
+}
+
 function usageOf(wire: unknown): Usage {
   const { used, total } = recordOf(wire);
   return { used: numberOf(used), total: numberOf(total) };
@@ -37,6 +43,7 @@ function rowOf(wire: unknown, asked: ReadonlySet<string>): ProcessRow {
   return {
     pid: numberOf(row.pid), ppid: numberOf(row.ppid), startKey: textOf(row.startKey), startedAt: numberOf(row.startedAt),
     name: textOf(row.name), cpuMs: numberOf(row.cpuMs), ram: numberOf(row.ram), ptyId: idIn(row.ptyId), ...(row.tag === undefined ? {} : { tag: idIn(row.tag) }),
+    ...(row.ports === undefined ? {} : { ports: portsOf(row.ports) }),
   };
 }
 

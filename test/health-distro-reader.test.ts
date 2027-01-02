@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { endInDistro, readDistro } from '../src/health/distro-reader.js';
-import type { ProcIo } from '../src/health/types.js';
+import { createPorts, linuxPorts } from '../src/health/ports.js';
+import type { DistroReading, ProcIo } from '../src/health/types.js';
 import type { AskedPtys, MachineInfo } from '../src/machine.js';
 import { helperMachine } from '../src/wsl/helper-main.js';
 import { fakeProcessIo, PROCESS_NOW } from './health-process-io.js';
@@ -26,9 +27,10 @@ const distro = (files: Record<string, string>, over: Partial<ProcIo> = {}): Proc
   fakeProcessIo({ listProc: () => ['10', '11', String(HELPER), '21', '30'], readProc: (path) => files[path], ...over });
 const MEMORY = { used: 7000 * KB, total: 16_000 * KB };
 const asking = (...ptyIds: string[]): AskedPtys => ({ ptyIds, endedIds: [] });
+const read = (io: ProcIo, asked: AskedPtys | undefined): Promise<DistroReading> => readDistro(io, asked, HELPER, createPorts(linuxPorts(io), io.now));
 
 test('on WSL 2: memory, the PSI figure, and the rows of the ptys asked about with the boot id; no token leaves (#979)', async () => {
-  const reading = await readDistro(distro(WSL2), asking('P1'), HELPER);
+  const reading = await read(distro(WSL2), asking('P1'));
   const common = { startKey: '360000', startedAt: PROCESS_NOW - 3_600_000, cpuMs: 2000, ram: 10 * KB, ptyId: 'P1', tag: 'P1' };
   assert.deepEqual(reading, {
     memory: MEMORY, stalled: 12.34, bootId: 'boot-1',
@@ -40,21 +42,36 @@ test('on WSL 2: memory, the PSI figure, and the rows of the ptys asked about wit
 
 test('on WSL 1 the memory is from MemFree, and there is no PSI figure (#979)', async () => {
   const files = { ...without('/proc/pressure/memory'), '/proc/meminfo': 'MemTotal:  16000 kB\nMemFree:  1000 kB\n' };
-  assert.deepEqual(await readDistro(distro(files), undefined, HELPER), { memory: { used: 15_000 * KB, total: 16_000 * KB }, bootId: 'boot-1' });
+  assert.deepEqual(await read(distro(files), undefined), { memory: { used: 15_000 * KB, total: 16_000 * KB }, bootId: 'boot-1' });
 });
 
 test('with no ids /proc is not listed and there is no table; with none to look for there is an empty one (#979)', async () => {
   const io = distro(WSL2, { listProc: () => assert.fail('listed') });
-  assert.deepEqual(await readDistro(io, undefined, HELPER), { memory: MEMORY, stalled: 12.34, bootId: 'boot-1' });
-  assert.deepEqual((await readDistro(distro(WSL2), asking(), HELPER)).table?.rows, []);
+  assert.deepEqual(await read(io, undefined), { memory: MEMORY, stalled: 12.34, bootId: 'boot-1' });
+  assert.deepEqual((await read(distro(WSL2), asking())).table?.rows, []);
 });
 
 test('a boot id or a table that cannot be read leaves out the table alone, and a memory file only its own figure (#979)', async () => {
   const figures = { memory: MEMORY, stalled: 12.34 };
-  assert.deepEqual(await readDistro(distro(without(BOOT_ID)), asking('P1'), HELPER), figures);
-  assert.deepEqual(await readDistro(distro(without('/proc/uptime')), asking('P1'), HELPER), { ...figures, bootId: 'boot-1' });
-  assert.deepEqual(await readDistro(distro(WSL2, { listProc: () => { throw new Error('EACCES'); } }), asking('P1'), HELPER), { ...figures, bootId: 'boot-1' });
-  assert.deepEqual(await readDistro(distro(without('/proc/meminfo')), undefined, HELPER), { stalled: 12.34, bootId: 'boot-1' });
+  assert.deepEqual(await read(distro(without(BOOT_ID)), asking('P1')), figures);
+  assert.deepEqual(await read(distro(without('/proc/uptime')), asking('P1')), { ...figures, bootId: 'boot-1' });
+  assert.deepEqual(await read(distro(WSL2, { listProc: () => { throw new Error('EACCES'); } }), asking('P1')), { ...figures, bootId: 'boot-1' });
+  assert.deepEqual(await read(distro(without('/proc/meminfo')), undefined), { stalled: 12.34, bootId: 'boot-1' });
+});
+
+const TCP = '   0: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 111 1 0000000000000000 100 0 0 10 0\n';
+const holding = (files: Record<string, string>): ProcIo =>
+  distro(files, { listFds: (pid) => (pid === 11 ? ['3'] : []), readLink: (path) => (path === '/proc/11/fd/3' ? 'socket:[111]' : undefined) });
+
+test('on WSL 2 a row has the port its process listens on; on WSL 1, whose tcp file is empty, none has (#980)', async () => {
+  const portsIn = async (files: Record<string, string>) => (await read(holding(files), asking('P1'))).table?.rows.map(({ pid, ports }) => [pid, ports]);
+  assert.deepEqual(await portsIn({ ...WSL2, '/proc/net/tcp': TCP }), [[10, undefined], [11, [8080]]]);
+  assert.deepEqual(await portsIn({ ...WSL2, '/proc/net/tcp': '' }), [[10, undefined], [11, undefined]]);
+});
+
+test('without ids no port is read (#980)', async () => {
+  const io = distro(WSL2, { readProc: (path) => (path.startsWith('/proc/net') ? assert.fail('read') : WSL2[path]), listFds: () => assert.fail('listed') });
+  assert.deepEqual(await read(io, undefined), { memory: MEMORY, stalled: 12.34, bootId: 'boot-1' });
 });
 
 const INFO: MachineInfo = { platform: 'linux', arch: 'x64', homedir: '/home/u', tmpdir: '/tmp', path: '/usr/bin', shell: '/bin/sh', agents: [] };
@@ -66,7 +83,7 @@ test('the helper\'s machine answers from its own /proc, and an empty reading whe
 });
 
 test('the ended ids find what their ptys left, beside the live ones (#981)', async () => {
-  const reading = await readDistro(distro(WSL2), { ptyIds: ['P1'], endedIds: ['another-hive'] }, HELPER);
+  const reading = await read(distro(WSL2), { ptyIds: ['P1'], endedIds: ['another-hive'] });
   assert.deepEqual(reading.table?.rows.map(({ pid, ptyId, tag }) => [pid, ptyId, tag]), [[10, 'P1', 'P1'], [11, 'P1', 'P1'], [30, 'another-hive', 'another-hive']]);
 });
 

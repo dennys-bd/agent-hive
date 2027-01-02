@@ -2,7 +2,7 @@ import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MESSAGES, setLanguage } from '../src/ui/i18n.js';
 import { WriteCancelled } from '../src/ui/lib/api.js';
-import { askProblem, kindsText, offersAfterSave, openOffers, refreshProposals, resetProposals, summariesNow } from '../src/ui/lib/proposals.js';
+import { applyProposal, askProblem, discardProposal, kindsText, listText, offersAfterSave, openOffers, readProposal, refreshProposals, resetProposals, summariesNow } from '../src/ui/lib/proposals.js';
 import { resetViewState } from '../src/ui/lib/view-state.js';
 
 // The client module for proposals (#1410): its reads, its offers and its words
@@ -56,4 +56,31 @@ test('a refused ask is worded by its code; raw server words never show, and a ca
   assert.equal(askProblem(refused(undefined)), MESSAGES.en['proposal.refused.unexpected']);
   assert.equal(askProblem(refused('boom')), MESSAGES.en['proposal.refused.unexpected']);
   assert.equal(askProblem(new WriteCancelled()), undefined);
+});
+
+test('a proposal is read, applied and discarded at its workspace\'s route, whatever its name holds (#1411)', async (t) => {
+  const sent: unknown[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    sent.push([init?.method ?? 'GET', String(input), init?.body === undefined ? undefined : JSON.parse(String(init.body))]);
+    return answer(init === undefined ? { proposal: { id: 'p1' } } : { ok: true });
+  });
+  assert.deepEqual(await readProposal('my api'), { id: 'p1' });
+  await applyProposal('my api', 'p1', ['a', 'b']);
+  await discardProposal('my api', 'p1');
+  assert.deepEqual(sent, [
+    ['GET', '/workspaces/my%20api/proposal', undefined],
+    ['POST', '/workspaces/my%20api/proposal/apply', { id: 'p1', items: ['a', 'b'] }],
+    ['POST', '/workspaces/my%20api/proposal/discard', { id: 'p1' }],
+  ]);
+});
+
+test('a quiet workspace has no proposal to read (#1411)', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => answer({}));
+  assert.equal(await readProposal('hive'), undefined);
+});
+
+test('names read as a list in the page\'s language (#1411)', () => {
+  assert.equal(listText(['test', 'lint']), 'test and lint');
+  setLanguage('pt');
+  assert.equal(listText(['test', 'lint', 'build']), 'test, lint e build');
 });

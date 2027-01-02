@@ -91,6 +91,7 @@ export interface MachineIo {
 export const TABLE_TTL_MS = 3_000; // the page asks every 5 s: each of its requests gets a new table
 export const TABLE_IDLE_MS = 30_000; // with no request for this long the PowerShell ends, and an older table is no cpu baseline
 export const END_TIMEOUT_MS = 20_000; // #981: a whole end, on the host or in a distro: two tables of up to 5 s on macOS or one of 15 s on Windows, and the grace
+export const PORTS_TTL_MS = 10_000; // #980: the ports are read with a table, and kept this long by whoever reads it
 
 export type PtyRole = 'session' | 'terminal' | 'command';
 
@@ -103,6 +104,7 @@ export interface ProcessEntry {
   isChild: boolean; // false: the session's agent, the terminal's shell or the command itself
   cpu?: number; // 0 to 100 of the whole machine; absent in a first table
   ram: number; // resident bytes
+  ports?: number[]; // #980: the TCP ports it listens on, on any address, ascending; absent: none, or not read
 }
 
 export interface ActivityProcesses {
@@ -169,6 +171,7 @@ export interface ProcessRow {
   ram: number;
   ptyId: string;
   tag?: string; // #981: its own HIVE_PTY_ID, when it is one asked about: off Windows, what proves the process
+  ports?: number[]; // #980: the TCP ports it listens on, ascending, each once; absent: none, or not read
 }
 
 /** ram: the Hive's total, the daemon and what it started included. bootId: a distro's always has it (#979); the host's has none. */
@@ -181,8 +184,9 @@ export interface DistroReading { memory?: Usage; stalled?: number; bootId?: stri
 export type HealthQuestion = { kind: 'machine' } | ({ kind: 'processes' } & Asked) | ({ kind: 'end'; target: EndTarget } & Asked);
 export type HealthAnswer = { kind: 'machine'; reading: MachineReading } | { kind: 'processes'; table?: ProcessTable } | { kind: 'end'; outcome: EndOutcome }; // no table: the read failed
 
-/** One process as a reader sees it; never posted. isForeign: it shows a HIVE_PTY_ID nobody asked about (#981), whose value stays in the reader. */
-export interface RawProcess extends Omit<ProcessRow, 'ptyId'> { isForeign?: true }
+/** One process as a reader sees it; never posted. isForeign: it shows a HIVE_PTY_ID nobody asked about (#981), whose value stays in the reader. Its
+ *  ports come after the table (#980). */
+export interface RawProcess extends Omit<ProcessRow, 'ptyId' | 'ports'> { isForeign?: true }
 
 /** What the process readers read through: the worker's real one, or a test's recorded text. */
 export interface ProcessIo {
@@ -190,6 +194,7 @@ export interface ProcessIo {
   listProc(): string[]; // /proc's pids
   readProc(path: string): string | undefined; // undefined: gone, or not ours to read
   readLink(path: string): string | undefined; // as readProc
+  listFds(pid: number): string[]; // #980: the names in /proc/<pid>/fd; empty: gone, or not ours to read
   winTable(): Promise<string>; // the resident PowerShell's reply
   msysTags(): Promise<string>; // rejects without Git
   cores(): number;
@@ -197,4 +202,4 @@ export interface ProcessIo {
 }
 
 /** The part of it that reads Linux's /proc: all a distro's helper has (#979). */
-export type ProcIo = Pick<ProcessIo, 'listProc' | 'readProc' | 'readLink' | 'cores' | 'now'>;
+export type ProcIo = Pick<ProcessIo, 'listProc' | 'readProc' | 'readLink' | 'listFds' | 'cores' | 'now'>;
