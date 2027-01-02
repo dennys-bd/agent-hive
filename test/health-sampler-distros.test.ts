@@ -8,6 +8,7 @@ import type { Machine } from '../src/machine.js';
 import { fakeMachine } from './fake-machine.js';
 import { fakeLog } from './fakes.js';
 import { asWorker, FakeHealthWorker } from './health-fake-worker.js';
+import { NO_ORPHANS, noRecords } from './health-process-io.js';
 
 const NOW = 1_800_000_000_000;
 const EVERY = 10_000;
@@ -15,7 +16,7 @@ const MEMORY = { used: 600, total: 1000 };
 const READING: MachineReading = { cores: 4, memory: MEMORY, stalled: 1 };
 const HIGH: MachineReading = { ...READING, stalled: 50 };
 const owner = (id: string, machine: string, activityId: string): PtyOwner => ({ id, machine, activityId, role: 'session', isLive: true });
-const OWNERS: HealthOwners = { ptys: [owner('P1', 'local', 'here'), owner('D1', 'wsl:X', 'far')], running: new Set() };
+const OWNERS: HealthOwners = { ptys: [owner('P1', 'local', 'here'), owner('D1', 'wsl:X', 'far')], running: new Set(), worktrees: new Set() };
 const table = (ptyId: string, ram: number, bootId?: string): ProcessTable =>
   ({ at: NOW, cores: 4, ram: ram * 2, rows: [{ pid: 11, ppid: 1, startKey: 's', startedAt: 1, name: 'claude', cpuMs: 0, ram, ptyId }], ...(bootId === undefined ? {} : { bootId }) });
 const settled = (): Promise<void> => new Promise((resolve) => { setImmediate(resolve); });
@@ -29,15 +30,15 @@ function rig(t: TestContext, hasThread = true): Rig {
   const far: Far = { reading: { memory: MEMORY, stalled: 50, table: table('D1', 200, 'boot-1') }, tableFails: false, asked: [] };
   const machine: Machine = {
     ...fakeMachine({ id: 'wsl:X' }),
-    health: async (ids) => {
-      far.asked.push(ids);
-      if (ids !== undefined && far.tableFails) throw new Error('no');
+    health: async (asked) => {
+      far.asked.push(asked?.ptyIds);
+      if (asked !== undefined && far.tableFails) throw new Error('no');
       return far.reading;
     },
   };
   const sampler = createSampler({
     home: 'home', platform: 'linux', startWorker: hasThread ? () => asWorker(worker) : undefined, options: () => ({ linuxStallLimit: 10 }),
-    owners: () => OWNERS, distros: () => [machine], log: fakeLog().log, now: () => Date.now(),
+    owners: () => OWNERS, records: noRecords(), distros: () => [machine], log: fakeLog().log, now: () => Date.now(),
   });
   t.after(() => sampler.stop());
   return { sampler, worker, far, tick: () => t.mock.timers.tick(EVERY) };
@@ -113,5 +114,5 @@ test('with no way to start a thread no distro is asked either (#979)', async (t)
   const { sampler, far, tick } = rig(t, false);
   sampler.start();
   tick();
-  assert.deepEqual([await sampler.processes(), sampler.snapshot().distros, far.asked], [{ activities: [] }, undefined, []]);
+  assert.deepEqual([await sampler.processes(), sampler.snapshot().distros, far.asked], [{ activities: [], orphans: NO_ORPHANS }, undefined, []]);
 });

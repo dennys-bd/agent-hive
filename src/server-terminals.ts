@@ -61,6 +61,7 @@ export interface TerminalRouteDeps {
   plugin: Pick<PluginRender, 'dir' | 'ready'>; // #316: the workspace's plugin folder, which a terminal's agent loads as any run does
   externalMcp(config: Config, workspace: string): Promise<readonly RunMcpServer[]>; // #333: the spawner's, for a captured session
   dropRunTmp(runId: string): Promise<void>; // #876: a captured run's tmp dir (its runFiles), which no pty of the Hive's removes; never rejects
+  recordCapture(runId: string, terminalId: string): void; // #981: a captured session never reaches the pool, whose starts are recorded
   accountEnv: AccountSeam; runAccounts: Pick<RunAccountsStore, 'set'>; // #953
 }
 
@@ -213,6 +214,7 @@ function registerCapture(app: Express, deps: TerminalRouteDeps): void {
     const after = deps.live(); // never requireLive again: on a Hive gone meanwhile it would answer, and the refusal below a second time
     const worker = after?.state.workers.find((w) => w.runId === runId);
     if (!after || !worker) return refuse(res, { status: HTTP_CONFLICT, message: NO_CAPTURE_MESSAGE });
+    deps.recordCapture(runId, terminalId);
     // A refusal ends the run it just made: the shim runs the agent unregistered, and no run is left behind
     const unregister = async (answer: () => void): Promise<void> => {
       try {

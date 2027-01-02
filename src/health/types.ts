@@ -90,6 +90,7 @@ export interface MachineIo {
 
 export const TABLE_TTL_MS = 3_000; // the page asks every 5 s: each of its requests gets a new table
 export const TABLE_IDLE_MS = 30_000; // with no request for this long the PowerShell ends, and an older table is no cpu baseline
+export const END_TIMEOUT_MS = 20_000; // #981: a whole end, on the host or in a distro: two tables of up to 5 s on macOS or one of 15 s on Windows, and the grace
 export const PORTS_TTL_MS = 10_000; // #980: the ports are read with a table, and kept this long by whoever reads it
 
 export type PtyRole = 'session' | 'terminal' | 'command';
@@ -116,16 +117,48 @@ export interface ActivityProcesses {
 /** A distro whose table is in the answer (#979). */
 export interface DistroTable { machine: string; at: number; bootId: string } // machine: 'wsl:<distro>'
 
+/** A process left by a pty that ended, which no activity holds any more (#981). */
+export interface OrphanEntry {
+  machine: string; // 'local' or 'wsl:<distro>'
+  bootId?: string; // a distro's, sent back to end it
+  pid: number;
+  startKey: string; // sent back to end it: with the pid, the identity
+  startedAt: number;
+  name: string;
+  ptyId: string;
+  role?: PtyRole; // of the pty that left it; absent when no activity held it
+  cpu?: number;
+  ram: number;
+  isProven: boolean; // false: the route refuses to end it
+  why: 'ended' | 'worktreeGone';
+  endedAt?: number; // epoch ms of its pty's exit; absent after a crash of the Hive
+  branch?: string; // with worktreeGone
+}
+/** isPartial: on Windows only a pty's direct children can be found, and none after a crash (#981). */
+export interface Orphans { processes: OrphanEntry[]; isPartial: boolean } // largest ram first
+
 /** GET /health/processes. */
 export interface ProcessesSnapshot {
   at?: number; // epoch ms of the host's table; absent: it could not be read
   ram?: number; // the Hive's total resident bytes, each distro in `distros` included; absent without the host's, since a part would read as the whole
   activities: ActivityProcesses[]; // only those with a process
   distros?: DistroTable[]; // #979: absent when none was read
+  orphans: Orphans; // #981: every machine's together
 }
 
 /** A pty to look for. root: the pid of its wrapper, when the daemon knows it. */
 export interface PtyRef { id: string; root?: number }
+
+/** A pty that ended (#981). span: Windows only, and only with a recorded exit: what its direct children are found by. */
+export interface EndedPty { id: string; span?: { pid: number; from: number; to: number } }
+
+/** What a table looks for (#981): the ptys an activity holds, then those that ended. */
+export interface Asked { ptys: PtyRef[]; ended: EndedPty[] }
+
+/** A process to end (#981), as its entry in the list named it. bootId: a distro's. */
+export interface EndTarget { pid: number; startKey: string; ptyId: string; bootId?: string }
+export const END_OUTCOMES = ['ended', 'gone', 'unproven', 'failed'] as const;
+export type EndOutcome = (typeof END_OUTCOMES)[number];
 
 /** A row that crosses between the threads: a process of a pty asked about. */
 export interface ProcessRow {
@@ -137,20 +170,23 @@ export interface ProcessRow {
   cpuMs: number; // used since it started
   ram: number;
   ptyId: string;
+  tag?: string; // #981: its own HIVE_PTY_ID, when it is one asked about: off Windows, what proves the process
   ports?: number[]; // #980: the TCP ports it listens on, ascending, each once; absent: none, or not read
 }
 
 /** ram: the Hive's total, the daemon and what it started included. bootId: a distro's always has it (#979); the host's has none. */
 export interface ProcessTable { at: number; cores: number; ram: number; rows: ProcessRow[]; bootId?: string }
 
-/** What a distro's helper answers (#979). stalled: PSI's some avg60, absent on WSL 1 and on a kernel without PSI. */
-export interface DistroReading { memory?: Usage; stalled?: number; table?: ProcessTable } // no table: not asked for, or not read
+/** What a distro's helper answers (#979). stalled: PSI's some avg60, absent on WSL 1 and on a kernel without PSI. bootId (#981): in every answer
+ *  that could read it, for the records of the ptys running there. */
+export interface DistroReading { memory?: Usage; stalled?: number; bootId?: string; table?: ProcessTable } // no table: not asked for, or not read
 
-export type HealthQuestion = { kind: 'machine' } | { kind: 'processes'; ptys: PtyRef[] };
-export type HealthAnswer = { kind: 'machine'; reading: MachineReading } | { kind: 'processes'; table?: ProcessTable }; // no table: the read failed
+export type HealthQuestion = { kind: 'machine' } | ({ kind: 'processes' } & Asked) | ({ kind: 'end'; target: EndTarget } & Asked);
+export type HealthAnswer = { kind: 'machine'; reading: MachineReading } | { kind: 'processes'; table?: ProcessTable } | { kind: 'end'; outcome: EndOutcome }; // no table: the read failed
 
-/** One process as a reader sees it; never posted. tag: its HIVE_PTY_ID, when it is one asked about. Its ports come after the table (#980). */
-export interface RawProcess extends Omit<ProcessRow, 'ptyId' | 'ports'> { tag?: string }
+/** One process as a reader sees it; never posted. isForeign: it shows a HIVE_PTY_ID nobody asked about (#981), whose value stays in the reader. Its
+ *  ports come after the table (#980). */
+export interface RawProcess extends Omit<ProcessRow, 'ptyId' | 'ports'> { isForeign?: true }
 
 /** What the process readers read through: the worker's real one, or a test's recorded text. */
 export interface ProcessIo {

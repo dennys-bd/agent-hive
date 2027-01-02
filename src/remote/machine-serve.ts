@@ -1,7 +1,8 @@
 // The machine's side of channel 1 (#937): a request checked against its method's params, called on the machine with the request's signal
 // and emit standing in for the caller's, which cannot cross, and its answer or failure encoded as machine-wire.ts says. Free of node: like
 // the rest of src/remote/.
-import type { ExecOptions, Machine, RunProcess } from '../machine.js';
+import type { EndTarget } from '../health/types.js';
+import type { AskedPtys, ExecOptions, Machine, RunProcess } from '../machine.js';
 import { CHANNEL, isRecord, RemoteError } from './frames.js';
 import {
   type BigIntStats, CALL_PARAMS, capFromWire, type Check, type Dirent, encodeDirent, encodeStats, FS_METHODS, FS_PARAMS, type FsMethod, fitsParams, remoteErrorOf,
@@ -59,10 +60,27 @@ const serveWatch: Serve = (machine, [path, options], ctx) => new Promise((resolv
   }, { once: true });
 });
 
+// Only its two lists, never the peer's record
+const askedOf = (wire: unknown): AskedPtys => {
+  const { ptyIds, endedIds } = wire as AskedPtys;
+  return { ptyIds, endedIds };
+};
+
 // #979: a distro's helper has it, and no other machine
-const serveHealth: Serve = async (machine, [ptyIds], ctx) => {
+const serveHealth: Serve = async (machine, [asked], ctx) => {
   if (machine.health === undefined) throw new RemoteError('not_supported', 'the machine answers no health');
-  return machine.health(ptyIds as string[] | undefined, { signal: ctx.signal });
+  return machine.health(asked === undefined ? undefined : askedOf(asked), { signal: ctx.signal });
+};
+
+// Only its four fields, as askedOf does with its two lists
+const targetOf = (wire: unknown): EndTarget => {
+  const { pid, startKey, ptyId, bootId } = wire as EndTarget;
+  return { pid, startKey, ptyId, bootId };
+};
+
+const serveEnd: Serve = async (machine, [target, asked], ctx) => {
+  if (machine.endProcess === undefined) throw new RemoteError('not_supported', 'the machine ends no process');
+  return machine.endProcess(targetOf(target), askedOf(asked), { signal: ctx.signal });
 };
 
 const MAX_ECHOED_METHOD = 200; // protocol.ts' cut of a peer's method name in an answer
@@ -74,6 +92,7 @@ const SERVED = new Map<string, Served>([
   ['run', { checks: CALL_PARAMS.run, serve: serveRun }],
   ['watch', { checks: CALL_PARAMS.watch, serve: serveWatch }],
   ['health', { checks: CALL_PARAMS.health, serve: serveHealth }],
+  ['endProcess', { checks: CALL_PARAMS.endProcess, serve: serveEnd }],
 ]);
 
 /** endTree (#1345): what ends a process when its link or its caller is gone; absent, SIGKILL to the process alone. */

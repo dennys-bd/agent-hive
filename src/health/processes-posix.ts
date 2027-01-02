@@ -1,5 +1,6 @@
-// The process table on macOS and Linux (#978). Only types are imported: a WSL distro's helper will load this file too (#979).
+// The process table on macOS and Linux (#978). Only the tag rule and types are imported: a WSL distro's helper will load this file too (#979).
 // Both readers see every environment of the user's processes, and macOS's every argument: what they answer holds the tag asked about and nothing else of them.
+import { shownTag } from './attribution.js';
 import type { ProcessIo, ProcIo, RawProcess } from './types.js';
 
 const KB = 1024;
@@ -14,10 +15,10 @@ const TAG = 'HIVE_PTY_ID=';
 const secondsOf = (time: string): number => time.split(':').reduce((sum, part) => sum * 60 + Number(part), 0);
 
 // ps -E prints the arguments and then the environment, all split by spaces; a line break inside a value comes as \012. An argument may name a tag
-// too, so the last one asked about counts
-function tagsIn(stdout: string, ids: ReadonlySet<string>): ReadonlyMap<number, string> {
+// too, so the line's last one counts, asked about or not (#981): the environment follows the arguments
+function tagsIn(stdout: string): ReadonlyMap<number, string> {
   return new Map(stdout.split('\n').flatMap((line): [number, string][] => {
-    const tag = line.split(' ').filter((word) => word.startsWith(TAG)).map((word) => word.slice(TAG.length)).filter((id) => ids.has(id)).at(-1);
+    const tag = line.split(' ').filter((word) => word.startsWith(TAG)).at(-1)?.slice(TAG.length);
     return tag === undefined ? [] : [[Number.parseInt(line, 10), tag]];
   }));
 }
@@ -27,14 +28,14 @@ export async function readDarwinProcesses(io: ProcessIo, ids: ReadonlySet<string
     io.exec(PS, ['-axo', 'pid=,ppid=,lstart=,rss=,time=,ucomm='], PS_OPTIONS),
     io.exec(PS, ['-axEww', '-o', 'pid=,command='], PS_OPTIONS),
   ]);
-  const tags = tagsIn(environments.stdout, ids);
+  const tags = tagsIn(environments.stdout);
   return table.stdout.split('\n').flatMap((line): RawProcess[] => {
     const match = PS_ROW.exec(line);
     if (match === null) return [];
     const [, pid, ppid, startKey, rss, time, name] = match; // ucomm, cut to 16 characters, since comm follows a title the program gave itself
     return [{
       pid: Number(pid), ppid: Number(ppid), startKey, startedAt: Date.parse(`${startKey} UTC`), name,
-      cpuMs: Math.round(secondsOf(time) * MS), ram: Number(rss) * KB, tag: tags.get(Number(pid)),
+      cpuMs: Math.round(secondsOf(time) * MS), ram: Number(rss) * KB, ...shownTag(tags.get(Number(pid)), ids),
     }];
   });
 }
@@ -59,7 +60,7 @@ function linuxProcess(io: ProcIo, pid: string, bootAt: number, ids: ReadonlySet<
     pid: Number(pid), ppid: Number(fields[1]), startKey, startedAt: Math.round(bootAt + Number(startKey) * TICK_MS),
     name: linuxName(io, pid, stat.slice(stat.indexOf('(') + 1, close)),
     cpuMs: (Number(fields[11]) + Number(fields[12])) * TICK_MS, ram: Number(/^VmRSS:\s+(\d+) kB/m.exec(status)?.[1] ?? 0) * KB,
-    tag: tag !== undefined && ids.has(tag) ? tag : undefined,
+    ...shownTag(tag, ids),
   }];
 }
 

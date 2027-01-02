@@ -47,6 +47,7 @@ function fakeHost(): FakeHost {
       kill: () => false,
       killWith: async () => false,
       pid: () => undefined,
+      startedAt: () => undefined,
       restore: () => undefined,
       forget: () => undefined,
     },

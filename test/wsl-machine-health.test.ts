@@ -29,3 +29,13 @@ test('health() reads over the open link alone: with none, and with an ended one,
   r.machine.close();
   assert.equal(await ask(), undefined);
 });
+
+test('endProcess() uses the open link alone too: with none it answers undefined and starts nothing (#981)', async (t) => {
+  const r = await rig(t);
+  const end = async () => r.machine.endProcess?.({ pid: 2_000_000_000, startKey: '1', ptyId: 'E1', bootId: 'another-boot' }, { ptyIds: [], endedIds: ['E1'] }, { signal: AbortSignal.timeout(10_000) });
+  assert.ok(r.machine.endProcess !== undefined);
+  assert.equal(await end(), undefined);
+  assert.deepEqual([r.children.length, r.argv.length], [0, 0], 'no wsl.exe ran');
+  await r.machine.fs.stat(r.home);
+  assert.equal(await end(), process.platform === 'linux' ? 'gone' : 'failed', 'the helper answered: only Linux has the /proc it reads');
+});

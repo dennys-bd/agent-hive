@@ -6,6 +6,7 @@ import type { DistroReading, ProcessRow, ProcessTable } from '../src/health/type
 import { type Machine, MachineError } from '../src/machine.js';
 import { fakeMachine } from './fake-machine.js';
 import { fakeLog } from './fakes.js';
+import { NO_ORPHANS, noRecords } from './health-process-io.js';
 
 const NOW = 1_800_000_000_000;
 const HOURS = 5 * 3_600_000; // how far the distro's clock is behind
@@ -15,7 +16,7 @@ const table = (rows: ProcessRow[], at = NOW - HOURS): ProcessTable => ({ at, cor
 const owner = (id: string, machine: string): PtyOwner => ({ id, machine, activityId: `of-${id}`, role: 'session', isLive: true });
 
 type Answer = (ids: readonly string[] | undefined) => DistroReading | undefined | Promise<DistroReading | undefined>;
-const distro = (id: string, answer: Answer): Machine => ({ ...fakeMachine({ id }), health: async (ids) => answer(ids) });
+const distro = (id: string, answer: Answer): Machine => ({ ...fakeMachine({ id }), health: async (asked) => answer(asked?.ptyIds) });
 
 interface Rig { distros: Distros; lines: string[]; clock: { now: number }; limit: { value: number } }
 function rig(machines: Machine[], over: Partial<DistrosDeps> = {}): Rig {
@@ -23,7 +24,8 @@ function rig(machines: Machine[], over: Partial<DistrosDeps> = {}): Rig {
   const clock = { now: NOW };
   const limit = { value: 10 };
   const distros = createDistros({
-    machines: () => machines, options: () => ({ linuxStallLimit: limit.value }), owners: () => ({ ptys: [owner('P1', 'wsl:X'), owner('P2', 'wsl:Y'), owner('P3', 'local')], running: new Set() }),
+    machines: () => machines, options: () => ({ linuxStallLimit: limit.value }), owners: () => ({ ptys: [owner('P1', 'wsl:X'), owner('P2', 'wsl:Y'), owner('P3', 'local')], running: new Set(), worktrees: new Set() }),
+    records: noRecords(),
     cores: () => 16, log, now: () => clock.now, ...over,
   });
   return { distros, lines, clock, limit };
@@ -50,7 +52,7 @@ test('each connected distro has its own memory and pressure, high from the limit
 test('with none connected there is no list, never an empty one (#979)', async () => {
   const { distros, lines } = rig([distro('wsl:X', () => undefined)]);
   await distros.sample();
-  assert.deepEqual([distros.health(), await distros.read(), distros.latest(), lines], [undefined, [{ activities: [] }], [], []]);
+  assert.deepEqual([distros.health(), await distros.read(), distros.latest(), lines], [undefined, [{ activities: [], orphans: NO_ORPHANS }], [], []]);
 });
 
 test('a failed read keeps the distro listed with no figure, and is logged once, by its code alone, until it answers again (#979)', async () => {
@@ -116,7 +118,7 @@ test('a call that never answers ends at the limit, and costs the other distro no
   t.after(() => clearInterval(alive));
   const { distros, lines } = rig([hanging('wsl:X'), distro('wsl:Y', () => ({ table: table([row('P2')]) }))], { limitMs: 20 });
   const [stuck, read] = await distros.read();
-  assert.deepEqual([stuck, read?.activities.map(({ activityId }) => activityId)], [{ activities: [] }, ['of-P2']]);
+  assert.deepEqual([stuck, read?.activities.map(({ activityId }) => activityId)], [{ activities: [], orphans: NO_ORPHANS }, ['of-P2']]);
   assert.deepEqual(lines, ['WARN health: wsl:X did not answer: timeout']);
 });
 
@@ -152,4 +154,17 @@ test('latest() has the tables of the distros still listed: one that disconnected
   next.reading = { memory: MEMORY };
   await distros.sample();
   assert.deepEqual([distros.latest(), distros.health()?.length], [[], 1], 'what it ran before the restart is not what runs now');
+});
+
+test('an end that throws or passes its time is failed, and so is one on a distro nobody uses (#981)', async (t) => {
+  const alive = setInterval(() => undefined, 1000);
+  t.after(() => clearInterval(alive));
+  const target = { pid: 11, startKey: 's', ptyId: 'E', bootId: 'boot-1' };
+  const X: Machine = { ...fakeMachine({ id: 'wsl:X' }), endProcess: async () => { throw new MachineError('probe-secret', { code: 'machine_unavailable' }); } };
+  const Y: Machine = {
+    ...fakeMachine({ id: 'wsl:Y' }),
+    endProcess: (_target, _asked, { signal }) => new Promise((_resolve, reject) => { signal.addEventListener('abort', () => reject(new MachineError('cancelled', { code: 'ABORT_ERR' }))); }),
+  };
+  const { distros } = rig([X, Y], { endLimitMs: 20 });
+  assert.deepEqual([await distros.end('wsl:X', target), await distros.end('wsl:Y', target), await distros.end('wsl:Z', target)], ['failed', 'failed', 'failed']);
 });

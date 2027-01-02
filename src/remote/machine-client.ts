@@ -4,7 +4,7 @@
 import { keepTail, type Machine, MachineError, type MachineFs, type MachineInfo, type MachinePty, pathsOf, type ReadOptions, type RunResult, tailOf } from '../machine.js';
 import { muxChild } from '../machine-child.js';
 import { CHANNEL, isRecord, isString } from './frames.js';
-import { distroReadingOf } from './health-wire.js';
+import { distroReadingOf, endOutcomeOf } from './health-wire.js';
 import {
   asBuffer, asString, asStrings, badAnswer, type BigIntStats, capToWire, type Dirent, direntsOf, type MachineMethod, machineErrorOf, splitLines, type Stats,
   statsOf,
@@ -145,6 +145,7 @@ export function createMuxMachine(mux: Mux, { id, pty, info }: MuxMachineOptions)
   return {
     id, pty, fs: muxFs(ask), exec: execOver(ask), run: runOver(ask), watch: watchOver(ask), info: () => info, paths: pathsOf(info.platform),
     process: (command, args, options) => muxChild(async () => mux, command, args, async () => options),
-    health: (ptyIds, { signal }) => ask('health', [ptyIds], (answer) => distroReadingOf(answer, ptyIds), { signal }), // #979
+    health: (asked, { signal }) => ask('health', [asked], (answer) => distroReadingOf(answer, asked), { signal }), // #979
+    endProcess: (target, asked, { signal }) => ask('endProcess', [target, asked], endOutcomeOf, { signal }), // #981
   };
 }

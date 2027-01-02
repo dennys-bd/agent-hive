@@ -2,7 +2,7 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
@@ -14,6 +14,8 @@ import { commandChannel, createConsoleStore } from '../src/console.js';
 import { feedConsole } from '../src/console-feed.js';
 import { envValue } from '../src/exec-path.js';
 import { createProcessTables } from '../src/health/processes.js';
+import { endIo } from '../src/health/end-io.js';
+import { endProcess } from '../src/health/end-process.js';
 import { processIo, readProcesses } from '../src/health/read-processes.js';
 import type { ProcessEntry, PtyRole } from '../src/health/types.js';
 import { killTree } from '../src/kill-tree.js';
@@ -26,7 +28,7 @@ import { killStray, terminalEnv, windowsShell } from '../src/spawn.js';
 import { launchInternalPty } from '../src/spawn-internal.js';
 import { ensureTerminalsDir } from '../src/terminal-files.js';
 import type { Exec, PtyLaunch } from '../src/types.js';
-import { gone } from './process-probe.js';
+import { gone, isAlive } from './process-probe.js';
 import { SECRET } from './secret-client.js';
 import { tempDir } from './temp-dir.js';
 
@@ -108,7 +110,7 @@ async function ownOf(run: Lane, role: PtyRole): Promise<ProcessEntry> {
   const owner = { id: run.ptyId, machine: 'local', root: run.host.pid(run.ptyId), activityId: 'a', role, isLive: true };
   const io = processIo(WAIT_MS / 4); // its PowerShell ends this long after the one table
   const { activities } = await createProcessTables({
-    ask: (ptys) => readProcesses('win32', io, ptys, process.pid), owners: () => ({ ptys: [owner], running: new Set() }), platform: 'win32', now: Date.now,
+    ask: (asked) => readProcesses('win32', io, asked, process.pid), owners: () => ({ ptys: [owner], running: new Set(), worktrees: new Set() }), records: () => [], platform: 'win32', now: Date.now,
   }).read();
   const own = activities[0]?.processes.filter(({ isChild }) => !isChild) ?? [];
   assert.equal(own.length, 1, JSON.stringify(activities));
@@ -165,6 +167,36 @@ test('on the Windows lane the tab\'s kill, killStray on claude\'s stray pattern,
   assert.equal(await killStray(runners.claude.strayPattern(run.ptyId), realExec, 'win32'), true);
   assert.equal(await gone(Number(agent)), true, 'the fake agent');
   assert.equal(await gone(Number(child)), true, 'the child it started, through taskkill /T');
+});
+
+// The pty runs node itself, not Git's sh.exe: under that launcher what a session leaves is deeper than a direct child, which is the known limit.
+// detached: out of the parent's console and of libuv's job, or the child would end with either
+const LEAVES = "const child = require('node:child_process').spawn(process.execPath, ['left.cjs'], { detached: true, stdio: 'ignore', windowsHide: true }); child.unref(); "
+  + "require('node:fs').writeFileSync('left.pid', String(child.pid)); setTimeout(() => process.exit(0), 500);";
+
+test('on the Windows lane a direct child of a pty that ended is found by the pty\'s span, and ended (#981)', onWindows, async (t) => {
+  const { nodePtySpawn } = await import('../src/pty-spawn.js');
+  const dir = await tempDir(t, 'left-');
+  await writeFile(join(dir, 'left.cjs'), 'setInterval(() => {}, 1000);\n');
+  await writeFile(join(dir, 'parent.cjs'), LEAVES);
+  const host = createPtyHost(nodePtySpawn);
+  const id = randomUUID();
+  host.spawn(id, [process.execPath, join(dir, 'parent.cjs')], dir, process.env);
+  const [pid, from] = [host.pid(id) ?? assert.fail('no pid'), host.startedAt(id) ?? assert.fail('no start')];
+  const to = await new Promise<number>((resolve) => { host.subscribe(id, () => undefined, () => resolve(Date.now())); });
+  const child = Number(await readFile(join(dir, 'left.pid'), 'utf8'));
+  t.after(() => { if (isAlive(child)) process.kill(child); });
+  const io = processIo(WAIT_MS / 4); // its PowerShell ends this long after the last table
+  const read = (span?: { pid: number; from: number; to: number }) => readProcesses('win32', io, { ptys: [], ended: [{ id, ...(span === undefined ? {} : { span }) }] }, process.pid);
+  assert.deepEqual((await read())?.rows, [], 'a pty with no recorded exit proves none');
+  const table = await read({ pid, from, to });
+  const row = table?.rows.find((at) => at.pid === child) ?? assert.fail(JSON.stringify({ child, pid, from, to, rows: table?.rows }));
+  assert.deepEqual([row.ppid, row.ptyId, row.name], [pid, id, 'node']);
+  const deps = { ...endIo, platform: 'win32' as const, read: () => read({ pid, from, to }), isOver: () => false };
+  assert.equal(await endProcess(deps, { pid: child, startKey: 'another', ptyId: id }), 'gone');
+  assert.equal(isAlive(child), true);
+  assert.equal(await endProcess(deps, { pid: child, startKey: row.startKey, ptyId: id }), 'ended');
+  assert.equal(await gone(child), true);
 });
 
 const WIDE = { cols: 250, rows: 30 }; // the paths Get-Command prints stay on one line

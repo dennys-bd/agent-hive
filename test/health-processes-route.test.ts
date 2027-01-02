@@ -10,6 +10,9 @@ import { send, settingsBody } from './review-server.js';
 import { hiveFetch, SECRET } from './secret-client.js';
 import { tempDir } from './temp-dir.js';
 
+// The daemon has the lane's own platform (#981)
+const NO_ORPHANS = { processes: [], isPartial: process.platform === 'win32' };
+
 // Each daemon here is in setup mode, as in health-route.test.ts: it has no activity, and the route answers all the same
 
 test('GET /health/processes answers with no thread: no time and no activity; and 403 without the secret (#978)', async (t) => {
@@ -17,7 +20,7 @@ test('GET /health/processes answers with no thread: no time and no activity; and
   const port = await server.listen(undefined);
   t.after(() => server.close());
   const res = await hiveFetch(`http://127.0.0.1:${port}/health/processes`);
-  assert.deepEqual([res.status, await res.json()], [200, { activities: [] }]);
+  assert.deepEqual([res.status, await res.json()], [200, { activities: [], orphans: NO_ORPHANS }]);
   const stranger = await fetch(`http://127.0.0.1:${port}/health/processes`);
   await stranger.body?.cancel();
   assert.equal(stranger.status, 403);
@@ -33,7 +36,7 @@ test('GET /health/processes waits for the thread\'s table and answers it (#978)'
   assert.deepEqual(worker.tables, [[]]);
   const at = Date.now();
   worker.answerTable({ at, cores: 4, ram: 500, rows: [] });
-  assert.deepEqual(await (await waiting).json(), { at, ram: 500, activities: [] });
+  assert.deepEqual(await (await waiting).json(), { at, ram: 500, activities: [], orphans: NO_ORPHANS });
 });
 
 test('GET /health/processes asks each distro of the saved workspaces once, and names it in the answer (#979)', async (t) => {
@@ -42,8 +45,8 @@ test('GET /health/processes asks each distro of the saved workspaces once, and n
   const asked: unknown[] = [];
   const X: Machine = {
     ...fakeWsl('X'),
-    health: async (ids) => {
-      asked.push(ids);
+    health: async (of) => {
+      asked.push(of?.ptyIds);
       return { memory: { used: 1, total: 2 }, table: { at: 5, cores: 2, ram: 200, bootId: 'boot-1', rows: [] } };
     },
   };

@@ -16,6 +16,9 @@ const isOptions = isOptional(isRecord);
 const isData: Check = (value) => isString(value) || value instanceof Uint8Array;
 const isMode: Check = (value) => isNumber(value) || isString(value);
 const isStrings: Check = (value) => Array.isArray(value) && value.every(isString);
+const isAsked: Check = (value) => isRecord(value) && isStrings(value.ptyIds) && isStrings(value.endedIds);
+// A pid of 1 or less would reach init, a group or every process
+const isTarget: Check = (value) => isRecord(value) && Number.isInteger(value.pid) && Number(value.pid) > 1 && isString(value.startKey) && isString(value.ptyId) && isString(value.bootId);
 // maxBytes required: a readFile with no cap would read the whole file (MachineFs.readFile's contract); noFollow only ever true (#882)
 const isCap: Check = (value) => isRecord(value) && isNumber(value.maxBytes) && isOptional(isString)(value.encoding) && isOptional((v) => v === true)(value.noFollow);
 const isRun: Check = (value) => isRecord(value) && isString(value.command) && isStrings(value.args) && isString(value.cwd) && isRecord(value.env)
@@ -45,9 +48,10 @@ export const FS_PARAMS: Record<FsMethod, readonly Check[]> = {
 };
 export const FS_METHODS = Object.keys(FS_PARAMS) as FsMethod[];
 /** `process` (#1345) stays open for the child's life; the other four act on it through its key, the host's own, their first argument.
- *  `health` (#979): the ptys whose processes to list; none, and no table is read. */
-export const CALL_PARAMS: Record<'exec' | 'run' | 'watch' | 'health' | 'process' | 'process.read' | 'process.write' | 'process.end' | 'process.kill', readonly Check[]> = {
-  exec: [isString, isStrings, isOptions], run: [isRun], watch: [isString, isWatch], health: [isOptional(isStrings)],
+ *  `health` (#979): the ptys whose processes to list, live and ended (#981); none, and no table is read.
+ *  `endProcess` (#981): the process to end, and the same ptys. */
+export const CALL_PARAMS: Record<'exec' | 'run' | 'watch' | 'health' | 'endProcess' | 'process' | 'process.read' | 'process.write' | 'process.end' | 'process.kill', readonly Check[]> = {
+  exec: [isString, isStrings, isOptions], run: [isRun], watch: [isString, isWatch], health: [isOptional(isAsked)], endProcess: [isTarget, isAsked],
   process: [isString, isString, isStrings, isProcess], 'process.read': [isString, isOutput], 'process.write': [isString, isBytes],
   'process.end': [isString], 'process.kill': [isString, isSignal],
 };

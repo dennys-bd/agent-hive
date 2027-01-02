@@ -187,10 +187,29 @@ test('the helper answers its system\'s memory and a pty\'s process over its link
   const child = spawn(process.execPath, ['-e', 'setInterval(() => undefined, 1000)'], { stdio: 'ignore', env: { ...process.env, HIVE_PTY_ID: 'health-979', PROBE_TOKEN: 'probe-secret' } });
   t.after(() => { child.kill(); });
   await once(child, 'spawn');
-  const reading = await machine.health?.(['health-979'], { signal: AbortSignal.timeout(10_000) });
+  const reading = await machine.health?.({ ptyIds: ['health-979'], endedIds: [] }, { signal: AbortSignal.timeout(10_000) });
   assert.ok((reading?.memory?.total ?? 0) > 0, JSON.stringify(reading));
   assert.deepEqual(reading?.table?.rows.map(({ pid, name, ptyId }) => [pid, name, ptyId]), [[child.pid, 'node', 'health-979']]);
   assert.doesNotMatch(JSON.stringify(reading), /probe-secret/);
+});
+
+test('the helper ends a process of an ended pty, and nothing on another start (#981)', { skip: ONLY_LINUX }, async (t) => {
+  const home = await tempDir(t, 'wsl-home-');
+  const helper = startHelper(t, [join(home, '.hive')], helperEnv(home));
+  const machine = machineOf(helper, await helper.hello);
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => undefined, 1000)'], { stdio: 'ignore', env: { ...process.env, HIVE_PTY_ID: 'health-981' } });
+  t.after(() => { child.kill('SIGKILL'); });
+  await once(child, 'spawn');
+  const asked = { ptyIds: [], endedIds: ['health-981'] };
+  const signal = AbortSignal.timeout(20_000);
+  const table = (await machine.health?.(asked, { signal }))?.table;
+  const row = table?.rows.find(({ pid }) => pid === child.pid) ?? assert.fail(JSON.stringify(table));
+  const target = { pid: row.pid, startKey: row.startKey, ptyId: 'health-981', bootId: table?.bootId };
+  assert.equal(await machine.endProcess?.({ ...target, startKey: '1' }, asked, { signal }), 'gone');
+  assert.deepEqual([child.exitCode, child.signalCode], [null, null]);
+  const exited = once(child, 'exit');
+  assert.equal(await machine.endProcess?.(target, asked, { signal }), 'ended');
+  assert.deepEqual(await exited, [null, 'SIGTERM']);
 });
 // A process that ignores its stdin, and a child of its own that holds none of its pipes: both pids on one line
 const FAMILY = 'const { spawn } = require("node:child_process"); const held = "setInterval(() => undefined, 1000)"; '

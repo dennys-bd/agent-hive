@@ -8,18 +8,21 @@ import { ptyOf } from '../../src/health/attribution.js';
 import { createDistros, type Distros } from '../../src/health/distro.js';
 import { readWin32Processes } from '../../src/health/processes-win32.js';
 import { processIo } from '../../src/health/read-processes.js';
-import type { ProcessEntry } from '../../src/health/types.js';
+import type { PtyRecord } from '../../src/health/pty-records.js';
+import type { OrphanEntry, ProcessEntry } from '../../src/health/types.js';
 import type { Machine, RunSpec } from '../../src/machine.js';
 import { isRunning, openPty, realWsl, shellSpec, stdoutOf, within } from './real-wsl.js';
+import { NO_ORPHANS, noRecords } from '../health-process-io.js';
 
 const WAIT_MS = 30_000;
 const CLOCK_MS = 10_000; // what a start may be off by: the pty's own launch and the two clocks
 const BETWEEN_MS = 4_000; // past the 3 s a table serves
 const TABLE_IDLE_MS = 10_000;
 
-const distrosOf = (t: TestContext, machine: Machine, ptyId = 'wsl979none'): Distros => createDistros({
+const distrosOf = (t: TestContext, machine: Machine, ptyId = 'wsl979none', ended?: PtyRecord[]): Distros => createDistros({
   machines: () => [machine], options: () => ({ linuxStallLimit: 10 }), cores: () => cpus().length, log: { warn: (line) => t.diagnostic(line) }, now: Date.now,
-  owners: () => ({ ptys: [{ id: ptyId, machine: machine.id, activityId: 'a', role: 'command', isLive: true }], running: new Set() }),
+  records: noRecords({ ended: () => ended ?? [] }),
+  owners: () => ({ ptys: ended === undefined ? [{ id: ptyId, machine: machine.id, activityId: 'a', role: 'command', isLive: true }] : [], running: new Set(), worktrees: new Set() }),
 });
 const command = (ptyId: string, cwd: string, line: string): RunSpec => ({ ...shellSpec(ptyId, cwd, ''), run: { command: line, env: {}, endTree: true } });
 
@@ -27,7 +30,7 @@ test('a distro with no helper is asked nothing and stays as it was (#979)', asyn
   const { machine } = realWsl(t);
   const distros = distrosOf(t, machine);
   await distros.sample();
-  assert.deepEqual([distros.health(), await distros.read(), machine.isConnected()], [undefined, [{ activities: [] }], false]);
+  assert.deepEqual([distros.health(), await distros.read(), machine.isConnected()], [undefined, [{ activities: [], orphans: NO_ORPHANS }], false]);
 });
 
 test('the distro\'s memory is read on both, and its pressure where the kernel has PSI, which WSL 1\'s has not (#979)', async (t) => {
@@ -99,4 +102,28 @@ test('on WSL 1 no process of the distro descends from the Hive\'s in Windows\' o
   const ours = ptyOf(raw, [{ id: 'hive', root: process.pid }]);
   const counted = raw.filter(({ pid, name }) => ours.has(pid) && ['init', 'sh', 'bash', 'sleep'].includes(name));
   assert.deepEqual(counted.map(({ pid, ppid, name }) => [pid, ppid, name]), []);
+});
+
+test('what an ended session left is listed with its boot id, and ended by the helper (#981)', async (t) => {
+  const { machine, freshDir } = realWsl(t);
+  const ptyId = 'wsl981left';
+  const marker = `sleep ${randomInt(700_000, 799_000)}`;
+  const startedAt = Date.now();
+  // setsid: the pty's hangup and its group end without it
+  const run = await openPty(t, machine, shellSpec(ptyId, await freshDir(), `(setsid nohup ${marker} >/dev/null 2>&1 &); sleep 1`));
+  await within(WAIT_MS, async () => run.code() !== undefined, 'the session\'s end', run.output);
+  const distros = distrosOf(t, machine, ptyId, [{ id: ptyId, machine: machine.id, startedAt, exitedAt: Date.now(), role: 'command' }]);
+  let left: OrphanEntry[] = [];
+  await within(WAIT_MS, async () => {
+    left = (await distros.read())[0]?.orphans.processes ?? [];
+    return left.some(({ name }) => name === 'sleep');
+  }, 'the sleep without an activity', () => JSON.stringify(left));
+  const entry = left.find(({ name }) => name === 'sleep') ?? assert.fail('not listed');
+  const bootId = (await stdoutOf(machine, 'cat', ['/proc/sys/kernel/random/boot_id'])).trim();
+  assert.deepEqual([entry.machine, entry.bootId, entry.isProven, entry.why, entry.role], [machine.id, bootId, true, 'ended', 'command']);
+  const { pid, startKey } = entry;
+  assert.equal(await distros.end(machine.id, { pid, startKey: '1', ptyId, bootId }), 'gone');
+  assert.equal(await isRunning(machine, `^${marker}`), true);
+  assert.equal(await distros.end(machine.id, { pid, startKey, ptyId, bootId }), 'ended');
+  await within(WAIT_MS, async () => !(await isRunning(machine, `^${marker}`)), 'the sleep\'s end');
 });

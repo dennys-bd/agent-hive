@@ -170,6 +170,8 @@ import { registerDevToolsRoutes } from './server-dev-tools.js';
 import { registerTelemetryRoutes } from './server-telemetry.js';
 import { healthOptions } from './health/options.js';
 import { NO_OWNERS, ptyOwners } from './health/pty-owners.js';
+import { createPtyRecords } from './health/pty-records.js';
+import { createPtyRecorder } from './server-pty-records.js';
 import { createSampler, type StartHealthWorker } from './health/sampler.js';
 import { registerHealthRoute } from './server-health.js';
 import { registerHealthProcessesRoute } from './server-health-processes.js';
@@ -402,8 +404,10 @@ export function createServer(deps: ServerDeps): HiveServer {
   const workerLsp = createWorkerLsp({ home, log }); // #803: one language-server plugin per workspace, for every claude run in it
   const pluginRender = createPluginRender({ home, pluginSource: shippedPlugin, log }); // #316: one plugin folder per workspace, which every agent run of it loads
   const telemetry = deps.telemetry ?? NO_TELEMETRY;
+  const ptyRecords = createPtyRecords({ home, log, now: Date.now }); // #981
   // #975: process state like the console's channels; the options are read at each sample, so a Settings save counts at the next one
   const sampler = createSampler({
+    records: ptyRecords, // #981
     home, platform: process.platform, startWorker: deps.healthWorker, options: () => healthOptions(live?.runtime.config), log, now: Date.now,
     owners: () => (live === undefined ? NO_OWNERS : ptyOwners(live.state, (activity, ptyId) => machineFor(activity).pty.pid(ptyId))), // #978
     distros: () => [...new Set((live?.runtime.config.comb.workspaces ?? []).map(({ machine }) => machine))].filter((machine) => machine !== LOCAL_MACHINE).map((machine) => machineFor({ machine })), // #979: building one starts nothing
@@ -439,7 +443,8 @@ export function createServer(deps: ServerDeps): HiveServer {
   const ptyPool = createPtyPool();
   // #798: every pty's end frees what it holds on the Command Semaphores, whatever started it: a run, a terminal, a commands stage's command
   // A terminal woken in the same id (#696) has a new entry by the time the old pty's late exit runs: that exit frees nothing of the new one's
-  const pool: PtyPool = { ...ptyPool, start: (o) => ptyPool.start({ ...o, onExit: () => { if (!ptyPool.has(o.ptyId)) semaphores?.ended(o.ptyId); o.onExit(); } }) };
+  const ptyRecorder = createPtyRecorder({ records: ptyRecords, ptys, state: () => live?.state }); // #981
+  const pool: PtyPool = ptyRecorder.pool({ ...ptyPool, start: (o) => ptyPool.start({ ...o, onExit: () => { if (!ptyPool.has(o.ptyId)) semaphores?.ended(o.ptyId); o.onExit(); } }) });
   const detected = deps.detected ?? createDetected(async () => EVERY_AGENT, EVERY_AGENT);
   // #961: every gh call of the daemon that passes no env of its own runs as accounts.github's login, through the exec, the machines and the
   // PR routes' gh alike; with the member absent each call is today's. The local machine is built on the bare exec: ghMachines wraps it once
@@ -778,6 +783,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     // sources against the runtime this event actually reduced against, never whatever live.runtime holds by the time it runs.
     const runtime = live.runtime;
     live = { runtime, state: result.state };
+    ptyRecorder.sync(result.state); // #981: the shim's exit report, a refused register and a Stop all end a captured run here; a SessionStart gives a session its branch
     if (event.type === 'exit' || event.type === 'spawnFailed') runAccounts.drop(event.ptyId); // #953: a run's accounts live as long as it does
     if (event.type === 'exit') semaphores?.ended(event.ptyId); // #798: a captured session ending inside its terminal frees what its run holds
     backoffs.sync(result.state.workers); // #805: a new wait arms its timer, a resumed or gone run's goes
@@ -1266,6 +1272,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     log.setLevel(config.logLevel); // the config being saved, on every save: Settings or a hand edit switches the level without a restart
     wiring.facts.setLevel(config.logLevel); // one switch for both files (#742)
     log.info(`config port=${port} sources=${config.comb.sources.map((b) => `${b.name}:${b.type}`).join(',') || 'none'} logLevel=${config.logLevel} stages=${describeStages(flatten(config.comb.flows).stages)}`);
+    ptyRecords.retain(new Set([LOCAL_MACHINE, ...config.comb.workspaces.map(({ machine }) => machine)])); // #981
     return { config, sources, hooksPath, promptsDir, protocol, port };
   }
 
@@ -1755,7 +1762,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   registerLaunchOptionsRoute(app, { ...taskDeps, codexModels }); // GET /launch-options: the new session dialog's lists (#257)
   // POST /ptys/:id/stop and POST /crash/dismiss (#283, #570): behind the same host / origin middleware
   registerRunRoutes(app, taskDeps);
-  registerTerminalRoutes(app, { requireLive, live: () => live, running: pool.has, dispatch, started: pool.started, secret: deps.secret, home, recordStart: spawner.recordStart, lspDir: workerLsp.dir, plugin: pluginRender, externalMcp, machineFor, language: effectiveLanguage, dropRunTmp: dropCapturedTmp, accountEnv: accountSeam, runAccounts }); // wake, forget (#696); the shim's register under /hooks/
+  registerTerminalRoutes(app, { requireLive, live: () => live, running: pool.has, dispatch, started: pool.started, secret: deps.secret, home, recordStart: spawner.recordStart, lspDir: workerLsp.dir, plugin: pluginRender, externalMcp, machineFor, language: effectiveLanguage, dropRunTmp: dropCapturedTmp, recordCapture: ptyRecorder.captured, accountEnv: accountSeam, runAccounts }); // wake, forget (#696); the shim's register under /hooks/
   registerSemaphoreRoutes(app, { state: () => live?.state, semaphores: () => semaphores }); // #798: the shim's acquire and release under /hooks/, run now under /api/
   registerApprovalRoutes(app, { requireLive, dispatch, approvals }); // POST /activities/:id/approve, /feedback, /approval/extend (#268); GET …/approval/merge (#1240)
   registerDecompositionRoutes(app, { requireLive, dispatch, approvals, latest: () => live?.state, githubOn, log, machineFor, gitlabAccess: gitlabAccessOf, docsStayLocal: (name) => name !== undefined && docsStayLocal(renderOf(name)) }); // GET and POST /activities/:id/decomposition (#865): read the tree, write it with the Hive's own login as #757's writes; a transient failure's words go to hive.log (#702); latest: the hive write checks each step (#783); #1053: a checkout on GitLab through its host's account
@@ -1950,6 +1957,7 @@ export function createServer(deps: ServerDeps): HiveServer {
   }
 
   async function listen(port: number | undefined): Promise<number> {
+    await ptyRecords.load(); // #981: before the first pty
     const server = await bindFree(port);
     const address = server.address();
     const bound = typeof address === 'object' && address !== null ? address.port : 0;
@@ -2003,6 +2011,7 @@ export function createServer(deps: ServerDeps): HiveServer {
     treeWatch.close(); // #502: no watcher, poll or lease timer outlives the server
     keepAwake.stop(); // #226: no power assertion outlives the server
     await Promise.all([distroInstalls.close(), pool.killAll()]); // #1338: the installs' terminals are outside the pool; children of the Hive: none should outlive it; awaited so the sessions are gone before the process is
+    await ptyRecords.flush(); // #981: the exit times those kills left, before the process goes
     worktreesSize.stop(); // #982: before the links close, or each connected distro's folder would be logged as one that could not be read
     registry.close(); // #945: no distro's helper outlives the Hive; after the kills, as the decision orders
     semaphores?.stop(); // #798: no sweep outlives the server; after the kills, whose exits free permits and could re-arm it
