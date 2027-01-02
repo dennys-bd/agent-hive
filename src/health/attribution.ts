@@ -56,8 +56,12 @@ function leftTo(row: RawProcess, all: ByPid, ids: ReadonlySet<string>): string |
 }
 
 // Windows shows no environment, and gives a dead pid to another process: only a child created in its pty's life is surely its
-const childOf = ({ ppid, startedAt, isForeign }: RawProcess, ended: readonly EndedPty[]): string | undefined =>
-  (isForeign ? undefined : ended.find(({ span }) => span !== undefined && ppid === span.pid && startedAt >= span.from && startedAt <= span.to)?.id);
+// The exit is heard after the shell died (ConPTY drains its output first), so the span may outlive the pid: who holds it now has its own children
+function childOf({ ppid, startedAt, isForeign }: RawProcess, all: ByPid, ended: readonly EndedPty[]): string | undefined {
+  const holder = all.get(ppid);
+  if (isForeign || (holder !== undefined && holder.startedAt <= startedAt)) return undefined;
+  return ended.find(({ span }) => span !== undefined && ppid === span.pid && startedAt >= span.from && startedAt <= span.to)?.id;
+}
 
 /** The ended pty of each process no live pty has (#981), by pid. Never the daemon's own tree: started from a Hive terminal, it carries that
  *  terminal's id, and would read as what the terminal left. */
@@ -69,7 +73,7 @@ export function endedOf(
   const isDaemons = isUnder(all, daemonPid);
   return new Map(rows.flatMap((row): [number, string][] => {
     if (live.has(row.pid) || isDaemons(row)) return [];
-    const id = platform === 'win32' ? childOf(row, ended) : leftTo(row, all, ids);
+    const id = platform === 'win32' ? childOf(row, all, ended) : leftTo(row, all, ids);
     return id === undefined ? [] : [[row.pid, id]];
   }));
 }

@@ -84,6 +84,11 @@ test('on Windows a direct child created inside the span is listed; one before or
   assert.deepEqual(left(rows, ended, 'win32'), { 10: 'E', 11: 'E' });
 });
 
+test('on Windows the children of a process that took the pid inside the span are its, and those born before it are still the pty\'s (#981)', () => {
+  const rows = [row(7, 1, { startedAt: 150 }), row(10, 7, { startedAt: 149 }), row(11, 7, { startedAt: 150 }), row(12, 7, { startedAt: 160 })];
+  assert.deepEqual(left(rows, [{ id: 'E', span: { pid: 7, from: 100, to: 200 } }], 'win32'), { 10: 'E' });
+});
+
 test('the total counts what the ended ptys left, and their rows cross (#981)', () => {
   const rows = [row(DAEMON, 1, { ram: 100 }), row(10, 1, { ram: 5, tag: 'L' }), row(20, 1, { ram: 7, tag: 'E' }), row(30, 1, { ram: 1000, isForeign: true })];
   const table = tableOf(rows, { ptys: [{ id: 'L' }], ended: [{ id: 'E' }] }, { daemonPid: DAEMON, at: 1, cores: 1, platform: 'linux' });
