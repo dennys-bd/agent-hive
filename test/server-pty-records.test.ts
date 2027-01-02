@@ -76,6 +76,26 @@ test('a task\'s first session gets its branch once its SessionStart wrote the wo
   assert.deepEqual(records.ended('local').map(({ id, branch }) => [id, branch]), [['R', 'hive/1-x'], ['T', undefined]]);
 });
 
+test('a resumed capture that moves to the task\'s activity is recorded as its, with the branch (#981)', async (t) => {
+  const local: Activity = { id: 'local:w', kind: 'local', workspace: 'w' };
+  const captured = worker('C', { activityId: local.id, terminalId: 'T' });
+  const { records, recorder, state } = await rig(t, { activities: [local, TASK], workers: [captured] });
+  recorder.captured('C', 'T');
+  recorder.sync({ ...state, activities: [local, { ...TASK }], workers: [{ ...captured, activityId: 'a' }] }); // as its SessionStart leaves it
+  recorder.sync({ ...state, workers: [] });
+  assert.deepEqual(records.ended('local').map(({ activityId, branch }) => [activityId, branch]), [['a', 'hive/1-x']]);
+});
+
+test('a kept session in the main repo gets no branch: the worktree is not where it runs (#981)', async (t) => {
+  const kept = { id: 's', startedAt: '', lastUsedAt: '', stages: [], agent: 'claude' as const, repo: true as const };
+  const over = { workers: [worker('R', { freeSession: true, sessionId: 's' })], activityRecords: [{ id: 'old', taskIds: [], sessions: [kept] }] };
+  const { records, recorder, workers, start, state } = await rig(t, over);
+  start('R');
+  recorder.sync(state);
+  exit(workers, 0);
+  assert.deepEqual(records.ended('local').map(({ activityId, branch }) => [activityId, branch]), [['a', undefined]]);
+});
+
 test('a pty that never existed leaves no record (#981)', async (t) => {
   const home = await tempDir(t, 'records-');
   const records = createPtyRecords({ home, log: fakeLog().log, now: () => NOW });

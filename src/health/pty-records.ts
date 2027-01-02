@@ -25,12 +25,14 @@ export interface PtyRecord {
   role?: PtyRole;
   branch?: string; // only of an activity with a worktree of its own
 }
-export type StartedPty = Pick<PtyRecord, 'id' | 'machine' | 'activityId' | 'role' | 'branch'>;
+/** What a pty runs for. */
+export type PtyPlace = Pick<PtyRecord, 'activityId' | 'role' | 'branch'>;
+export type StartedPty = Pick<PtyRecord, 'id' | 'machine'> & PtyPlace;
 
 /** One start's own record: a terminal that wakes starts its id again. */
 export interface PtyRecordHandle {
   pid(pid: number, startedAt: number): void; // startedAt: just before the spawn itself
-  branch(branch: string): void; // known only once the agent's session started in its worktree
+  placed(at: PtyPlace): void; // once the agent's session started in its worktree
   exited(): void;
   dropped(): void; // the pty never existed
 }
@@ -121,7 +123,7 @@ export function createPtyRecords({ home, log, now }: { home: string; log: Pick<L
       change([...held, entry]);
       return {
         pid: (pid, startedAt) => edit(entry.key, (at) => ({ ...at, record: { ...at.record, pid, startedAt } })),
-        branch: (branch) => edit(entry.key, (at) => ({ ...at, record: { ...at.record, branch } })),
+        placed: (place) => edit(entry.key, (at) => ({ ...at, record: { ...at.record, ...place } })),
         exited: () => edit(entry.key, (at) => (at.isLive ? { ...at, isLive: false, record: { ...at.record, exitedAt: now() } } : at)),
         dropped: () => change(held.filter(({ key }) => key !== entry.key)),
       };

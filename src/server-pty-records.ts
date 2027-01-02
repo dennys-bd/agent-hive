@@ -1,6 +1,6 @@
 // What the server tells the pty records (#981): each start of the pool, and each session captured in a terminal (#696), which no pool holds.
 import { ptyOwners } from './health/pty-owners.js';
-import type { PtyRecordHandle, PtyRecords, StartedPty } from './health/pty-records.js';
+import type { PtyPlace, PtyRecordHandle, PtyRecords } from './health/pty-records.js';
 import type { PtyHost } from './pty-host.js';
 import type { PtyPool, StartPty } from './ptys.js';
 import { LOCAL_MACHINE, type State } from './types.js';
@@ -14,13 +14,20 @@ export interface PtyRecorder {
   sync(state: State): void;
 }
 
-type Held = Pick<StartedPty, 'activityId' | 'role' | 'branch'>;
+// As the reducer's own inMainRepo (#208): a session whose worktree was removed runs in the workspace's main repo
+const isInMainRepo = ({ workers, activityRecords }: State, ptyId: string): boolean => {
+  const worker = workers.find(({ runId }) => runId === ptyId);
+  return worker?.freeSession === true && activityRecords.some(({ sessions }) => sessions.some(({ id, repo }) => id === worker.sessionId && repo === true));
+};
+
 // Read at the start: after the activity is deleted nothing else says its worktree is gone. local: its worktree is the workspace's own checkout
-function heldBy(state: State | undefined, ptyId: string): Held {
-  const owner = state === undefined ? undefined : ptyOwners(state, () => undefined).ptys.find(({ id }) => id === ptyId);
+function heldBy(state: State | undefined, ptyId: string): PtyPlace {
+  if (state === undefined) return {};
+  const owner = ptyOwners(state, () => undefined).ptys.find(({ id }) => id === ptyId);
   if (owner === undefined) return {};
-  const { worktree, worktreeGone, local, branch } = state?.activities.find(({ id }) => id === owner.activityId) ?? {};
-  return { activityId: owner.activityId, role: owner.role, ...(worktree === undefined || worktreeGone || local || branch === undefined ? {} : { branch }) };
+  const { worktree, worktreeGone, local, branch } = state.activities.find(({ id }) => id === owner.activityId) ?? {};
+  const hasBranch = worktree !== undefined && !worktreeGone && !local && branch !== undefined && !isInMainRepo(state, ptyId);
+  return { activityId: owner.activityId, role: owner.role, ...(hasBranch ? { branch } : {}) };
 }
 
 interface OpenRecords {
@@ -43,14 +50,15 @@ function createOpenRecords({ records, state }: Pick<PtyRecorderDeps, 'records' |
     branchless.delete(record);
     record[how]();
   };
-  // A task's first session starts before its activity has the worktree: SessionStart writes it
+  // A task's first session starts before its activity has the worktree: SessionStart writes it. The activity goes with the branch: a resumed
+  // capture moves to the one that held its session
   const fillBranches = (at: State): void => {
     if (at.activities === seen) return;
     seen = at.activities;
     for (const [record, id] of branchless) {
-      const { branch } = heldBy(at, id);
-      if (branch === undefined) continue;
-      record.branch(branch);
+      const place = heldBy(at, id);
+      if (place.branch === undefined) continue;
+      record.placed(place);
       branchless.delete(record);
     }
   };
