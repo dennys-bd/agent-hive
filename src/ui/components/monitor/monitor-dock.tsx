@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect } from 'react';
-import type { Worker } from '../../../types';
+import type { State, Worker } from '../../../types';
 import type { DockPanel } from '@/components/DockGroup';
 import type { SideTab } from '@/components/FilesPanel';
 import { MonitorGrid } from '@/components/monitor/MonitorGrid';
@@ -21,6 +21,7 @@ import {
  * monitor-view.ts and monitor-focus.ts. */
 export interface MonitorSlotProps {
   isShown: boolean; activities: readonly Activity[]; sideTab: SideTab; isSideOpen: boolean;
+  syncs?: State['syncs']; isSidebarOpen: boolean; // #984: each source's last poll; whether the left sidebar shows, which isShown does not say
   workers: Worker[]; fontFamily: string; fileLinks: boolean; showTask(taskId: string): void;
   openActivity(key: string): void; // the activities view on this activity
   openRun(key: string, ptyId: string): void; // on this run's tab, or its detached window

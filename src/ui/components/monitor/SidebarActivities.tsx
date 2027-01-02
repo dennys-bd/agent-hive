@@ -52,7 +52,7 @@ function ActivityRow({ activity, branch, isFocused }: { activity: Activity; bran
   return (
     <div className={`group flex items-center rounded-md pl-[18px] hover:bg-accent ${isFocused ? 'bg-accent' : ''}`}>
       <button
-        type="button" aria-current={isFocused ? 'true' : undefined} title={`${name} · ${text}`} onClick={() => focusPanel(key)}
+        type="button" data-monitor-row={key} aria-current={isFocused ? 'true' : undefined} title={`${name} · ${text}`} onClick={() => focusPanel(key)}
         className={`min-w-0 flex-1 whitespace-nowrap py-[5px] text-left ${COLUMNS} ${NARROW}`}
       >
         <span className="flex min-w-0 items-center gap-2 @max-[280px]:col-span-full">

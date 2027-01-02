@@ -39,10 +39,10 @@ interface Samples {
   machine: Omit<MachineHealth, 'platform'>;
   rss?: number;
   ticks?: CpuTicks;
-  history: { cpu: HealthPoint[]; memory: HealthPoint[] };
+  history: { cpu: HealthPoint[]; memory: HealthPoint[]; swap: HealthPoint[] };
   cores: number; // kept through a failed reading, for a distro's cpu (#979); 0 before the first
 }
-const NO_SAMPLES: Samples = { machine: {}, history: { cpu: [], memory: [] }, cores: 0 };
+const NO_SAMPLES: Samples = { machine: {}, history: { cpu: [], memory: [], swap: [] }, cores: 0 };
 
 // The first reading has nothing to differ from: the average since boot would be a wrong number for "now"
 function cpuBetween(before: CpuTicks | undefined, after: CpuTicks | undefined): number | undefined {
@@ -59,7 +59,10 @@ function withReading(before: Samples, reading: MachineReading, at: number, { lin
   return {
     machine: { cores, cpu, memory, swap, diskFree, pressure: reading.pressure ?? linuxPressure(reading.stalled, linuxStallLimit) },
     rss, ticks: cpuTicks ?? before.ticks, cores: cores ?? before.cores,
-    history: { cpu: withPoint(before.history.cpu, at, cpu), memory: withPoint(before.history.memory, at, memory?.used) },
+    history: {
+      cpu: withPoint(before.history.cpu, at, cpu), memory: withPoint(before.history.memory, at, memory?.used),
+      swap: withPoint(before.history.swap, at, swap?.used),
+    },
   };
 }
 

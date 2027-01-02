@@ -18,7 +18,7 @@ import { STATUS_BORDER, type TaskState } from '@/lib/status';
 
 /** position: from 1, the grid's order, which its key goes by. commandRuns: every activity's (#973). organize: there only in organizar (#967). The
  * rest is what the slot hands every panel. */
-export interface MonitorPanelProps extends Omit<MonitorSlotProps, 'isShown' | 'activities' | 'sideTab' | 'isSideOpen'> {
+export interface MonitorPanelProps extends Omit<MonitorSlotProps, 'isShown' | 'activities' | 'sideTab' | 'isSideOpen' | 'syncs' | 'isSidebarOpen'> {
   activity: Activity; position: number; isPinned: boolean; size: PanelSize; isExpanded: boolean; commandRuns: CommandRuns; organize?: PanelOrganize;
 }
 

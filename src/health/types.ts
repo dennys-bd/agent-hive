@@ -33,7 +33,7 @@ export interface DaemonHealth {
 export interface HealthSnapshot {
   machine: MachineHealth;
   daemon: DaemonHealth;
-  history: { cpu: HealthPoint[]; memory: HealthPoint[] }; // oldest first, at most 180 each; memory in bytes used
+  history: { cpu: HealthPoint[]; memory: HealthPoint[]; swap?: HealthPoint[] }; // oldest first, at most 180 each; memory and swap in bytes used. swap (#984): the daemon always sends it
   notRunning?: { at: number; activities: { activityId: string; ram: number }[] }; // #978: only while pressure is high; largest first
   distros?: DistroHealth[]; // #979: each connected WSL distro; absent when none is
 }
