@@ -1,10 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { t } from '@/i18n';
-import { getJson } from '@/lib/api';
 import { onNewWorkspace, useNewWorkspace } from '@/lib/new-workspace';
 import { type SettingsDraft, type WorkspaceDraft, workspaceDraft } from '@/lib/settings-form';
-import { toast } from '@/lib/toast';
-import type { SettingsInfo } from '../../types';
+import { readSettings } from '@/lib/settings-read';
 
 const joined = (row: WorkspaceDraft) => (draft: SettingsDraft): SettingsDraft =>
   (draft.workspaces.some((w) => w.savedName === row.savedName) ? draft : { ...draft, workspaces: [...draft.workspaces, row] });
@@ -18,22 +15,20 @@ export function useCreatedWorkspaces(change: (to: (draft: SettingsDraft) => Sett
   const latest = useRef(change);
   latest.current = change;
   useEffect(() => {
-    let failed: string | number | undefined; // the toast that offers another read, for as long as the page is open: its save waits for it
-    const read = (name: string): void => {
-      getJson<SettingsInfo>('/settings').then((info) => {
+    const reads = new Set<() => void>(); // given up with the page
+    const stop = onNewWorkspace((event) => {
+      if (event.kind !== 'saved') return;
+      const { name } = event;
+      setMissing((n) => n + 1);
+      reads.add(readSettings((info) => {
         const saved = info.config?.comb.workspaces.find((w) => w.name === name);
         if (saved !== undefined) latest.current(joined(workspaceDraft(saved)));
         setMissing((n) => n - 1);
-      }).catch((err: Error) => { failed = toast.error(err.message, { action: { label: t('newWorkspace.retry'), onClick: () => read(name) }, duration: Number.POSITIVE_INFINITY, closeButton: false }); });
-    };
-    const stop = onNewWorkspace((event) => {
-      if (event.kind !== 'saved') return;
-      setMissing((n) => n + 1);
-      read(event.name);
+      }));
     });
     return () => {
       stop();
-      if (failed !== undefined) toast.dismiss(failed);
+      for (const giveUp of reads) giveUp();
     };
   }, []);
   return missing > 0 || (creation?.phase === 'creating' && creation.at === 'workspace');

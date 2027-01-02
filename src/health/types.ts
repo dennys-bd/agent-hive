@@ -90,6 +90,7 @@ export interface MachineIo {
 
 export const TABLE_TTL_MS = 3_000; // the page asks every 5 s: each of its requests gets a new table
 export const TABLE_IDLE_MS = 30_000; // with no request for this long the PowerShell ends, and an older table is no cpu baseline
+export const PORTS_TTL_MS = 10_000; // #980: the ports are read with a table, and kept this long by whoever reads it
 
 export type PtyRole = 'session' | 'terminal' | 'command';
 
@@ -102,6 +103,7 @@ export interface ProcessEntry {
   isChild: boolean; // false: the session's agent, the terminal's shell or the command itself
   cpu?: number; // 0 to 100 of the whole machine; absent in a first table
   ram: number; // resident bytes
+  ports?: number[]; // #980: the TCP ports it listens on, on any address, ascending; absent: none, or not read
 }
 
 export interface ActivityProcesses {
@@ -135,6 +137,7 @@ export interface ProcessRow {
   cpuMs: number; // used since it started
   ram: number;
   ptyId: string;
+  ports?: number[]; // #980: the TCP ports it listens on, ascending, each once; absent: none, or not read
 }
 
 /** ram: the Hive's total, the daemon and what it started included. bootId: a distro's always has it (#979); the host's has none. */
@@ -146,8 +149,8 @@ export interface DistroReading { memory?: Usage; stalled?: number; table?: Proce
 export type HealthQuestion = { kind: 'machine' } | { kind: 'processes'; ptys: PtyRef[] };
 export type HealthAnswer = { kind: 'machine'; reading: MachineReading } | { kind: 'processes'; table?: ProcessTable }; // no table: the read failed
 
-/** One process as a reader sees it; never posted. tag: its HIVE_PTY_ID, when it is one asked about. */
-export interface RawProcess extends Omit<ProcessRow, 'ptyId'> { tag?: string }
+/** One process as a reader sees it; never posted. tag: its HIVE_PTY_ID, when it is one asked about. Its ports come after the table (#980). */
+export interface RawProcess extends Omit<ProcessRow, 'ptyId' | 'ports'> { tag?: string }
 
 /** What the process readers read through: the worker's real one, or a test's recorded text. */
 export interface ProcessIo {
@@ -155,6 +158,7 @@ export interface ProcessIo {
   listProc(): string[]; // /proc's pids
   readProc(path: string): string | undefined; // undefined: gone, or not ours to read
   readLink(path: string): string | undefined; // as readProc
+  listFds(pid: number): string[]; // #980: the names in /proc/<pid>/fd; empty: gone, or not ours to read
   winTable(): Promise<string>; // the resident PowerShell's reply
   msysTags(): Promise<string>; // rejects without Git
   cores(): number;
@@ -162,4 +166,4 @@ export interface ProcessIo {
 }
 
 /** The part of it that reads Linux's /proc: all a distro's helper has (#979). */
-export type ProcIo = Pick<ProcessIo, 'listProc' | 'readProc' | 'readLink' | 'cores' | 'now'>;
+export type ProcIo = Pick<ProcessIo, 'listProc' | 'readProc' | 'readLink' | 'listFds' | 'cores' | 'now'>;

@@ -12,6 +12,7 @@ import { draftFrom, type SettingsDraft } from '@/lib/settings-form';
 import { type SettingEntry, settingAnchor, textIn } from '@/lib/settings-search';
 import { SETTINGS_SECTIONS, type SettingsView } from '@/lib/settings-sections';
 import type { DevToolsInfo, SettingsInfo } from '../../src/types';
+import { reviewOf } from './proposal-kit';
 import { APPROVAL_MINUTES_DEFAULT, SIGNALS_DEFAULTS, RATE_LIMIT_WAIT_DEFAULT, DELETE_ACTIVITY_DEFAULTS, CLEAN_EXPERIMENT_DEFAULTS, AGENT_TIERS_DEFAULT, EDITOR_DEFAULTS, REVIEWER_DEFAULTS, MCP_DEFAULTS, SHUTDOWN_IDLE_DEFAULT } from '../../src/types';
 
 const info: SettingsInfo = {
@@ -51,6 +52,7 @@ function Page({ draft, view }: { draft: SettingsDraft; view: SettingsView }) {
   };
   return (
     <SectionContent
+      review={reviewOf()}
       section={view.section} protocol={useProtocol(false)} variables={variables} forms={forms} onSection={vi.fn()} draft={draft} info={info} language={view.language} source={draft.sources.find((s) => s.id === view.source)}
       flow={flow} tours={TOURS} onLanguage={vi.fn()} onChange={vi.fn()} onCapSaved={vi.fn()} onOpenWorkspaces={vi.fn()} onOpenRules={vi.fn()}
     />
